@@ -31,7 +31,7 @@ class MediaCommandsTest {
     }
 
     @Test
-    fun noCommandReachesAHandlerOnceDetachHasReturned() {
+    fun hideOnAnotherThreadWhileAHandlerRunsEndsThePlaybacksQueuedCommands() {
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
         val ran = LinkedBlockingQueue<MediaCommand>()
@@ -43,15 +43,34 @@ class MediaCommandsTest {
         commands.deliver(MediaCommand.Play)
         commands.deliver(MediaCommand.Next)
         assertTrue(entered.await(5, TimeUnit.SECONDS))
-        // hide() from another thread while the handler runs the first command: it waits for that one, and the second,
+        // hide() from another thread while the handler runs the first command: it doesn't wait for it, and the second,
         // queued on the dispatcher, never reaches the handler.
         val detached = CountDownLatch(1)
         thread { commands.detach(); detached.countDown() }
-        assertFalse(detached.await(200, TimeUnit.MILLISECONDS), "detach waits for the running command")
+        assertTrue(detached.await(5, TimeUnit.SECONDS), "hide waits for no handler")
         release.countDown()
-        assertTrue(detached.await(5, TimeUnit.SECONDS))
         assertEquals(MediaCommand.Play, ran.poll(5, TimeUnit.SECONDS))
         assertNull(ran.poll(300, TimeUnit.MILLISECONDS), "Next came after hide")
+    }
+
+    @Test
+    fun aHandlerMayWaitForTheThreadThatShowsAndHides() {
+        val player = Executors.newSingleThreadExecutor { Thread(it, "player") }
+        try {
+            val done = LinkedBlockingQueue<String>()
+            commands.attach {
+                // The player publishes its state and ends the playback on its own thread; the handler waits for it.
+                player.submit {
+                    commands.attach { }
+                    commands.detach()
+                }.get(5, TimeUnit.SECONDS)
+                done += "handled $it"
+            }
+            commands.deliver(MediaCommand.Stop)
+            assertEquals("handled Stop", done.poll(10, TimeUnit.SECONDS))
+        } finally {
+            player.shutdownNow()
+        }
     }
 
     @Test
