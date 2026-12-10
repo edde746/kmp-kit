@@ -26,7 +26,8 @@ import java.nio.charset.StandardCharsets.UTF_16LE
  * not roamed with a domain profile). Windows encrypts credentials with the user's logon secret (DPAPI).
  *
  * A credential blob holds at most 2560 bytes, so larger values continue in up to 64 attributes of 256 bytes
- * (`<partKeyword>1`, `<partKeyword>2`, …) of the same credential: one write, never a half-updated value.
+ * (`<partKeyword>1`, `<partKeyword>2`, …; `Part1`, `Part2`, … by default) of the same credential: one write, never a
+ * half-updated value.
  *
  * Credential Manager needs the credentials of an interactive logon: in a session without them (an SSH session with
  * key authentication, a service) every call fails with ERROR_NO_SUCH_LOGON_SESSION. Every app of a Windows user shares
@@ -37,7 +38,7 @@ import java.nio.charset.StandardCharsets.UTF_16LE
  * writes: on Windows 11, of 16 parallel writes to distinct targets, up to 14 read back stale or missing, while
  * serialized writes, also against a second process writing at the same time, lost none.
  */
-class WindowsCredentialStore(private val targetPrefix: String, private val partKeyword: String) : SecretStore {
+public class WindowsCredentialStore(private val targetPrefix: String, private val partKeyword: String = "Part") : SecretStore {
     override suspend fun get(key: String): ByteArray? = call { arena ->
         val state = arena.allocate(CAPTURE_STATE)
         val out = arena.allocate(ADDRESS)
@@ -79,9 +80,36 @@ class WindowsCredentialStore(private val targetPrefix: String, private val partK
         }
     }
 
-    override suspend fun delete(key: String) = call { arena ->
+    override suspend fun delete(key: String): Unit = call { arena -> delete(arena, target(key)) }
+
+    override suspend fun deleteAll(prefix: String): Unit = call { arena ->
         val state = arena.allocate(CAPTURE_STATE)
-        if (Api.credDeleteW.int(state, arena.wide(target(key)), CRED_TYPE_GENERIC, 0) == 0) {
+        val count = arena.allocate(JAVA_INT)
+        val out = arena.allocate(ADDRESS)
+        // The filter, a target name prefix and `*`, ignores case: the exact prefix is checked below.
+        if (Api.credEnumerateW.int(state, arena.wide(targetPrefix + prefix + "*"), 0, count, out) == 0) {
+            val error = state.lastError()
+            if (error == ERROR_NOT_FOUND) return@call
+            throw failure("CredEnumerateW", error)
+        }
+        val credentials = out.get(ADDRESS, 0)
+        val targets = try {
+            val size = count.get(JAVA_INT, 0)
+            val array = credentials.reinterpret(size * ADDRESS.byteSize())
+            (0 until size).mapNotNull { i ->
+                val credential = array.getAtIndex(ADDRESS, i.toLong()).reinterpret(CREDENTIAL.byteSize())
+                val target = credential.get(ADDRESS, CREDENTIAL_TARGET_NAME).reinterpret(Long.MAX_VALUE).getString(0, UTF_16LE)
+                target.takeIf { credential.get(JAVA_INT, CREDENTIAL_TYPE) == CRED_TYPE_GENERIC && it.startsWith(targetPrefix + prefix) }
+            }
+        } finally {
+            Api.credFree.invokeWithArguments(credentials)
+        }
+        for (target in targets) delete(arena, target)
+    }
+
+    private fun delete(arena: Arena, target: String) {
+        val state = arena.allocate(CAPTURE_STATE)
+        if (Api.credDeleteW.int(state, arena.wide(target), CRED_TYPE_GENERIC, 0) == 0) {
             val error = state.lastError()
             if (error != ERROR_NOT_FOUND) throw failure("CredDeleteW", error)
         }
@@ -196,6 +224,7 @@ class WindowsCredentialStore(private val targetPrefix: String, private val partK
         val credReadW: MethodHandle = advapi32.bind("CredReadW", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT, ADDRESS), lastError)
         val credWriteW: MethodHandle = advapi32.bind("CredWriteW", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT), lastError)
         val credDeleteW: MethodHandle = advapi32.bind("CredDeleteW", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT), lastError)
+        val credEnumerateW: MethodHandle = advapi32.bind("CredEnumerateW", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, ADDRESS), lastError)
         val credFree: MethodHandle = advapi32.bind("CredFree", FunctionDescriptor.ofVoid(ADDRESS))
         private val formatMessageW = kernel32.bind(
             "FormatMessageW",

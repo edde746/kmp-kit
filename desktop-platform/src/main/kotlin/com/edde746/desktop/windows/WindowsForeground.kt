@@ -1,8 +1,9 @@
 package com.edde746.desktop.windows
 
-import com.edde746.desktop.Log
+import com.edde746.desktop.DesktopLog
 import com.edde746.desktop.bind
 import com.edde746.desktop.int
+import com.edde746.desktop.w
 import java.lang.foreign.Arena
 import java.lang.foreign.FunctionDescriptor
 import java.lang.foreign.SymbolLookup
@@ -18,8 +19,8 @@ internal object WindowsForeground {
     private val allowSetForegroundWindow: MethodHandle =
         SymbolLookup.libraryLookup("user32", Arena.global()).bind("AllowSetForegroundWindow", FunctionDescriptor.of(JAVA_INT, JAVA_INT))
 
-    /** Lets the process [pid] bring its window to the front (`AllowSetForegroundWindow`); Windows refusing is logged. */
-    fun allow(pid: Long) {
-        if (allowSetForegroundWindow.int(pid.toInt()) == 0) Log.w("SingleInstance") { "Windows didn't let the running app come to the front" }
+    /** Lets the process [pid] bring its window to the front (`AllowSetForegroundWindow`); Windows refusing goes to [log]. */
+    fun allow(pid: Long, log: DesktopLog) {
+        if (allowSetForegroundWindow.int(pid.toInt()) == 0) log.w("SingleInstance") { "Windows didn't let the running app come to the front" }
     }
 }

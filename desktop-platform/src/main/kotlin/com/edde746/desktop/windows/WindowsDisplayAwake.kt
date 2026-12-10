@@ -8,34 +8,77 @@ import java.lang.foreign.Arena
 import java.lang.foreign.FunctionDescriptor
 import java.lang.foreign.SymbolLookup
 import java.lang.foreign.ValueLayout.JAVA_INT
-import java.lang.invoke.MethodHandle
 
 /**
  * Keeps the display awake on Windows through the event thread's execution state (`SetThreadExecutionState`): while
  * awake it requires the display and the system, and `powercfg /requests` lists the app's process under DISPLAY and
- * SYSTEM. The state belongs to the thread that set it, so every call comes from the event thread (the main thread),
- * and Windows drops it when that thread or the process ends, however it ends.
+ * SYSTEM. The state belongs to the thread that set it, so it is the AWT event thread's, and Windows drops it when that
+ * thread or the process ends, however it ends.
+ *
+ * The event thread has one state, which every instance shares: it requires the display while any instance holds it,
+ * so one holder's release doesn't undo another's request. [keepAwake] runs on the event thread; [close] releases this
+ * instance's hold there (at once when called on it, else as the event thread's next work).
  */
-class WindowsDisplayAwake : DisplayAwake {
-    private var awake = false
+public class WindowsDisplayAwake internal constructor(private val state: EventThreadState) : DisplayAwake {
+    public constructor() : this(EventThreadState.shared)
+
+    private var holding = false
+    private var closed = false
 
     override fun keepAwake(awake: Boolean) {
         check(EventQueue.isDispatchThread()) { "the execution state belongs to the event thread" }
-        if (awake == this.awake) return
-        val flags = if (awake) ES_CONTINUOUS or ES_DISPLAY_REQUIRED or ES_SYSTEM_REQUIRED else ES_CONTINUOUS
-        check(setThreadExecutionState.int(flags) != 0) { "SetThreadExecutionState(0x${flags.toUInt().toString(16)}) failed" }
-        this.awake = awake
+        check(!closed) { "keepAwake after close" }
+        hold(awake)
     }
 
-    /** Nothing to release: the playback's end released it on the event thread, and the process's end would. */
-    override fun close() = Unit
+    override fun close() {
+        if (EventQueue.isDispatchThread()) release() else EventQueue.invokeLater(::release)
+    }
 
-    private companion object {
+    private fun release() {
+        if (closed) return
+        hold(false)
+        closed = true
+    }
+
+    private fun hold(awake: Boolean) {
+        if (awake == holding) return
+        if (awake) state.acquire() else state.release()
+        holding = awake
+    }
+}
+
+/**
+ * The AWT event thread's execution state, counted over its holders: required while any holds it ([set] gets the new
+ * flags as the count leaves or reaches 0). The event thread's alone.
+ */
+internal class EventThreadState(private val set: (flags: Int) -> Int) {
+    private var holders = 0
+
+    fun acquire() {
+        if (holders == 0) apply(ES_CONTINUOUS or ES_DISPLAY_REQUIRED or ES_SYSTEM_REQUIRED)
+        holders++
+    }
+
+    fun release() {
+        check(holders > 0) { "released more than held" }
+        if (holders == 1) apply(ES_CONTINUOUS)
+        holders--
+    }
+
+    private fun apply(flags: Int) {
+        check(set(flags) != 0) { "SetThreadExecutionState(0x${flags.toUInt().toString(16)}) failed" }
+    }
+
+    companion object {
         const val ES_SYSTEM_REQUIRED = 0x1
         const val ES_DISPLAY_REQUIRED = 0x2
         const val ES_CONTINUOUS = Int.MIN_VALUE // 0x80000000
 
-        val setThreadExecutionState: MethodHandle =
-            SymbolLookup.libraryLookup("kernel32", Arena.global()).bind("SetThreadExecutionState", FunctionDescriptor.of(JAVA_INT, JAVA_INT))
+        val shared: EventThreadState by lazy {
+            val setThreadExecutionState =
+                SymbolLookup.libraryLookup("kernel32", Arena.global()).bind("SetThreadExecutionState", FunctionDescriptor.of(JAVA_INT, JAVA_INT))
+            EventThreadState { flags -> setThreadExecutionState.int(flags) }
+        }
     }
 }

@@ -27,7 +27,7 @@ import java.lang.invoke.MethodHandle
  * a [SecretServiceUnavailableException] that says so ([LinuxSecretStore] then keeps the secrets in a file); other
  * failures with an [IllegalStateException].
  */
-class LibsecretStore(private val schemaName: String, private val label: (key: String) -> String) : SecretStore {
+public class LibsecretStore(private val schemaName: String, private val label: (key: String) -> String) : SecretStore {
     private val schema: MemorySegment by lazy { api.schema(schemaName) }
 
     override suspend fun get(key: String): ByteArray? = call { arena ->
@@ -45,7 +45,7 @@ class LibsecretStore(private val schemaName: String, private val label: (key: St
         }
     }
 
-    override suspend fun put(key: String, value: ByteArray) = call { arena ->
+    override suspend fun put(key: String, value: ByteArray): Unit = call { arena ->
         // A zero-length value still needs a valid pointer.
         val data = arena.allocate(maxOf(value.size, 1).toLong()).copyFrom(MemorySegment.ofArray(value))
         val secret = api.valueNew.invokeWithArguments(data, value.size.toLong(), arena.utf8(CONTENT_TYPE)) as MemorySegment
@@ -61,7 +61,17 @@ class LibsecretStore(private val schemaName: String, private val label: (key: St
         }
     }
 
-    override suspend fun delete(key: String) = call { arena ->
+    override suspend fun delete(key: String): Unit = call { arena -> clear(arena, key) }
+
+    override suspend fun deleteAll(prefix: String): Unit = call { arena ->
+        val error = arena.allocate(ADDRESS)
+        // Every item of the schema, a locked collection's too (unlocking it); then each `key` under the prefix is cleared.
+        val items = api.search.invokeWithArguments(schema, SEARCH_ALL or SEARCH_UNLOCK, MemorySegment.NULL, error, MemorySegment.NULL) as MemorySegment
+        api.check("search", error)
+        for (key in api.keys(items).filter { it.startsWith(prefix) }.distinct()) clear(arena, key)
+    }
+
+    private fun clear(arena: Arena, key: String) {
         val error = arena.allocate(ADDRESS)
         // FALSE with no error means there was nothing to remove.
         api.clear.invokeWithArguments(schema, MemorySegment.NULL, error, arena.utf8(ATTRIBUTE), arena.utf8(key), MemorySegment.NULL)
@@ -73,9 +83,13 @@ class LibsecretStore(private val schemaName: String, private val label: (key: St
         lock.withLock { Arena.ofConfined().use(block) }
     }
 
-    companion object {
+    private companion object {
         private const val ATTRIBUTE = "key"
         private const val CONTENT_TYPE = "application/octet-stream"
+
+        // SecretSearchFlags.
+        private const val SEARCH_ALL = 1 shl 1
+        private const val SEARCH_UNLOCK = 1 shl 2
 
         private val lock = Mutex()
 
@@ -85,10 +99,11 @@ class LibsecretStore(private val schemaName: String, private val label: (key: St
         private fun Arena.utf8(text: String): MemorySegment = allocateFrom(text)
     }
 
-    /** The libsecret and GLib functions. */
+    /** The libsecret, GLib and GObject functions. */
     private class Api {
         private val libsecret = load("libsecret-1.so.0")
         private val glib = load("libglib-2.0.so.0")
+        private val gobject = load("libgobject-2.0.so.0")
 
         // The variadic tails are the attributes: name, value, …, NULL.
         private val schemaNew = libsecret.bind("secret_schema_new", ADDRESS, listOf(ADDRESS, JAVA_INT), listOf(ADDRESS, JAVA_INT, ADDRESS))
@@ -99,11 +114,19 @@ class LibsecretStore(private val schemaName: String, private val label: (key: St
         )
         val lookup = libsecret.bind("secret_password_lookup_binary_sync", ADDRESS, listOf(ADDRESS, ADDRESS, ADDRESS), listOf(ADDRESS, ADDRESS, ADDRESS))
         val clear = libsecret.bind("secret_password_clear_sync", JAVA_INT, listOf(ADDRESS, ADDRESS, ADDRESS), listOf(ADDRESS, ADDRESS, ADDRESS))
+        // libsecret 0.19 as well. No attributes: every item of the schema.
+        val search = libsecret.bind("secret_password_search_sync", ADDRESS, listOf(ADDRESS, JAVA_INT, ADDRESS, ADDRESS), listOf(ADDRESS))
+        private val retrievableAttributes = libsecret.bind("secret_retrievable_get_attributes", ADDRESS, listOf(ADDRESS))
         val valueNew = libsecret.bind("secret_value_new", ADDRESS, listOf(ADDRESS, JAVA_LONG, ADDRESS))
         val valueGet = libsecret.bind("secret_value_get", ADDRESS, listOf(ADDRESS, ADDRESS))
         val valueUnref = libsecret.bind("secret_value_unref", null, listOf(ADDRESS))
         private val errorFree = glib.bind("g_error_free", null, listOf(ADDRESS))
         private val quarkToString = glib.bind("g_quark_to_string", ADDRESS, listOf(JAVA_INT))
+        private val hashTableLookup = glib.bind("g_hash_table_lookup", ADDRESS, listOf(ADDRESS, ADDRESS))
+        private val hashTableUnref = glib.bind("g_hash_table_unref", null, listOf(ADDRESS))
+        private val listFree = glib.bind("g_list_free", null, listOf(ADDRESS))
+        private val objectUnref = gobject.bind("g_object_unref", null, listOf(ADDRESS))
+        private val attributeName = Arena.global().allocateFrom(ATTRIBUTE)
 
         /** A schema with one string attribute, `key`. Kept for the life of the process. */
         fun schema(name: String): MemorySegment {
@@ -112,6 +135,25 @@ class LibsecretStore(private val schemaName: String, private val label: (key: St
             val schema = schemaNew.invokeWithArguments(arena.allocateFrom(name), 0, arena.allocateFrom(ATTRIBUTE), 0, MemorySegment.NULL) as MemorySegment
             check(schema.address() != 0L) { "secret_schema_new failed" }
             return schema
+        }
+
+        /** The `key` attribute of each item of [items] (a search's `GList` of `SecretRetrievable`), which it frees. */
+        fun keys(items: MemorySegment): List<String> {
+            val keys = mutableListOf<String>()
+            var node = items
+            while (node.address() != 0L) {
+                // GList: gpointer data; GList *next; GList *prev.
+                val link = node.reinterpret(3 * ADDRESS.byteSize())
+                val item = link.get(ADDRESS, 0)
+                val attributes = retrievableAttributes.invokeWithArguments(item) as MemorySegment
+                val key = hashTableLookup.invokeWithArguments(attributes, attributeName) as MemorySegment
+                if (key.address() != 0L) keys += key.text()
+                hashTableUnref.invokeWithArguments(attributes)
+                objectUnref.invokeWithArguments(item)
+                node = link.get(ADDRESS, ADDRESS.byteSize())
+            }
+            listFree.invokeWithArguments(items)
+            return keys
         }
 
         /** Throws if the call set its `GError **` ([slot]). */

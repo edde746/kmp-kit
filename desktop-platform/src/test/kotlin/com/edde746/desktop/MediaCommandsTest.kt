@@ -1,0 +1,82 @@
+package com.edde746.desktop
+
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** [MediaSession]'s command contract, which both platforms' sessions keep through [MediaCommands]. */
+class MediaCommandsTest {
+    private val dispatcher = Executors.newSingleThreadExecutor { Thread(it, "app-ui") }
+    private val logged = LinkedBlockingQueue<Throwable>()
+    private val commands = MediaCommands(dispatcher, { _, _, _, error -> error?.let(logged::add) }, "test")
+
+    @AfterTest
+    fun stop() = dispatcher.shutdownNow().let { }
+
+    @Test
+    fun aCommandRunsTheLatestHandlerOnTheDispatcher() {
+        val ran = LinkedBlockingQueue<Pair<String, String>>()
+        commands.attach { ran += "first" to Thread.currentThread().name }
+        commands.attach { ran += "second $it" to Thread.currentThread().name }
+        commands.deliver(MediaCommand.Pause)
+        assertEquals("second Pause" to "app-ui", ran.poll(5, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun noCommandReachesAHandlerOnceDetachHasReturned() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val ran = LinkedBlockingQueue<MediaCommand>()
+        commands.attach {
+            entered.countDown()
+            release.await()
+            ran += it
+        }
+        commands.deliver(MediaCommand.Play)
+        commands.deliver(MediaCommand.Next)
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        // hide() from another thread while the handler runs the first command: it waits for that one, and the second,
+        // queued on the dispatcher, never reaches the handler.
+        val detached = CountDownLatch(1)
+        thread { commands.detach(); detached.countDown() }
+        assertFalse(detached.await(200, TimeUnit.MILLISECONDS), "detach waits for the running command")
+        release.countDown()
+        assertTrue(detached.await(5, TimeUnit.SECONDS))
+        assertEquals(MediaCommand.Play, ran.poll(5, TimeUnit.SECONDS))
+        assertNull(ran.poll(300, TimeUnit.MILLISECONDS), "Next came after hide")
+    }
+
+    @Test
+    fun aHandlerMayHideTheControlsItself() {
+        val ran = LinkedBlockingQueue<MediaCommand>()
+        commands.attach {
+            ran += it
+            commands.detach()
+        }
+        commands.deliver(MediaCommand.Stop)
+        commands.deliver(MediaCommand.Play)
+        assertEquals(MediaCommand.Stop, ran.poll(5, TimeUnit.SECONDS))
+        assertNull(ran.poll(300, TimeUnit.MILLISECONDS))
+    }
+
+    @Test
+    fun aHandlerThatThrowsIsLoggedAndTheNextCommandStillComes() {
+        val ran = LinkedBlockingQueue<MediaCommand>()
+        commands.attach {
+            if (it == MediaCommand.Play) throw AssertionError("the app's handler")
+            ran += it
+        }
+        commands.deliver(MediaCommand.Play)
+        commands.deliver(MediaCommand.Pause)
+        assertEquals(MediaCommand.Pause, ran.poll(5, TimeUnit.SECONDS))
+        assertEquals("the app's handler", logged.poll(5, TimeUnit.SECONDS)?.message)
+    }
+}

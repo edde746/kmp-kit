@@ -7,7 +7,6 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
-import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.nio.channels.FileChannel
 import java.nio.channels.OverlappingFileLockException
@@ -21,6 +20,7 @@ import java.nio.file.attribute.PosixFilePermissions
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.HexFormat
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -38,17 +38,27 @@ private val isWindows = System.getProperty("os.name").startsWith("Windows")
  * It waits for that answer as long as its patience lasts and sends its link again only when the app hung up without
  * taking it, so the app takes each start's link once, however late it answers. The app takes nothing else: a line
  * without the token, longer than [MAX_LINE_BYTES] or unfinished after [READ_TIMEOUT_MILLIS], or whose link isn't of
- * the app's [linkScheme] (the one the app registers with the OS) is refused unanswered. While the app shuts down, a
+ * the app's link scheme (the one the app registers with the OS) is refused unanswered. While the app shuts down, a
  * start waits for it to end and is the next app. The OS releases the lock when the process ends, however it ends, so a
  * crashed app holds nothing and the next start writes a new port file over the old one.
+ *
+ * The listening thread only takes links: it answers `ok` once a link is queued for the app, and the app's [receive]r
+ * runs on a thread of its own, so a slow or failing receiver holds up no start. Every failure is logged to the log
+ * [claim] was given.
  */
-class SingleInstance private constructor(
+public class SingleInstance private constructor(
     private val directory: Path,
     private val channel: FileChannel,
     private val server: ServerSocket,
     private val token: String,
     private val linkScheme: String,
+    private val log: DesktopLog,
 ) : AutoCloseable {
+    private val delivery = worker("single-instance-links")
+    private val stopped = AtomicBoolean()
+    private val closed = AtomicBoolean()
+
+    // The delivery thread's state.
     private val pending = mutableListOf<String?>()
     private var receiver: ((String?) -> Unit)? = null
 
@@ -57,34 +67,59 @@ class SingleInstance private constructor(
     }
 
     /**
-     * Hands [receiver] each later start's link, null for a plain start: the ones that came before this call at once,
-     * the rest as they come, on the listening thread.
+     * Hands [receiver] each later start's link, null for a plain start, in the order they came: the ones taken before
+     * this call first, the rest as they come, on a thread of the library's, one at a time. What it throws is logged,
+     * and the next link still comes. Links taken after [close] are dropped.
      */
-    fun receive(receiver: (String?) -> Unit) {
-        synchronized(pending) {
+    public fun receive(receiver: (String?) -> Unit) {
+        delivery.offer {
             this.receiver = receiver
-            pending.forEach(receiver)
+            val earlier = pending.toList()
             pending.clear()
+            earlier.forEach(::hand)
         }
     }
 
-    /** Stops taking links (the app is shutting down): a start from now on waits until [close], then is the next app. */
-    fun stop() {
-        server.close()
-        // While the lock is still held: the port file is this app's.
-        Files.deleteIfExists(directory.resolve(PORT_FILE))
+    /**
+     * Stops taking links (the app is shutting down): a start from now on waits until [close], then is the next app. A
+     * second call changes nothing.
+     */
+    public fun stop() {
+        if (!stopped.compareAndSet(false, true)) return
+        try {
+            server.close()
+        } finally {
+            // Called before the lock is let go: the port file is still this app's.
+            Files.deleteIfExists(directory.resolve(PORT_FILE))
+        }
     }
 
-    /** Gives the directory up once the app has let go of it (its database closed): the next start is its app. */
+    /**
+     * Gives the directory up once the app has let go of it (its database closed): the next start is its app. The lock
+     * goes whatever fails before it; a second call changes nothing, so it never removes a later app's port file.
+     */
     override fun close() {
-        stop()
-        channel.close()
+        if (!closed.compareAndSet(false, true)) return
+        try {
+            stop()
+        } finally {
+            delivery.shutdown()
+            channel.close()
+        }
     }
 
+    /** Queues [link] for the receiver; on the listening thread. */
     private fun deliver(link: String?) {
-        synchronized(pending) {
-            val receiver = receiver
-            if (receiver != null) receiver(link) else pending += link
+        delivery.offer { hand(link) }
+    }
+
+    /** On the delivery thread. */
+    private fun hand(link: String?) {
+        val receiver = receiver ?: return run { pending += link }
+        try {
+            receiver(link)
+        } catch (e: Throwable) {
+            log.e(TAG, e) { "the app's receiver failed on a later start's link" }
         }
     }
 
@@ -92,17 +127,17 @@ class SingleInstance private constructor(
         while (true) {
             val socket = try {
                 server.accept()
-            } catch (e: SocketException) {
-                if (server.isClosed) return
-                throw e
+            } catch (e: IOException) {
+                if (!server.isClosed) log.e(TAG, e) { "stopped taking later starts: the listening socket failed" }
+                return
             }
-            socket.use {
-                try {
+            try {
+                socket.use {
                     deliver(linkIn(firstLine(it)))
                     it.getOutputStream().apply { write("ok\n".toByteArray()); flush() }
-                } catch (e: IOException) {
-                    Log.w(TAG) { "took no link from a later start: ${e.message}" }
                 }
+            } catch (e: IOException) {
+                log.w(TAG) { "took no link from a later start: ${e.message}" }
             }
         }
     }
@@ -121,7 +156,7 @@ class SingleInstance private constructor(
     /** The app has a start's link but hasn't answered: it may still take it, so the start doesn't send it again. */
     private class Unanswered(cause: SocketTimeoutException) : IOException("it has the link but didn't answer", cause)
 
-    companion object {
+    public companion object {
         private const val LOCK_FILE = "instance.lock"
         private const val PORT_FILE = "instance.port"
         private const val READ_TIMEOUT_MILLIS = 5_000
@@ -142,9 +177,18 @@ class SingleInstance private constructor(
          *
          * @param appName the app's name as the user knows it, which a failure's message names.
          * @param linkScheme the scheme of the links the app takes (`example:`), compared without regard to case.
-         * @throws IOException when another app holds [directory] but hasn't answered within [patience].
+         * @param log where the app's instance logs what it refuses and what fails.
+         * @throws IOException when another app holds [directory] but hasn't answered within [patience], or this
+         *   process got the lock but couldn't listen (nothing is left held then).
          */
-        fun claim(directory: Path, link: String?, appName: String, linkScheme: String, patience: Duration = 20.seconds): SingleInstance? {
+        public fun claim(
+            directory: Path,
+            link: String?,
+            appName: String,
+            linkScheme: String,
+            patience: Duration = 20.seconds,
+            log: DesktopLog = DesktopLog.SystemLogger,
+        ): SingleInstance? {
             Files.createDirectories(directory)
             val deadline = TimeSource.Monotonic.markNow() + patience
             var failure: IOException? = null
@@ -155,11 +199,14 @@ class SingleInstance private constructor(
                 } catch (e: OverlappingFileLockException) {
                     // An app in this JVM holds it.
                     false
+                } catch (e: IOException) {
+                    channel.close()
+                    throw e
                 }
-                if (locked) return listen(directory, channel, linkScheme)
+                if (locked) return listen(directory, channel, linkScheme, log)
                 channel.close()
                 try {
-                    if (send(running(directory.resolve(PORT_FILE)), link, deadline)) return null
+                    if (send(running(directory.resolve(PORT_FILE)), link, deadline, log)) return null
                 } catch (e: IOException) {
                     failure = e
                 }
@@ -168,27 +215,40 @@ class SingleInstance private constructor(
             }
         }
 
-        /** The app on [channel], whose lock this process holds: listening, its port, token and process in the port file. */
-        private fun listen(directory: Path, channel: FileChannel, linkScheme: String): SingleInstance {
-            val server = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
-            val token = HexFormat.of().formatHex(ByteArray(16).also(SecureRandom()::nextBytes))
-            val temporary = directory.resolve("$PORT_FILE.tmp")
-            Files.deleteIfExists(temporary)
-            // Readable by this user alone (on Windows the profile's folders are already).
-            if ("posix" in FileSystems.getDefault().supportedFileAttributeViews()) {
-                Files.createFile(temporary, PosixFilePermissions.asFileAttribute(setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE)))
+        /**
+         * The app on [channel], whose lock this process holds: listening, its port, token and process in the port file.
+         * A failure on the way lets go of the socket and the lock.
+         */
+        private fun listen(directory: Path, channel: FileChannel, linkScheme: String, log: DesktopLog): SingleInstance {
+            var server: ServerSocket? = null
+            try {
+                server = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
+                val token = HexFormat.of().formatHex(ByteArray(16).also(SecureRandom()::nextBytes))
+                val temporary = directory.resolve("$PORT_FILE.tmp")
+                Files.deleteIfExists(temporary)
+                // Readable by this user alone (on Windows the profile's folders are already).
+                if ("posix" in FileSystems.getDefault().supportedFileAttributeViews()) {
+                    Files.createFile(temporary, PosixFilePermissions.asFileAttribute(setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE)))
+                }
+                Files.writeString(temporary, "${server.localPort} $token ${ProcessHandle.current().pid()}\n")
+                Files.move(temporary, directory.resolve(PORT_FILE), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+                return SingleInstance(directory, channel, server, token, linkScheme, log)
+            } catch (e: Throwable) {
+                try {
+                    server?.close()
+                } finally {
+                    channel.close()
+                }
+                throw e
             }
-            Files.writeString(temporary, "${server.localPort} $token ${ProcessHandle.current().pid()}\n")
-            Files.move(temporary, directory.resolve(PORT_FILE), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-            return SingleInstance(directory, channel, server, token, linkScheme)
         }
 
         /**
          * True once the app [running] has taken [link] (answered `ok`), false when it hung up without taking it;
          * [Unanswered] when it has the link but hasn't answered by [deadline].
          */
-        private fun send(running: Running, link: String?, deadline: TimeMark): Boolean {
-            if (isWindows) WindowsForeground.allow(running.pid)
+        private fun send(running: Running, link: String?, deadline: TimeMark, log: DesktopLog): Boolean {
+            if (isWindows) WindowsForeground.allow(running.pid, log)
             return Socket().use { socket ->
                 socket.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), running.port), 1_000)
                 socket.getOutputStream().apply { write("${running.token} ${link.orEmpty()}\n".toByteArray()); flush() }

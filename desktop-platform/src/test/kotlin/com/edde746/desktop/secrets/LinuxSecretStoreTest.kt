@@ -1,5 +1,7 @@
 package com.edde746.desktop.secrets
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 import java.nio.file.FileSystems
@@ -20,6 +22,7 @@ class LinuxSecretStoreTest {
     private val folder: Path = Files.createTempDirectory("secrets")
     private val path: Path = folder.resolve("secrets.properties")
     private val token = "session-token".encodeToByteArray()
+    private val newer = "newer-token".encodeToByteArray()
 
     /** A Secret Service in memory, or none on the bus ([available] false). */
     private class Service(var available: Boolean) : SecretStore {
@@ -31,10 +34,12 @@ class LinuxSecretStoreTest {
 
         override suspend fun delete(key: String) = answer { entries.remove(key); Unit }
 
+        override suspend fun deleteAll(prefix: String) = answer { entries.keys.removeIf { it.startsWith(prefix) }; Unit }
+
         private fun <T> answer(block: () -> T): T = if (available) block() else throw SecretServiceUnavailableException("no Secret Service")
     }
 
-    private fun store(service: Service) = LinuxSecretStore(service, SecretFile(path))
+    private fun store(service: Service) = LinuxSecretStore(service, path, log = { _, _, _, _ -> })
 
     @BeforeTest
     fun posixOnly() = assumeTrue("POSIX permissions", "posix" in FileSystems.getDefault().supportedFileAttributeViews())
@@ -69,11 +74,62 @@ class LinuxSecretStoreTest {
 
         service.available = true
         val store = store(service)
-        assertContentEquals(token, store.get("account.session"), "still found while only the file has it")
-        store.put("account.session", token)
-        assertContentEquals(token, service.entries["account.session"])
-        assertNull(SecretFile(path).get("account.session"), "the file's copy is gone")
+        assertContentEquals(token, store.get("account.session"))
+        assertContentEquals(token, service.entries["account.session"], "the service has it")
+        assertFalse(Files.exists(path), "the file is gone")
+        assertNull(store.unprotectedFile)
         store.delete("account.session")
         assertNull(store.get("account.session"))
+    }
+
+    @Test
+    fun aCredentialDeletedWhileTheServiceIsDownStaysDeletedOnceItIsBack() = runBlocking {
+        val service = Service(available = true)
+        val store = store(service)
+        store.put("account.session", token)
+        service.available = false
+        store.delete("account.session")
+        assertNull(store.get("account.session"))
+        service.available = true
+        assertNull(store.get("account.session"), "the keyring's old copy doesn't come back")
+        assertNull(service.entries["account.session"])
+    }
+
+    @Test
+    fun aCredentialReplacedWhileTheServiceIsDownKeepsItsNewValueOnceItIsBack() = runBlocking {
+        val service = Service(available = true)
+        val store = store(service)
+        store.put("account.session", token)
+        service.available = false
+        store.put("account.session", newer)
+        service.available = true
+        assertContentEquals(newer, store.get("account.session"), "the keyring's stale copy doesn't shadow it")
+        assertContentEquals(newer, service.entries["account.session"])
+    }
+
+    @Test
+    fun aPrefixClearedWhileTheServiceIsDownIsClearedOnceItIsBackAndLaterWritesSurvive() = runBlocking {
+        val service = Service(available = true)
+        val store = store(service)
+        store.put("profile.1.server", token)
+        store.put("profile.1.tracker", token)
+        store.put("profile.2.server", token)
+        service.available = false
+        store.deleteAll("profile.1.")
+        store.put("profile.1.server", newer)
+        assertNull(store.get("profile.1.tracker"))
+        service.available = true
+        assertNull(store.get("profile.1.tracker"))
+        assertContentEquals(newer, store.get("profile.1.server"), "written after the clearing")
+        assertContentEquals(token, store.get("profile.2.server"), "another prefix is untouched")
+        assertEquals(setOf("profile.1.server", "profile.2.server"), service.entries.keys)
+    }
+
+    @Test
+    fun twoFilesOfOnePathLoseNoChange() = runBlocking {
+        val first = SecretFile(path)
+        val second = SecretFile(path)
+        (0 until 40).map { i -> async(kotlinx.coroutines.Dispatchers.IO) { (if (i % 2 == 0) first else second).put("key$i", token) } }.awaitAll()
+        assertEquals((0 until 40).map { "key$it" }.toSet(), SecretFile(path).pending().values.keys)
     }
 }

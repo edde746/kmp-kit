@@ -33,7 +33,7 @@ class FileDialogsTest {
                     (event.source as Timer).stop()
                     (dialog.contentPane.components.single() as JFileChooser).cancelSelection()
                 }.start()
-                FileDialogs { "" }.chooseSaveFile(parent, "export.json", FileType("JSON", "json"), answered = { file ->
+                FileDialogs(portalParent = { "" }).chooseSaveFile(parent, "export.json", FileType("JSON", "json"), answered = { file ->
                     order += "answered $file"
                     answered.countDown()
                 }, failed = { order += "failed" })

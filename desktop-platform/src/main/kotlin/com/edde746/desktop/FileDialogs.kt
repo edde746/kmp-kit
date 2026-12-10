@@ -1,7 +1,7 @@
 package com.edde746.desktop
 
 import com.edde746.desktop.linux.FileChooserPortal
-import com.edde746.desktop.linux.inFlatpak
+import com.edde746.desktop.linux.Flatpak
 import java.awt.EventQueue
 import java.awt.Window
 import java.io.File
@@ -14,25 +14,38 @@ import kotlin.concurrent.thread
 /**
  * The desktop's file dialogs: a modal JFileChooser over the window, built in the system's look as the JDK names it
  * (Windows' file dialog style on Windows, GTK's on GNOME, and Swing's own Metal look on any other Linux desktop, KDE
- * included); the app's look and feel is left as it was. Inside a Flatpak the desktop portal's dialogs instead
- * ([FileChooserPortal]): a JFileChooser there sees only the sandbox, whose home folder is in memory and gone when the
- * app exits. Call each on the AWT event thread (Compose's main thread); each answers on it, after the event that asked
- * (a JFileChooser's modal loop runs in an AWT event of its own). None logs a path.
+ * included). Inside a Flatpak the desktop portal's dialogs instead ([FileChooserPortal]): a JFileChooser there sees
+ * only the sandbox, whose home folder is in memory and gone when the app exits.
+ *
+ * They choose a file or folder, nothing more: reading and writing it (a size limit, its encoding, its failures) is the
+ * app's.
+ *
+ * Call each on the AWT event thread (Compose's main thread); each answers there once, after the event that asked (a
+ * JFileChooser's modal loop runs in an AWT event of its own): `answered` with the choice or null when the user
+ * cancelled, or `failed` with the cause when no dialog could answer (the portal failed, or the chooser couldn't be
+ * made or ended without an answer). None logs a path; failures go to [log] too.
+ *
+ * A JFileChooser takes the look and feel in effect as it is made: the system's is set around its construction and the
+ * app's put back right after, on the event thread; a failure of either is logged and the chooser keeps the look it
+ * got.
  *
  * @param portalParent a window as the portal names a dialog's parent: `x11:<its X window in hex>` for an X11 or
  *   Xwayland window, or "" for none (the dialog then shows on its own).
  */
-class FileDialogs(private val portalParent: (Window) -> String) {
+public class FileDialogs(
+    private val portalParent: (Window) -> String,
+    private val log: DesktopLog = DesktopLog.SystemLogger,
+) {
     /**
      * A folder picker over [parent], titled [title], opened at [initial] where that folder exists: [answered] gets the
-     * picked folder, null when the user cancels; [failed] runs when the portal fails (logged).
+     * picked folder, null when the user cancels.
      */
-    fun chooseDirectory(parent: Window, title: String, initial: String?, answered: (File?) -> Unit, failed: () -> Unit = {}) {
-        if (inFlatpak) {
+    public fun chooseDirectory(parent: Window, title: String, initial: String?, answered: (File?) -> Unit, failed: (IOException) -> Unit) {
+        if (Flatpak.sandboxed) {
             val window = portalParent(parent)
-            return throughPortal({ FileChooserPortal.open(window, title, directory = true, folder = initial) }, failed, answered)
+            return throughPortal({ FileChooserPortal.open(window, title, directory = true, folder = initial) }, answered, failed)
         }
-        inOwnEvent {
+        inOwnEvent(answered, failed) {
             val chooser = inSystemLook { JFileChooser() }
             chooser.dialogTitle = title
             chooser.fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
@@ -41,84 +54,116 @@ class FileDialogs(private val portalParent: (Window) -> String) {
                 chooser.currentDirectory = folder.parentFile ?: folder
                 chooser.selectedFile = folder
             }
-            answered(if (chooser.showOpenDialog(parent) == JFileChooser.APPROVE_OPTION) chooser.selectedFile else null)
+            chosen(chooser.showOpenDialog(parent)) { chooser.selectedFile }
         }
     }
 
     /**
-     * A save dialog over [parent], [fileName] proposed: [answered] gets the file to write, null when the user cancels;
-     * [failed] runs when the portal fails (logged). The chooser starts in its default folder (Documents on Windows,
-     * the home folder on Linux) and, with a [type], lists that type's files and gives a name typed there without an
-     * extension the type's; the portal's dialog starts where the desktop chooses, and its file is the one the user
-     * named (the only one the document portal shares).
+     * A save dialog over [parent], [fileName] proposed: [answered] gets the file to write, null when the user cancels.
+     * The chooser starts in its default folder (Documents on Windows, the home folder on Linux) and, with a [type],
+     * lists that type's files and gives a name typed there without an extension the type's; the portal's dialog starts
+     * where the desktop chooses, and its file is the one the user named (the only one the document portal shares).
      */
-    fun chooseSaveFile(parent: Window, fileName: String, type: FileType?, answered: (File?) -> Unit, failed: () -> Unit) {
-        if (inFlatpak) {
+    public fun chooseSaveFile(parent: Window, fileName: String, type: FileType?, answered: (File?) -> Unit, failed: (IOException) -> Unit) {
+        if (Flatpak.sandboxed) {
             val window = portalParent(parent)
             val title = UIManager.getString("FileChooser.saveDialogTitleText").orEmpty()
-            return throughPortal({ FileChooserPortal.save(window, title, fileName) }, failed, answered)
+            return throughPortal({ FileChooserPortal.save(window, title, fileName) }, answered, failed)
         }
-        inOwnEvent {
+        inOwnEvent(answered, failed) {
             val chooser = inSystemLook { JFileChooser() }
             type?.let { chooser.fileFilter = FileNameExtensionFilter(it.description, it.extension) }
             chooser.selectedFile = File(chooser.currentDirectory, fileName)
-            if (chooser.showSaveDialog(parent) != JFileChooser.APPROVE_OPTION) {
-                answered(null)
-            } else {
-                val chosen = chooser.selectedFile
-                answered(if (type != null && chosen.extension.isEmpty()) File(chosen.path + "." + type.extension) else chosen)
+            chosen(chooser.showSaveDialog(parent)) {
+                val file = chooser.selectedFile
+                if (type != null && file.extension.isEmpty()) File(file.path + "." + type.extension) else file
             }
         }
     }
 
     /**
      * An open dialog over [parent], every file listed (one saved under another type is still offered): [answered] gets
-     * the chosen file, null when the user cancels; [failed] runs when the portal fails (logged).
+     * the chosen file, null when the user cancels.
      */
-    fun chooseOpenFile(parent: Window, answered: (File?) -> Unit, failed: () -> Unit) {
-        if (inFlatpak) {
+    public fun chooseOpenFile(parent: Window, answered: (File?) -> Unit, failed: (IOException) -> Unit) {
+        if (Flatpak.sandboxed) {
             val window = portalParent(parent)
             val title = UIManager.getString("FileChooser.openDialogTitleText").orEmpty()
-            return throughPortal({ FileChooserPortal.open(window, title, directory = false, folder = null) }, failed, answered)
+            return throughPortal({ FileChooserPortal.open(window, title, directory = false, folder = null) }, answered, failed)
         }
-        inOwnEvent {
+        inOwnEvent(answered, failed) {
             val chooser = inSystemLook { JFileChooser() }
-            answered(if (chooser.showOpenDialog(parent) == JFileChooser.APPROVE_OPTION) chooser.selectedFile else null)
+            chosen(chooser.showOpenDialog(parent)) { chooser.selectedFile }
         }
     }
 
+    /** What a JFileChooser's [result] means: the [file] approved, null cancelled; ERROR_OPTION ended it unanswered. */
+    private fun chosen(result: Int, file: () -> File): File? = when (result) {
+        JFileChooser.APPROVE_OPTION -> file()
+        JFileChooser.CANCEL_OPTION -> null
+        else -> throw IOException("the file dialog ended without an answer")
+    }
+
     /**
-     * Runs [show], a modal dialog, in an AWT event of its own, after the caller's event. Entered from a coroutine
-     * Compose's UI dispatcher is flushing, the dialog's nested event loop draws frames that flush that dispatcher again,
-     * which throws (CoroutinesInternalError, then ConcurrentModificationException) and leaves the window unresponsive.
+     * Runs [show], a modal dialog, in an AWT event of its own, after the caller's event: its choice goes to [answered],
+     * or what it threw to [failed]. Entered from a coroutine Compose's UI dispatcher is flushing, the dialog's nested
+     * event loop draws frames that flush that dispatcher again, which throws (CoroutinesInternalError, then
+     * ConcurrentModificationException) and leaves the window unresponsive.
      */
-    private fun inOwnEvent(show: () -> Unit) = EventQueue.invokeLater(show)
+    private fun inOwnEvent(answered: (File?) -> Unit, failed: (IOException) -> Unit, show: () -> File?) = EventQueue.invokeLater {
+        val chosen = try {
+            show()
+        } catch (e: IOException) {
+            return@invokeLater fail(e, failed)
+        } catch (e: RuntimeException) {
+            return@invokeLater fail(IOException("the file dialog couldn't be shown", e), failed)
+        }
+        answered(chosen)
+    }
 
     /**
      * Runs the portal's dialog [show] on a thread of its own (it blocks until the user answers): what the user chose
-     * (null when cancelled) goes to [answered], or [failed] runs when the portal couldn't show it (logged), on the AWT
-     * event thread.
+     * (null when cancelled) goes to [answered], or [failed] gets why the portal couldn't show it, on the AWT event
+     * thread.
      */
-    private fun throughPortal(show: () -> File?, failed: () -> Unit, answered: (File?) -> Unit) {
+    private fun throughPortal(show: () -> File?, answered: (File?) -> Unit, failed: (IOException) -> Unit) {
         thread(name = "Files.portal", isDaemon = true) {
             val result = try {
                 Result.success(show())
             } catch (e: IOException) {
-                Log.w(TAG) { "The file dialog couldn't be shown: ${e.message}" }
                 Result.failure(e)
+            } catch (e: RuntimeException) {
+                Result.failure(IOException("the file chooser portal failed", e))
             }
-            EventQueue.invokeLater { result.fold(answered) { failed() } }
+            EventQueue.invokeLater { result.fold(answered) { fail(it as IOException, failed) } }
         }
     }
 
-    /** [create]'s components get the system's look and feel; the one in effect before is restored afterwards. */
+    private fun fail(e: IOException, failed: (IOException) -> Unit) {
+        log.w(TAG, e.cause) { "The file dialog couldn't answer: ${e.message}" }
+        failed(e)
+    }
+
+    /** [create]'s components get the system's look and feel; the one in effect before is put back afterwards. */
     private fun <T> inSystemLook(create: () -> T): T {
         val previous = UIManager.getLookAndFeel()
-        val switched = runCatching { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()) }.isSuccess
+        val switched = try {
+            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName())
+            true
+        } catch (e: Exception) {
+            log.w(TAG, e) { "the system's look and feel couldn't be set: the file dialog has the app's" }
+            false
+        }
         try {
             return create()
         } finally {
-            if (switched && previous != null) runCatching { UIManager.setLookAndFeel(previous) }
+            if (switched && previous != null) {
+                try {
+                    UIManager.setLookAndFeel(previous)
+                } catch (e: Exception) {
+                    log.w(TAG, e) { "the app's look and feel couldn't be put back: the system's stays in effect" }
+                }
+            }
         }
     }
 
@@ -128,4 +173,4 @@ class FileDialogs(private val portalParent: (Window) -> String) {
 }
 
 /** A file type a save dialog lists, and the [extension] (without its dot) a name typed without one gets. */
-data class FileType(val description: String, val extension: String)
+public data class FileType(val description: String, val extension: String)

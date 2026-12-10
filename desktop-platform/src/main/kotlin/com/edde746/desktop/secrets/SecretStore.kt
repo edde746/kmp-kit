@@ -7,23 +7,27 @@ import java.nio.file.Path
  * ([WindowsCredentialStore]) or the freedesktop Secret Service ([LibsecretStore], [LinuxSecretStore]). Entries are
  * scoped to the app by the names it gives the store, and to this OS user.
  *
- * Keys are short ASCII names chosen by the app; values are opaque bytes. Calls may block on platform services, so they
- * suspend, off the caller's thread; a store is safe to call from any thread.
+ * Keys are short ASCII names chosen by the app; values are opaque bytes, of up to 18 944 bytes in every store
+ * ([WindowsCredentialStore] refuses more with [IllegalArgumentException]). Calls may block on platform services, so
+ * they suspend, off the caller's thread; a store is safe to call from any thread.
  */
-interface SecretStore {
+public interface SecretStore {
     /** The value stored under [key], or null if there is none. */
-    suspend fun get(key: String): ByteArray?
+    public suspend fun get(key: String): ByteArray?
 
     /** Stores [value] under [key], replacing any previous value. */
-    suspend fun put(key: String, value: ByteArray)
+    public suspend fun put(key: String, value: ByteArray)
 
     /** Removes [key]; removing a missing key is not an error. */
-    suspend fun delete(key: String)
+    public suspend fun delete(key: String)
+
+    /** Removes every key that starts with [prefix] (a removed account's or profile's keys); none is not an error. */
+    public suspend fun deleteAll(prefix: String)
 
     /**
      * The file this store has had to keep secrets in unencrypted, readable by every program of this OS user (Linux
      * without a Secret Service: [LinuxSecretStore]), which the app should tell the user of; null while they are in the
      * platform's protected storage.
      */
-    val unprotectedFile: Path? get() = null
+    public val unprotectedFile: Path? get() = null
 }

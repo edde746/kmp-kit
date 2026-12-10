@@ -84,13 +84,16 @@ internal class DiscordFrameReader {
     }
 }
 
-/** One connection to Discord's IPC, whose calls never wait for Discord to read or write. */
-interface DiscordPipe : AutoCloseable {
+/**
+ * One connection to Discord's IPC, whose calls never wait for Discord to read or write: what [DiscordPresence] opens
+ * (this computer's Discord by default; an app's own endpoint, such as a test's fake Discord, otherwise).
+ */
+public interface DiscordPipe : AutoCloseable {
     /** Sends all of [bytes]; throws [IOException] once Discord is gone. */
-    fun write(bytes: ByteArray)
+    public fun write(bytes: ByteArray)
 
     /** Reads what has arrived into [into]: how many bytes, 0 when nothing has; throws [IOException] once Discord is gone. */
-    fun read(into: ByteArray): Int
+    public fun read(into: ByteArray): Int
 
     override fun close()
 }
@@ -235,7 +238,7 @@ private object Kernel32 {
  * `XDG_RUNTIME_DIR`, `TMPDIR`, `TMP` and `TEMP` that is set (else `/tmp`), and in the folders the Flatpak and Snap
  * builds of Discord (and Flatpak Vesktop) put theirs under it.
  */
-fun discordEndpoints(windows: Boolean, env: Map<String, String>): List<String> {
+internal fun discordEndpoints(windows: Boolean, env: Map<String, String>): List<String> {
     val names = (0 until ENDPOINTS).map { "discord-ipc-$it" }
     if (windows) return names.map { "\\\\.\\pipe\\$it" }
     val base = listOf("XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP").firstNotNullOfOrNull { env[it]?.takeIf(String::isNotBlank) }
@@ -244,7 +247,7 @@ fun discordEndpoints(windows: Boolean, env: Map<String, String>): List<String> {
 }
 
 /** The first of [endpoints] Discord answers on, or null. */
-fun openDiscordPipe(windows: Boolean, endpoints: List<String>): DiscordPipe? =
+internal fun openDiscordPipe(windows: Boolean, endpoints: List<String>): DiscordPipe? =
     endpoints.firstNotNullOfOrNull { if (windows) WindowsDiscordPipe.open(it) else UnixDiscordPipe.open(it) }
 
 private const val ENDPOINTS = 10
