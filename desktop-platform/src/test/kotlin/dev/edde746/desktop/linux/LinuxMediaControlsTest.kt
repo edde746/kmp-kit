@@ -11,9 +11,12 @@ import org.freedesktop.dbus.connections.impl.DBusConnectionBuilder
 import org.freedesktop.dbus.errors.InvalidMethodArgument
 import org.freedesktop.dbus.errors.PropertyReadOnly
 import org.freedesktop.dbus.exceptions.DBusExecutionException
+import org.freedesktop.dbus.interfaces.DBus
 import org.freedesktop.dbus.interfaces.Properties
 import org.freedesktop.dbus.types.Variant
+import java.net.URI
 import java.nio.file.Files
+import java.nio.file.Path
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -36,10 +39,11 @@ class LinuxMediaControlsTest {
     private val ui = Executors.newSingleThreadExecutor { Thread(it, "app-ui") }
     private val commands = LinkedBlockingQueue<MediaCommand>()
     private val raised = LinkedBlockingQueue<String>()
+    @Volatile private var artworkBytes: ByteArray? = null
     private val controls = LinuxMediaControls(
         appId = "org.example.app",
         identity = "Example",
-        loader = { _, _ -> null },
+        loader = { _, _ -> artworkBytes },
         raise = { raised += Thread.currentThread().name },
         dispatcher = ui,
         log = { level, tag, message, error -> System.err.println("$level $tag $message ${error?.stackTraceToString().orEmpty()}") },
@@ -62,8 +66,9 @@ class LinuxMediaControlsTest {
         canPlayPause: Boolean = true,
         speedRange: ClosedFloatingPointRange<Double>? = null,
         trackKey: String? = null,
+        artworkUrl: String? = null,
     ) = MediaState(
-        title = title, subtitle = "Ambient Works", artworkUrl = null, durationSeconds = 240.0, positionSeconds = 10.0, rate = 1.0,
+        title = title, subtitle = "Ambient Works", artworkUrl = artworkUrl, durationSeconds = 240.0, positionSeconds = 10.0, rate = 1.0,
         status = PlaybackStatus.PLAYING, canPlayPause = canPlayPause, canSeek = true, canSkipNext = false, canSkipPrevious = false,
         speedRange = speedRange, kind = MediaKind.MUSIC, album = "Selected Works", trackKey = trackKey,
     )
@@ -147,6 +152,20 @@ class LinuxMediaControlsTest {
         show(state(title = "Arrival (Remastered)", trackKey = "item-2"))
         eventually("a new track id") { metadata()["mpris:trackid"] != first }
         assertNotEquals(first, metadata()["mpris:trackid"], "another item of the same title is another track")
+    }
+
+    /** An artwork that can't be cleaned up (its directory already gone) still lets close release the player. */
+    @Test
+    fun closeReleasesThePlayerWhenItsArtworkIsGone() {
+        artworkBytes = byteArrayOf(1, 2, 3)
+        showAndWait(state(artworkUrl = "https://example.com/cover.jpg"))
+        eventually("the artwork is published") { metadata()["mpris:artUrl"] != null }
+        val file = Path.of(URI(metadata()["mpris:artUrl"] as String))
+        Files.delete(file)
+        Files.delete(file.parent)
+        controls.close()
+        val bus = client.getRemoteObject("org.freedesktop.DBus", "/org/freedesktop/DBus", DBus::class.java)
+        eventually("the player leaves the bus") { BUS_NAME !in bus.ListNames() }
     }
 
     private companion object {
