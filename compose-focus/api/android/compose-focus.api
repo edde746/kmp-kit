@@ -5,7 +5,7 @@ public final class dev/edde746/focus/ArrowKeyFocusKt {
 public final class dev/edde746/focus/ComposableSingletons$OverlayFocusKt {
 	public static final field INSTANCE Ldev/edde746/focus/ComposableSingletons$OverlayFocusKt;
 	public fun <init> ()V
-	public final fun getLambda$2002363675$dev_edde746_compose_focus ()Lkotlin/jvm/functions/Function2;
+	public final fun getLambda$710343175$dev_edde746_compose_focus ()Lkotlin/jvm/functions/Function2;
 }
 
 public final class dev/edde746/focus/FocusHomeKt {
