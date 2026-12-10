@@ -31,7 +31,7 @@ gradlePlugin {
     plugins {
         register("strings") {
             id = "dev.edde746.strings"
-            implementationClass = "com.edde746.strings.StringsPlugin"
+            implementationClass = "dev.edde746.strings.StringsPlugin"
             displayName = "Strings"
             description = "Kotlin string accessors with CLDR plurals from <locale>.i18n.json files."
         }

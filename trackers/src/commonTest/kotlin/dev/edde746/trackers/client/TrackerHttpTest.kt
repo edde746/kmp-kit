@@ -1,0 +1,163 @@
+package dev.edde746.trackers.client
+
+import dev.edde746.trackers.TrackerException
+import dev.edde746.trackers.TrackerService
+import dev.edde746.trackers.isTransientTrackerFailure
+import io.ktor.http.HttpMethod
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+
+/** The tracker services' shared transport: content types, methods, redirects, and failures that carry no part of an answer. */
+class TrackerHttpTest {
+    private val body = TrackerHttp.Body.Json(buildJsonObject { put("a", 1) })
+
+    /** Values a rejected answer or a failing credential store carries: none may reach an exception's message or a log. */
+    private val canaries = listOf("fint-access-Q7w9", "fint-refresh-R8x0", "fint-secret-U1a3")
+    private val rejected = """{"access_token":"${canaries[0]}","refresh_token":"${canaries[1]}","secret":"${canaries[2]}"}"""
+
+    private fun assertFree(text: String) {
+        for (canary in canaries) assertFalse(canary in text, "kept $canary: $text")
+    }
+
+    private fun assertBodyFree(error: Throwable) = assertFree(generateSequence(error) { it.cause }.joinToString("\n") { "${it.message} $it" })
+
+    @Test
+    fun aJsonBodyIsSentAsJsonUnlessTheCallerNamedAContentType() = runTest {
+        val service = ScriptedService(this) { json("{}") }
+        val http = service.http(TrackerService.MYANIMELIST)
+        http.send(HttpMethod.Post, "https://api.example.com/x", mapOf("Accept" to "application/json"), body)
+        http.send(HttpMethod.Post, "https://api.example.com/x", mapOf("content-type" to "application/vnd.api+json"), body)
+        http.send(HttpMethod.Get, "https://api.example.com/x")
+        val types = service.requests.map { it.contentType }
+        assertEquals("application/json", types[0])
+        assertEquals("application/vnd.api+json", types[1], "matched case-insensitively")
+        assertNull(service.requests[1].headers["Content-Type"], "not sent again as a header")
+        assertNull(types[2], "no body, no content type")
+    }
+
+    @Test
+    fun onlyTheTrackersMethodsAreSent() = runTest {
+        val service = ScriptedService(this) { json("{}") }
+        assertFailsWith<IllegalArgumentException> { service.http(TrackerService.TRAKT).send(HttpMethod.Head, "https://api.example.com/x") }
+        assertEquals(emptyList(), service.requests)
+    }
+
+    @Test
+    fun everyRequestNamesTheAppAsItsUserAgent() = runTest {
+        val service = ScriptedService(this) { json("{}") }
+        service.http(TrackerService.MDBLIST, userAgent = "app/1.2").send(HttpMethod.Get, "https://api.example.com/x")
+        service.http(TrackerService.MDBLIST, userAgent = "app/1.2").send(HttpMethod.Get, "https://api.example.com/x", followRedirects = false)
+        assertEquals(listOf("app/1.2", "app/1.2"), service.requests.map { it.headers["User-Agent"] })
+    }
+
+    @Test
+    fun anAnswerThatNeverComesTimesOutAsANetworkFailure() = runTest {
+        val service = ScriptedService(this) { awaitCancellation() }
+        val error = assertFailsWith<TrackerException.Network> {
+            service.http(TrackerService.TRAKT).send(HttpMethod.Get, "https://api.example.com/x", timeout = 5.seconds)
+        }
+        assertTrue(error.timedOut)
+        assertEquals(5_000, testScheduler.currentTime)
+        assertFalse(TrackerException.Network(TrackerService.TRAKT, kotlinx.io.IOException("reset")).timedOut)
+    }
+
+    @Test
+    fun aRedirectIsFollowedUnlessTheCallerAsksAndTheAppsClientOutlivesTheRequest() = runTest {
+        val service = ScriptedService(this) { request ->
+            if (request.path == "/from") Answer(302, headers = mapOf("Location" to "https://api.example.com/to")) else json("{}")
+        }
+        val http = service.http(TrackerService.SIMKL)
+        assertEquals(200, http.send(HttpMethod.Get, "https://api.example.com/from").status)
+        val unfollowed = http.send(HttpMethod.Get, "https://api.example.com/from", followRedirects = false)
+        assertEquals(302, unfollowed.status)
+        assertEquals("https://api.example.com/to", unfollowed.headers["Location"])
+        // The request's own client is closed; the app's client and its engine still work.
+        assertEquals(200, http.send(HttpMethod.Get, "https://api.example.com/to").status)
+        assertEquals(listOf("/from", "/to", "/from", "/to"), service.requests.map { it.path })
+    }
+
+    @Test
+    fun aRejectedAnswerBecomesATypedFailureWithoutItsBody() = runTest {
+        val service = ScriptedService(this) { request ->
+            if (request.path == "/limited") Answer(429, rejected, mapOf("Retry-After" to "23")) else Answer(503, rejected)
+        }
+        val http = service.http(TrackerService.TRAKT)
+        val credentials = FakeCredentials(TrackerService.TRAKT)
+        val unavailable = assertFailsWith<TrackerException.Api> {
+            http.authorized(credentials, TrackerHttp.Unauthorized.REFRESH, HttpMethod.Get, "https://api.example.com/settings")
+        }
+        assertEquals(503, unavailable.status)
+        assertBodyFree(unavailable)
+        val limited = assertFailsWith<TrackerException.RateLimited> {
+            http.authorized(credentials, TrackerHttp.Unauthorized.REFRESH, HttpMethod.Get, "https://api.example.com/limited")
+        }
+        assertEquals(23, limited.retryAfterSeconds)
+        assertBodyFree(limited)
+    }
+
+    @Test
+    fun aCredentialsFailureNamesItsCauseByClassAndKeepsTheCause() {
+        val cause = IllegalStateException("store at /home/user said ${canaries[0]}")
+        val failure = TrackerException.Credentials(TrackerService.TRAKT, cause)
+        assertFree(failure.message.orEmpty())
+        assertEquals("trakt: credentials (IllegalStateException)", failure.message)
+        assertTrue(failure.cause === cause)
+    }
+
+    @Test
+    fun aDevicePollsUnknownErrorIsLoggedOnlyAsAPlainCode() = runTest {
+        val logger = RecordingLogger()
+        val service = ScriptedService(this) { request ->
+            if (request.path == "/odd") json("""{"error":"weird_new_code"}""", 400) else json("""{"error":"bad ${canaries[2]}"}""", 400)
+        }
+        val http = service.http(TrackerService.SIMKL, logger = logger)
+        TokenAnswers.devicePoll(http, http.send(HttpMethod.Post, "https://api.example.com/odd"))
+        TokenAnswers.devicePoll(http, http.send(HttpMethod.Post, "https://api.example.com/token"))
+        val polls = logger.lines.filter { "device poll" in it }
+        assertEquals(2, polls.size)
+        assertTrue("weird_new_code" in polls[0], polls[0])
+        assertTrue("unrecognised" in polls[1], polls[1])
+        assertFree(logger.lines.joinToString("\n"))
+    }
+
+    @Test
+    fun aThrottledPollWaitsItsRetryAfter() = runTest {
+        val service = ScriptedService(this) { Answer(429, "", mapOf("Retry-After" to "42")) }
+        val http = service.http(TrackerService.MDBLIST)
+        val poll = TokenAnswers.devicePoll(http, http.send(HttpMethod.Post, "https://api.example.com/token"))
+        assertEquals(42.seconds, (poll as dev.edde746.trackers.DevicePoll.SlowDown).retryAfter)
+    }
+
+    @Test
+    fun aRefreshableTokenAnswerWithoutAnExpiryIsRefused() {
+        val token = buildJsonObject {
+            put("access_token", "a")
+            put("refresh_token", "r")
+        }
+        val failure = assertFailsWith<TrackerException.Auth> { TokenAnswers.session(TrackerService.TRAKT, token, 1, refreshable = true) }
+        assertFalse(failure.permanent)
+        assertNull(TokenAnswers.session(TrackerService.ANILIST, token, 1, refreshable = false).expiresAt, "a token that doesn't refresh may last")
+    }
+
+    /** A failure that says nothing about a write is retried later without spending one of its attempts. */
+    @Test
+    fun transientFailuresAreTheOnesThatSayNothingAboutTheWrite() {
+        val s = TrackerService.TRAKT
+        assertTrue(isTransientTrackerFailure(TrackerException.Network(s, IllegalStateException("offline"))))
+        assertTrue(isTransientTrackerFailure(TrackerException.RateLimited(s)))
+        assertTrue(isTransientTrackerFailure(TrackerException.Auth(s, "refresh failed", 503, permanent = false)))
+        assertFalse(isTransientTrackerFailure(TrackerException.Auth(s, "refresh failed", 400, permanent = true)))
+        assertTrue(isTransientTrackerFailure(TrackerException.Api(s, 500)))
+        assertFalse(isTransientTrackerFailure(TrackerException.Api(s, 404)))
+        assertFalse(isTransientTrackerFailure(IllegalStateException("bug")))
+    }
+}

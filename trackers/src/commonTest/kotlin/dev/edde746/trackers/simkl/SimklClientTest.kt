@@ -1,0 +1,214 @@
+package dev.edde746.trackers.simkl
+
+import dev.edde746.trackers.DeviceCodeGrant
+import dev.edde746.trackers.DevicePoll
+import dev.edde746.trackers.SignedInAccount
+import dev.edde746.trackers.TrackerApp
+import dev.edde746.trackers.TrackerException
+import dev.edde746.trackers.TrackerService
+import dev.edde746.trackers.TrackerSession
+import dev.edde746.trackers.client.Answer
+import dev.edde746.trackers.client.FakeCredentials
+import dev.edde746.trackers.client.ScriptedService
+import dev.edde746.trackers.client.json
+import dev.edde746.trackers.isTransientTrackerFailure
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.io.IOException
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * The account's Simkl calls while AUTH V1 retires (api.simkl.org/guides/migrating-v1-to-v2): each request names the
+ * registration of its token, a V2 token refreshes on a 401 and a V1 one ends the session; Simkl's refusals hold every
+ * request until their wait is over (api.simkl.org/resources/rate-limits); writes go a second apart; disconnecting
+ * revokes a V2 grant only.
+ */
+class SimklClientTest {
+    private val legacyToken = "ab".repeat(32)
+    private val app = TrackerApp("test-app", "1.0")
+
+    private fun provider(service: ScriptedService, writeSpacing: Duration = Duration.ZERO, legacyClientId: String? = "v1-client") =
+        SimklProvider(service.http(TrackerService.SIMKL, userAgent = "test-app/1.0"), "v2-client", legacyClientId, app, writeSpacing) { 1_900_000_000 }
+
+    private val empty = JsonObject(emptyMap())
+
+    @Test
+    fun eachRequestNamesTheRegistrationOfItsToken() = runTest {
+        val service = ScriptedService(this) { json("{}") }
+        val simkl = provider(service)
+        simkl.api(FakeCredentials(TrackerService.SIMKL, token = legacyToken)).get("/sync/activities")
+        simkl.api(FakeCredentials(TrackerService.SIMKL, token = "simkl_at_1")).get("/sync/activities")
+        assertEquals(listOf("v1-client", "v2-client"), service.requests.map { it.url.parameters["client_id"] })
+        assertEquals(listOf("v1-client", "v2-client"), service.requests.map { it.headers["simkl-api-key"] })
+        assertTrue(simkl.isLegacy(TrackerSession(legacyToken, createdAt = 1)))
+        assertFalse(simkl.isLegacy(TrackerSession("simkl_at_abc", createdAt = 1)))
+        assertEquals("v2-client", provider(service, legacyClientId = null).clientIdFor(legacyToken), "without a V1 registration")
+    }
+
+    @Test
+    fun aLegacy401EndsTheSessionWithoutARefreshAndAV2OneRefreshesOnce() = runTest {
+        val legacy = ScriptedService(this) { Answer(401) }
+        val v1 = FakeCredentials(TrackerService.SIMKL, token = legacyToken)
+        assertTrue(assertFailsWith<TrackerException.Auth> { provider(legacy).api(v1).get("/users/settings") }.permanent)
+        assertEquals(0, v1.refreshes)
+        assertTrue(v1.invalidated)
+        assertEquals(1, legacy.requests.size)
+
+        val v2Service = ScriptedService(this) { request -> if (request.headers["Authorization"] == "Bearer simkl_at_1") Answer(401) else json("{}") }
+        val v2 = FakeCredentials(TrackerService.SIMKL, token = "simkl_at_1", refreshed = "simkl_at_2")
+        provider(v2Service).api(v2).get("/users/settings")
+        assertEquals(1, v2.refreshes)
+        assertFalse(v2.invalidated)
+
+        val stillRefused = FakeCredentials(TrackerService.SIMKL, token = "simkl_at_1", refreshed = "simkl_at_2")
+        assertTrue(assertFailsWith<TrackerException.Auth> { provider(ScriptedService(this) { Answer(401) }).api(stillRefused).get("/x") }.permanent)
+        assertTrue(stillRefused.invalidated, "a second 401 after a fresh token ends the session")
+    }
+
+    @Test
+    fun eachRefusalHoldsEveryApiRequestForItsWait() = runTest {
+        class Refusal(val name: String, val answer: Answer, val holdSeconds: Long)
+        val refusals = listOf(
+            // The per-second rate: its Retry-After carries the daily reset and is ignored.
+            Refusal("429 rate_limit", Answer(429, """{"error":"rate_limit"}""", mapOf("Retry-After" to "40000")), 2),
+            Refusal("429 user_limit_exceeded", Answer(429, """{"error":"user_limit_exceeded"}""", mapOf("Retry-After" to "120")), 120),
+            Refusal("429 app_limit_exceeded without Retry-After", Answer(429, """{"error":"app_limit_exceeded"}"""), 3600),
+            Refusal("429 of an unknown kind", Answer(429, "slow down"), 60),
+            Refusal("412 throttle block", Answer(412, """{"error":"client_id_failed"}"""), 300),
+            Refusal("400 RATE_LIMIT write lock", Answer(400, """{"error":"RATE_LIMIT"}"""), 5),
+        )
+        for (refusal in refusals) {
+            var refuse = true
+            val service = ScriptedService(this) { if (refuse) refusal.answer else json("{}") }
+            val api = provider(service).api(FakeCredentials(TrackerService.SIMKL, token = "simkl_at_1"))
+            val refused = assertFailsWith<TrackerException.RateLimited> { api.post("/sync/history", empty) }
+            assertEquals(refusal.holdSeconds, refused.retryAfterSeconds, refusal.name)
+            assertTrue(isTransientTrackerFailure(refused))
+
+            refuse = false
+            advanceTimeBy(refusal.holdSeconds.seconds - 1.milliseconds)
+            assertEquals(1, assertFailsWith<TrackerException.RateLimited> { api.get("/users/settings") }.retryAfterSeconds, refusal.name)
+            assertEquals(1, service.requests.size, "held requests never reach Simkl (${refusal.name})")
+
+            advanceTimeBy(1.milliseconds)
+            api.post("/sync/history", empty)
+            assertEquals(2, service.requests.size, refusal.name)
+        }
+    }
+
+    @Test
+    fun oneAccountsRefusalHoldsEveryAccountOfTheProvider() = runTest {
+        val service = ScriptedService(this) { json("""{"error":"rate_limit"}""", 429) }
+        val simkl = provider(service)
+        assertFailsWith<TrackerException.RateLimited> { simkl.api(FakeCredentials(TrackerService.SIMKL, token = "simkl_at_1")).get("/a") }
+        assertFailsWith<TrackerException.RateLimited> { simkl.api(FakeCredentials(TrackerService.SIMKL, token = "simkl_at_2")).get("/b") }
+        assertEquals(1, service.requests.size)
+    }
+
+    @Test
+    fun anyOther400IsAPlainFailureAndHoldsNothing() = runTest {
+        val service = ScriptedService(this) { json("""{"error":"bad_request"}""", 400) }
+        val api = provider(service).api(FakeCredentials(TrackerService.SIMKL, token = "simkl_at_1"))
+        repeat(2) { assertEquals(400, assertFailsWith<TrackerException.Api> { api.post("/sync/history", empty) }.status) }
+        assertEquals(2, service.requests.size)
+    }
+
+    @Test
+    fun theDataHostStaysOutsideAHold() = runTest {
+        val service = ScriptedService(this) { request -> if (request.url.host == "data.simkl.in") json("[]") else json("""{"error":"rate_limit"}""", 429) }
+        val simkl = provider(service)
+        assertFailsWith<TrackerException.RateLimited> { simkl.api(FakeCredentials(TrackerService.SIMKL, token = "simkl_at_1")).get("/users/settings") }
+        assertIs<JsonArray>(simkl.publicData("/discover/trending/movies/week_100.json"))
+        assertEquals(listOf("api.simkl.com", "data.simkl.in"), service.requests.map { it.url.host })
+        assertEquals(null, service.requests[1].headers["Authorization"])
+    }
+
+    @Test
+    fun writesGoOneAtATimeASecondAfterTheLastFinishedAndReadsAreNotPaced() = runTest {
+        val firstWrite = CompletableDeferred<Unit>()
+        val started = mutableListOf<Pair<String, Long>>()
+        val service = ScriptedService(this) { request ->
+            started += "${request.method} ${request.path}" to testScheduler.currentTime
+            if (request.path == "/sync/history") firstWrite.await()
+            json("{}")
+        }
+        val api = provider(service, writeSpacing = 1.seconds).api(FakeCredentials(TrackerService.SIMKL, token = "simkl_at_1"))
+        val done = mutableListOf<String>()
+        launch { api.post("/sync/history", empty); done += "history" }
+        launch { api.post("/sync/history/remove", empty); done += "remove" }
+        launch { api.post("/sync/ratings", empty); done += "ratings" }
+        launch { api.get("/users/settings"); done += "settings" }
+        runCurrent()
+        assertEquals(setOf("POST /sync/history", "GET /users/settings"), started.map { it.first }.toSet(), "a read goes out beside the first write")
+
+        advanceTimeBy(5.seconds)
+        runCurrent()
+        assertEquals(listOf("POST /sync/history"), started.map { it.first }.filter { it.startsWith("POST") }, "the next write waits for the running one")
+
+        val finished = testScheduler.currentTime
+        firstWrite.complete(Unit)
+        advanceTimeBy(10.seconds)
+        runCurrent()
+        val writes = started.filter { it.first.startsWith("POST") }
+        assertEquals(listOf("POST /sync/history", "POST /sync/history/remove", "POST /sync/ratings"), writes.map { it.first })
+        assertEquals(listOf(finished + 1000, finished + 2000), writes.drop(1).map { it.second })
+        assertEquals(setOf("history", "remove", "ratings", "settings"), done.toSet())
+    }
+
+    @Test
+    fun revokingEndsAV2GrantByItsRefreshTokenAndLeavesALegacySessionAlone() = runTest {
+        val service = ScriptedService(this) { Answer(200) }
+        provider(service).revoke(TrackerSession("simkl_at_old", "simkl_rt_old", 1, null, 1))
+        val revoke = service.requests.single()
+        assertEquals("https://api.simkl.com/oauth2/revoke", revoke.url.toString())
+        assertEquals(mapOf("client_id" to "v2-client", "token" to "simkl_rt_old"), revoke.form())
+
+        provider(ScriptedService(this) { error("legacy sessions have nothing to revoke") }).revoke(TrackerSession(legacyToken, createdAt = 1))
+        // A failed revoke is swallowed.
+        provider(ScriptedService(this) { throw IOException("offline") }).revoke(TrackerSession("simkl_at_old", "simkl_rt_old", 1, null, 1))
+    }
+
+    @Test
+    fun theAccountLookupReadsTheNameAndTheAccountIdWithTheTokensRegistration() = runTest {
+        val service = ScriptedService(this) { json("""{"user":{"name":"carol"},"account":{"id":7,"type":"free"}}""") }
+        val simkl = provider(service)
+        assertEquals(SignedInAccount("carol", "7"), simkl.signIn.account(TrackerSession("simkl_at_old", "simkl_rt", 2, null, 1)))
+        assertEquals(SignedInAccount("carol", "7"), simkl.signIn.account(TrackerSession(legacyToken, createdAt = 1)))
+        assertEquals(listOf("Bearer simkl_at_old", "Bearer $legacyToken"), service.requests.map { it.headers["Authorization"] })
+        assertEquals(listOf("v2-client", "v1-client"), service.requests.map { it.url.parameters["client_id"] })
+        assertNull(provider(ScriptedService(this) { Answer(401) }).signIn.account(TrackerSession("simkl_at_old", createdAt = 1)))
+    }
+
+    @Test
+    fun theCodeRequestNamesTheAppAndPromisesNoPrefill() = runTest {
+        val service = ScriptedService(this) { json("""{"device_code":"dev-code","user_code":"BDWP-HQPK","verification_uri":"https://simkl.com/pin"}""") }
+        val grant = provider(service).signIn.requestCode()
+        assertEquals(null, grant.verificationUrlComplete, "Simkl's pin page ignores ?user_code=")
+        assertEquals("test-app/1.0", service.requests.single().headers["User-Agent"])
+    }
+
+    @Test
+    fun aRefusedGrantOrRegistrationFailsTheSignInByName() = runTest {
+        val code = DeviceCodeGrant("dev-code", "BDWP-HQPK", "https://simkl.com/pin", null, 900, 5)
+        val readOnly = json("""{"access_token":"simkl_at_new","refresh_token":"simkl_rt","expires_in":604800,"scope":"media:read"}""")
+        val signIn = provider(ScriptedService(this) { readOnly }).signIn
+        val token = assertIs<DevicePoll.Success>(signIn.probe(code)).token
+        assertEquals("simkl: sign-in failed, read-only grant", assertFailsWith<TrackerException.SignIn> { signIn.session(token) }.message)
+        assertFailsWith<TrackerException.SignIn> { provider(ScriptedService(this) { json("""{"error":"invalid_client"}""", 401) }).signIn.probe(code) }
+        assertIs<DevicePoll.SlowDown>(provider(ScriptedService(this) { throw IOException("offline") }).signIn.probe(code))
+    }
+}

@@ -1,8 +1,8 @@
 package consumer.jvm
 
-import com.edde746.desktop.DisplayAwake
-import com.edde746.focus.FocusMemory
-import com.edde746.trackers.TrackerService
+import dev.edde746.desktop.DisplayAwake
+import dev.edde746.focus.FocusMemory
+import dev.edde746.trackers.TrackerService
 import consumer.jvm.strings.T
 
 fun main() {
