@@ -129,16 +129,23 @@ public fun interface ArtworkLoader {
 
 /**
  * The OS's commands of one [MediaSession]: each runs the handler [attach]ed last on [dispatcher], unless [detach]
- * came first. A command runs holding [lock], which [attach] and [detach] take too, so none runs once [detach] has
- * returned (except within the handler's own thread, which holds the lock already).
+ * came first. [detach] drops the handler before it takes [lock], so no command starts once it is called; a command
+ * runs holding [lock], so [detach] returns only after the running one ends (except within the handler's own thread,
+ * which holds the lock already).
  */
 internal class MediaCommands(private val dispatcher: Executor, private val log: DesktopLog, private val tag: String) {
     private val lock = Any()
+
+    @Volatile
     private var handler: ((MediaCommand) -> Unit)? = null
 
     fun attach(handler: (MediaCommand) -> Unit) = synchronized(lock) { this.handler = handler }
 
-    fun detach() = synchronized(lock) { handler = null }
+    fun detach() {
+        handler = null
+        // Waits for the command running now, which holds the lock.
+        synchronized(lock) { handler = null }
+    }
 
     /** Hands [command] to the dispatcher; on the OS's or the bus's thread. */
     fun deliver(command: MediaCommand) = dispatch("a $command command") {
