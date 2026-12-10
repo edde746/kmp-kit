@@ -20,7 +20,7 @@ import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * The file dialogs inside a Flatpak ([inFlatpak]): the desktop portal's file chooser (xdg-desktop-portal's
+ * The file dialogs inside a Flatpak ([Flatpak.sandboxed]): the desktop portal's file chooser (xdg-desktop-portal's
  * `org.freedesktop.portal.FileChooser` on the D-Bus session bus, which every Flatpak may talk to). The dialog is the
  * desktop's own, outside the sandbox, so it shows the user's real folders; what the user picks is shared with the
  * sandbox, through the document portal (`/run/user/<uid>/doc/…`, kept across restarts) unless the sandbox sees it
