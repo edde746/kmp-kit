@@ -18,8 +18,10 @@ import java.util.concurrent.Executor
  * Position (extrapolated from the last [MediaState] at its rate while playing, as the spec asks), Rate, MinimumRate,
  * MaximumRate, CanGoNext, CanGoPrevious, CanPlay and CanPause ([MediaState.canPlayPause]), CanSeek; the methods Play,
  * Pause, PlayPause, Stop, Next, Previous, Seek and SetPosition. Rate is writable, as the spec has it: while the state
- * has a [MediaState.speedRange] a write sets the speed ([MediaCommand.SetSpeed]) within it and 0 pauses, as the spec
- * asks; without one a write changes nothing. The others are read-only (a write of Volume fails). As the spec asks, Play
+ * has a [MediaState.speedRange] a write of a speed within it sets the speed ([MediaCommand.SetSpeed]) and 0 pauses, as
+ * the spec asks; a speed outside it or not finite fails with an invalid-argument error, and without a range Rate is
+ * read-only (a write fails with a property-read-only error; both carry dbus-java's error names,
+ * `org.freedesktop.dbus.errors.*`). The others are read-only (a write of Volume fails). As the spec asks, Play
  * and Pause do nothing and PlayPause fails while the state can't play or pause, and Next, Previous, Seek and
  * SetPosition do nothing while it doesn't offer them. Changes go out as PropertiesChanged, and a jump in position (a
  * seek) as Seeked. The name is released when the playback ends ([hide]), so no player lingers on the bus. A second

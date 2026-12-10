@@ -8,6 +8,8 @@ import org.freedesktop.dbus.DBusPath
 import org.freedesktop.dbus.bin.EmbeddedDBusDaemon
 import org.freedesktop.dbus.connections.impl.DBusConnection
 import org.freedesktop.dbus.connections.impl.DBusConnectionBuilder
+import org.freedesktop.dbus.errors.InvalidMethodArgument
+import org.freedesktop.dbus.errors.PropertyReadOnly
 import org.freedesktop.dbus.exceptions.DBusExecutionException
 import org.freedesktop.dbus.interfaces.Properties
 import org.freedesktop.dbus.types.Variant
@@ -115,7 +117,7 @@ class LinuxMediaControlsTest {
         assertEquals(false, properties.Get<Boolean>(PLAYER, "CanPause"))
     }
 
-    /** The spec's Rate is writable: within the speeds the state offers, and 0 pauses. */
+    /** The spec's Rate is writable: within the speeds the state offers, and 0 pauses; anything else fails. */
     @Test
     fun theDesktopSetsTheSpeedWithinTheStatesRange() {
         showAndWait(state(speedRange = 0.5..2.0))
@@ -123,14 +125,16 @@ class LinuxMediaControlsTest {
         assertEquals(2.0, properties.Get<Double>(PLAYER, "MaximumRate"))
         properties.Set(PLAYER, "Rate", 1.5)
         assertEquals(MediaCommand.SetSpeed(1.5), nextCommand())
-        properties.Set(PLAYER, "Rate", 3.0)
-        assertEquals(MediaCommand.SetSpeed(2.0), nextCommand())
         properties.Set(PLAYER, "Rate", 0.0)
         assertEquals(MediaCommand.Pause, nextCommand())
+        assertFailsWith<InvalidMethodArgument>("outside the range") { properties.Set(PLAYER, "Rate", 3.0) }
+        assertFailsWith<InvalidMethodArgument>("not a number") { properties.Set(PLAYER, "Rate", Double.NaN) }
+        assertFailsWith<InvalidMethodArgument>("not finite") { properties.Set(PLAYER, "Rate", Double.POSITIVE_INFINITY) }
+        assertNull(commands.poll(300, TimeUnit.MILLISECONDS), "none of those changes the speed")
 
         showAndWait(state(title = "Departure"))
-        properties.Set(PLAYER, "Rate", 1.5)
-        assertNull(commands.poll(300, TimeUnit.MILLISECONDS), "without a range the speed doesn't change")
+        assertFailsWith<PropertyReadOnly>("without a range Rate is read-only") { properties.Set(PLAYER, "Rate", 1.5) }
+        assertNull(commands.poll(300, TimeUnit.MILLISECONDS))
     }
 
     @Test
