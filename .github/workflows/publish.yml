@@ -15,6 +15,11 @@ jobs:
     # macOS: the Apple targets' artifacts are only built there.
     runs-on: macos-15
     timeout-minutes: 90
+    env:
+      # The toolchains take the JDKs installed below and download none.
+      TOOLCHAINS: >-
+        -Porg.gradle.java.installations.fromEnv=JAVA_HOME_25_AARCH64,JAVA_HOME_27_AARCH64
+        -Porg.gradle.java.installations.auto-download=false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
@@ -32,8 +37,8 @@ jobs:
         run: |
           version=$(sed -n 's/^kit\.version=//p' gradle.properties)
           [[ "v$version" == "$GITHUB_REF_NAME" ]] || { echo "tag $GITHUB_REF_NAME, kit.version $version"; exit 1; }
-      - run: ./gradlew build -Porg.gradle.java.installations.fromEnv=JAVA_HOME_25_ARM64,JAVA_HOME_27_ARM64
-      - run: ./gradlew publishToMavenCentral --no-configuration-cache -Porg.gradle.java.installations.fromEnv=JAVA_HOME_25_ARM64,JAVA_HOME_27_ARM64
+      - run: ./gradlew build $TOOLCHAINS
+      - run: ./gradlew publishToMavenCentral --no-configuration-cache $TOOLCHAINS
         env:
           ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
           ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
