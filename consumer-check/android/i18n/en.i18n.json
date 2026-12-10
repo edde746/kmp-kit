@@ -1,0 +1,4 @@
+{
+  "title": "Consumer",
+  "items": { "one": "${n} item", "other": "${n} items" }
+}

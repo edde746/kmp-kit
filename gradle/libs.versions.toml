@@ -54,5 +54,7 @@ compose-multiplatform = { id = "org.jetbrains.compose", version.ref = "compose-m
 android-kmp-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
 maven-publish = { id = "com.vanniktech.maven.publish", version.ref = "maven-publish" }
 dokka = { id = "org.jetbrains.dokka", version.ref = "dokka" }
+# consumer-check's Android app.
+android-application = { id = "com.android.application", version.ref = "agp" }
 # -- strings-gradle-plugin --
 kotlin-sam-with-receiver = { id = "org.jetbrains.kotlin.plugin.sam.with.receiver", version.ref = "kotlin" }

@@ -1,0 +1,4 @@
+{
+  "title": "Konsument",
+  "files": { "one": "${n} plik", "few": "${n} pliki", "many": "${n} plików", "other": "${n} pliku" }
+}
