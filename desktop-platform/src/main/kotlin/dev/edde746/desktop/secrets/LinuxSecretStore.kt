@@ -39,7 +39,10 @@ import java.util.concurrent.ConcurrentHashMap
  * Each call has the file to itself from the handing over to its own answer: every store of the path, in this process
  * or another, waits its turn (up to a minute, then the call fails with an [IOException]), so no store replays a change
  * over a newer one. A call to the Secret Service ends within D-Bus's own timeout, so a slow keyring holds the turn no
- * longer than that per change handed over.
+ * longer than that per change handed over. Every call takes the turn, a healthy Secret Service's too, and so creates the
+ * lock file beside [fallbackFile] the first time: whether the file holds changes is only known under the lock (another
+ * store may be writing one in that moment), and a call that skipped it could replay nothing yet write over a change
+ * another store is handing over.
  */
 public class LinuxSecretStore(
     private val service: SecretStore,

@@ -46,6 +46,10 @@ public interface MediaSession : AutoCloseable {
  * [positionSeconds] at [rate], counting from when it received this value: show a new one on a seek or a drift, not
  * on every frame.
  *
+ * A data class on purpose: an app derives each state from the last one (`copy(positionSeconds = …)`) and the controls
+ * compare states by value. A field added later is a binary change of its constructor and `copy`, which the library's
+ * ABI check names; new fields come last, with defaults, so source that names its arguments keeps compiling.
+ *
  * @param subtitle the secondary line: an episode's, or a track's artist ([MediaKind.MUSIC]); or null.
  * @param artworkUrl the image the controls show, which the app's artwork loader fetches; null for none. A change of
  *   it loads the new image; the old one goes at once.
