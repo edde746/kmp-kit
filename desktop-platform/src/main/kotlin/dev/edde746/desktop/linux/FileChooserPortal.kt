@@ -38,12 +38,11 @@ internal object FileChooserPortal {
 
     /**
      * The open dialog over [parentWindow], titled [title]: any file, or a folder when [directory], starting in [folder]
-     * where given. The chosen file or folder, or null when the user cancelled.
+     * where given. The chosen file or folder, or null when the user cancelled. Needs dbus-java: its caller checks
+     * ([requireDBusJava]) before it touches this object, which fails to load without it.
      * @throws IOException when there's no session bus, no portal on it, or the portal failed or never answered.
-     * @throws IllegalStateException without dbus-java at run time, naming what is missing.
      */
     fun open(parentWindow: String, title: String, directory: Boolean, folder: String?): File? {
-        requireDBusJava("The file chooser portal")
         val options = buildMap<String, Variant<*>> {
             put("directory", Variant(directory))
             folder?.let { put("current_folder", Variant((it + "\u0000").toByteArray(), "ay")) }
@@ -53,12 +52,10 @@ internal object FileChooserPortal {
 
     /**
      * The save dialog over [parentWindow], titled [title], [fileName] proposed. The file to write, exactly as the user
-     * named it (the document portal shares that name only), or null when the user cancelled.
+     * named it (the document portal shares that name only), or null when the user cancelled. Needs dbus-java, as [open].
      * @throws IOException when there's no session bus, no portal on it, or the portal failed or never answered.
-     * @throws IllegalStateException without dbus-java at run time, naming what is missing.
      */
     fun save(parentWindow: String, title: String, fileName: String): File? {
-        requireDBusJava("The file chooser portal")
         return request(parentWindow, title, mapOf("current_name" to Variant(fileName))) { chooser, window, text, all -> chooser.SaveFile(window, text, all) }
     }
 
