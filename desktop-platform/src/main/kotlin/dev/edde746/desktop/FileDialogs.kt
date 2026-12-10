@@ -2,6 +2,7 @@ package dev.edde746.desktop
 
 import dev.edde746.desktop.linux.FileChooserPortal
 import dev.edde746.desktop.linux.Flatpak
+import dev.edde746.desktop.linux.requireDBusJava
 import java.awt.EventQueue
 import java.awt.Window
 import java.io.File
@@ -22,8 +23,9 @@ import kotlin.concurrent.thread
  *
  * Call each on the AWT event thread (Compose's main thread); each answers there once, after the event that asked (a
  * JFileChooser's modal loop runs in an AWT event of its own): `answered` with the choice or null when the user
- * cancelled, or `failed` with the cause when no dialog could answer (the portal failed, or the chooser couldn't be
- * made or ended without an answer). None logs a path; failures go to [log] too.
+ * cancelled, or `failed` with the cause when no dialog could answer (the portal failed or is out of reach: no dbus-java,
+ * the `linux` feature variant, or no parent window without [DesktopWindow]'s JVM flags; or the chooser couldn't be made
+ * or ended without an answer). None logs a path; failures go to [log] too.
  *
  * A JFileChooser takes the look and feel in effect as it is made: the system's is set around its construction and the
  * app's put back right after, on the event thread; a failure of either is logged and the chooser keeps the look it
@@ -42,8 +44,9 @@ public class FileDialogs(
      */
     public fun chooseDirectory(parent: Window, title: String, initial: String?, answered: (File?) -> Unit, failed: (IOException) -> Unit) {
         if (Flatpak.sandboxed) {
-            val window = portalParent(parent)
-            return throughPortal({ FileChooserPortal.open(window, title, directory = true, folder = initial) }, answered, failed)
+            return throughPortal({ portalParent(parent) }, answered, failed) { window ->
+                FileChooserPortal.open(window, title, directory = true, folder = initial)
+            }
         }
         inOwnEvent(answered, failed) {
             val chooser = inSystemLook { JFileChooser() }
@@ -66,9 +69,8 @@ public class FileDialogs(
      */
     public fun chooseSaveFile(parent: Window, fileName: String, type: FileType?, answered: (File?) -> Unit, failed: (IOException) -> Unit) {
         if (Flatpak.sandboxed) {
-            val window = portalParent(parent)
             val title = UIManager.getString("FileChooser.saveDialogTitleText").orEmpty()
-            return throughPortal({ FileChooserPortal.save(window, title, fileName) }, answered, failed)
+            return throughPortal({ portalParent(parent) }, answered, failed) { window -> FileChooserPortal.save(window, title, fileName) }
         }
         inOwnEvent(answered, failed) {
             val chooser = inSystemLook { JFileChooser() }
@@ -87,9 +89,10 @@ public class FileDialogs(
      */
     public fun chooseOpenFile(parent: Window, answered: (File?) -> Unit, failed: (IOException) -> Unit) {
         if (Flatpak.sandboxed) {
-            val window = portalParent(parent)
             val title = UIManager.getString("FileChooser.openDialogTitleText").orEmpty()
-            return throughPortal({ FileChooserPortal.open(window, title, directory = false, folder = null) }, answered, failed)
+            return throughPortal({ portalParent(parent) }, answered, failed) { window ->
+                FileChooserPortal.open(window, title, directory = false, folder = null)
+            }
         }
         inOwnEvent(answered, failed) {
             val chooser = inSystemLook { JFileChooser() }
@@ -122,18 +125,23 @@ public class FileDialogs(
     }
 
     /**
-     * Runs the portal's dialog [show] on a thread of its own (it blocks until the user answers): what the user chose
-     * (null when cancelled) goes to [answered], or [failed] gets why the portal couldn't show it, on the AWT event
-     * thread.
+     * Runs the portal's dialog [show] over the parent [window] names on a thread of its own (it blocks until the user
+     * answers): what the user chose (null when cancelled) goes to [answered], or [failed] gets why the portal couldn't
+     * show it, on the AWT event thread. Without dbus-java, or a parent window AWT's internals won't give (a missing JVM
+     * flag), the portal is out of reach: a failure too, never a call left unanswered.
      */
-    private fun throughPortal(show: () -> File?, answered: (File?) -> Unit, failed: (IOException) -> Unit) {
+    internal fun throughPortal(window: () -> String, answered: (File?) -> Unit, failed: (IOException) -> Unit, show: (String) -> File?) {
         thread(name = "Files.portal", isDaemon = true) {
             val result = try {
-                Result.success(show())
+                // Before the portal's classes load: they name dbus-java's and fail to load without it.
+                requireDBusJava("The file chooser portal")
+                Result.success(show(window()))
             } catch (e: IOException) {
                 Result.failure(e)
             } catch (e: RuntimeException) {
                 Result.failure(IOException("the file chooser portal failed", e))
+            } catch (e: LinkageError) {
+                Result.failure(IOException("the file chooser portal is out of reach", e))
             }
             EventQueue.invokeLater { result.fold(answered) { fail(it as IOException, failed) } }
         }
