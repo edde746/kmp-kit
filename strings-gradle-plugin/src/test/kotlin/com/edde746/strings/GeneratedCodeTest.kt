@@ -17,9 +17,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * Generates code from a fixture catalog, compiles it with a small runtime (`src/test/runtime`; `-Werror`, so the output
- * is also warning-free) on the standard library alone and calls it, so escaping, signatures and fallback are checked
- * as behavior rather than as text.
+ * Generates code from a fixture catalog, compiles what the generator writes and nothing else (`-Werror`, so the output
+ * is also warning-free) on the standard library alone and calls it, so escaping, signatures, fallback and the CLDR
+ * plural rules are checked as behavior rather than as text.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class GeneratedCodeTest {
@@ -42,7 +42,8 @@ class GeneratedCodeTest {
               "format": { "movie": "Movie", "other": "Other" },
               "nested": { "deep": { "leaf": "Leaf" } },
               "keep": "Kept in English",
-              "account": { "copy": "Copy", "description": { "repeat": "Repeat" }, "new": { "other": "${d}{n} new" } }
+              "account": { "copy": "Copy", "description": { "repeat": "Repeat" }, "new": { "other": "${d}{n} new" } },
+              "category": { "one": "one", "other": "other" }
             }
         """,
         "de" to """
@@ -64,9 +65,19 @@ class GeneratedCodeTest {
               }
             }
         """,
-        "ja" to """{ "only": { "other": "${d}{n}件" } }""",
-        "pt" to """{ "title": "Topo (pt)", "keep": "Mantido (pt)" }""",
+        "ja" to """{ "only": { "other": "${d}{n}件" }, "category": $ALL_CATEGORIES }""",
+        "pt" to """{ "title": "Topo (pt)", "keep": "Mantido (pt)", "category": $ALL_CATEGORIES }""",
         "pt_BR" to """{ "title": "Topo (pt-BR)" }""",
+        "pt-PT" to """{ "title": "Topo (pt-PT)", "category": $ALL_CATEGORIES }""",
+        "zh" to """{ "title": "zh", "category": $ALL_CATEGORIES }""",
+        "zh-Hant" to """{ "keep": "zh-Hant" }""",
+        // French only for Canada: it serves every French.
+        "fr-CA" to """{ "title": "fr-CA", "category": $ALL_CATEGORIES }""",
+        "ru" to """{ "category": $ALL_CATEGORIES }""",
+        "uk" to """{ "category": $ALL_CATEGORIES }""",
+        "ar" to """{ "category": $ALL_CATEGORIES }""",
+        "cs" to """{ "category": $ALL_CATEGORIES }""",
+        "es" to """{ "category": $ALL_CATEGORIES }""",
     )
 
     private lateinit var dir: File
@@ -81,7 +92,6 @@ class GeneratedCodeTest {
         }, base = "en"))
         val src = dir.resolve("src")
         for ((path, text) in generated) src.resolve(path).apply { parentFile.mkdirs() }.writeText(text)
-        val runtime = File(System.getProperty("strings.runtime")).walk().filter { it.isFile }.toList()
         val classpath = System.getProperty("strings.classpath").split(File.pathSeparator).map(::File)
         val out = dir.resolve("classes")
         val log = ByteArrayOutputStream()
@@ -89,7 +99,7 @@ class GeneratedCodeTest {
         val compiler = K2JVMCompiler()
         val arguments = compiler.createArguments()
         // Common code, as in a multiplatform commonMain: the generated code may use common-only annotations (@ObjCName).
-        val files = (src.walk().filter { it.isFile } + runtime).map { it.path }.toList()
+        val files = src.walk().filter { it.isFile }.map { it.path }.toList()
         compiler.parseArguments(
             arrayOf(
                 "-no-stdlib", "-no-reflect", "-Werror", "-jvm-target", "17", "-Xmulti-platform",
@@ -174,9 +184,100 @@ class GeneratedCodeTest {
         // An empty translation is untranslated.
         locale("de")
         assertEquals("Kept in English", get("T", "keep"))
-        locale("fr")
+        locale("fi")
         assertEquals("Top level", get("T", "title"))
-        assertEquals("fr", get("T", "locale"))
+        assertEquals("fi", get("T", "locale"))
+    }
+
+    /** The categories CLDR 48 gives [numbers] in [tag]'s language, through a plural naming its forms by category. */
+    private fun categories(tag: String, vararg numbers: Int): List<String> {
+        locale(tag)
+        return numbers.map { call("T", "category", it) }
+    }
+
+    @Test
+    fun pluralsFollowCldrRules() {
+        val edges = intArrayOf(0, 1, 2, 5, 21, 22, 101)
+        assertEquals(listOf("other", "one", "other", "other", "other", "other", "other"), categories("en", *edges))
+        assertEquals(listOf("one", "one", "other", "many", "many", "other"), categories("fr", 0, 1, 2, 1_000_000, 2_000_000, 1_000_001))
+        assertEquals(listOf("many", "one", "few", "many", "one", "few", "one"), categories("ru", *edges))
+        assertEquals(listOf("many", "many", "many", "few"), categories("ru", 11, 111, 12, 1_002))
+        assertEquals(categories("ru", *edges), categories("uk", *edges))
+        assertEquals(listOf("zero", "one", "two", "few", "many", "many", "other"), categories("ar", *edges))
+        assertEquals(listOf("few", "few", "many", "many", "other", "other", "few", "many"), categories("ar", 3, 10, 11, 99, 100, 102, 103, 111))
+        assertEquals(listOf("other", "one", "few", "few", "other"), categories("cs", 0, 1, 2, 4, 5))
+        assertEquals(listOf("other", "one", "other", "many"), categories("es", 0, 1, 2, 1_000_000))
+        assertEquals(listOf("other", "other", "other"), categories("ja", 0, 1, 2))
+        assertEquals(listOf("other", "other"), categories("zh", 1, 2))
+    }
+
+    @Test
+    fun portuguesePluralsDependOnTheRegion() {
+        assertEquals(listOf("one", "one", "other", "many"), categories("pt", 0, 1, 2, 1_000_000))
+        // pt-BR has no category of its own: the pt file's, with Portuguese rules.
+        assertEquals(listOf("one", "one"), categories("pt-BR", 0, 1))
+        assertEquals(listOf("other", "one", "other", "many"), categories("pt-PT", 0, 1, 2, 1_000_000))
+        assertEquals(listOf("other", "one"), categories("pt_pt", 0, 1))
+    }
+
+    @Test
+    fun negativeCountsUseTheAbsoluteValue() {
+        assertEquals(listOf("one", "one", "few"), categories("ru", -1, -21, -22))
+        assertEquals(listOf("one"), categories("en", -1))
+        // |Int.MIN_VALUE| overflows Int; 2147483648 % 100 = 48.
+        assertEquals(listOf("many"), categories("ar", Int.MIN_VALUE))
+    }
+
+    private fun locales(): Any = obj("Locales")
+
+    /** The locale files [tag] reads, most specific first, the base left out. */
+    private fun chain(tag: String): List<String> {
+        val locales = locales()
+        locales.javaClass.getMethod("select", String::class.java).invoke(locales, tag)
+        @Suppress("UNCHECKED_CAST")
+        val available = locales.javaClass.getMethod("getAvailable").invoke(locales) as List<String>
+        return (locales.javaClass.getMethod("getChain").invoke(locales) as IntArray).map { available[it] }
+    }
+
+    @Test
+    fun lookupFollowsCldrParentLocales() {
+        assertEquals(listOf("pt-BR", "pt"), chain("pt-BR"))
+        assertEquals(listOf("pt-BR", "pt"), chain("PT_br"))
+        assertEquals(listOf("de"), chain(" de-AT "))
+        assertEquals(listOf("de"), chain("de-CH-u-co-phonebk"))
+        assertEquals(listOf("de"), chain("de-x-formal"))
+        assertEquals(emptyList(), chain("x-klingon"))
+        assertEquals(emptyList(), chain("en-GB"))
+        assertEquals(emptyList(), chain(""))
+        // CLDR's parent of the regions that write European Portuguese is pt-PT.
+        for (region in listOf("AO", "mz", "CH", "LU", "FR")) assertEquals(listOf("pt-PT", "pt"), chain("pt-$region"), region)
+        assertEquals(listOf("pt"), chain("pt-US"))
+    }
+
+    @Test
+    fun traditionalChineseComesFromTheRegionAndNeverFallsBackToSimplified() {
+        assertEquals(listOf("zh-Hant"), chain("zh-TW"))
+        assertEquals(listOf("zh-Hant"), chain("zh_HK"))
+        assertEquals(listOf("zh-Hant"), chain("zh-Hant-SG"))
+        assertEquals(listOf("zh"), chain("zh-CN"))
+        assertEquals(listOf("zh"), chain("zh-Hans-TW"))
+        locale("zh-TW")
+        assertEquals("zh-Hant", get("T", "keep"))
+        assertEquals("Top level", get("T", "title"))
+    }
+
+    @Test
+    fun aLanguageWithOnlyARegionalFileReadsItForEveryRegion() {
+        assertEquals(listOf("fr-CA"), chain("fr"))
+        assertEquals(listOf("fr-CA"), chain("fr-FR"))
+        val locales = locales()
+        fun resolve(tag: String) = locales.javaClass.getMethod("resolve", String::class.java).invoke(locales, tag)
+        fun hasStrings(tag: String) = locales.javaClass.getMethod("hasStrings", String::class.java).invoke(locales, tag)
+        assertEquals("fr-CA", resolve("fr-BE"))
+        assertEquals("en", resolve("fi"))
+        assertEquals(true, hasStrings("en-AU"))
+        assertEquals(true, hasStrings("pt-MZ"))
+        assertEquals(false, hasStrings("fi"))
     }
 
     @Test
@@ -202,7 +303,10 @@ class GeneratedCodeTest {
     }
 
     private companion object {
-        /** The test runtime's package. */
+        /** The generated code's package. */
         const val PACKAGE = "sample.strings"
+
+        /** A plural whose every form is its category's name. */
+        const val ALL_CATEGORIES = """{ "zero": "zero", "one": "one", "two": "two", "few": "few", "many": "many", "other": "other" }"""
     }
 }

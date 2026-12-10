@@ -4,6 +4,7 @@ import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
 import org.gradle.api.Project
+import org.gradle.api.attributes.Attribute
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.provider.ListProperty
@@ -18,6 +19,8 @@ import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import org.gradle.work.DisableCachingByDefault
+import org.jetbrains.kotlin.gradle.plugin.KotlinSourceSetContainer
+import org.jetbrains.kotlin.gradle.plugin.KotlinTargetsContainer
 
 /**
  * Generates Kotlin string accessors from a folder of `<locale>.i18n.json` files; error messages name each file by its
@@ -31,19 +34,21 @@ import org.gradle.work.DisableCachingByDefault
  *     objectName.set("T")
  *     baseLocale.set("en")
  * }
- * kotlin { sourceSets { commonMain { kotlin.srcDir(tasks.named("generateStrings")) } } }
  * ```
  * Its tasks:
- * - `generateStrings`, the accessors ([GenerateStrings]). Added as a source directory, its output makes every task that
- *   compiles it depend on the generator.
+ * - `generateStrings`, the accessors and the runtime they call ([GenerateStrings]). With the Kotlin Multiplatform
+ *   plugin its output is a source directory of `commonMain`; with the Kotlin JVM or Android plugin, or Android's
+ *   built-in Kotlin, of `main`. Every task that compiles them depends on the generator.
  * - `generateInfoPlistStrings`, the Apple apps' localized Info.plist strings ([GenerateInfoPlistStrings]).
  * - `checkTranslations`, which fails on every base string a translation lacks ([CheckTranslations]).
  */
-class StringsPlugin : Plugin<Project> {
+public class StringsPlugin : Plugin<Project> {
     override fun apply(project: Project) {
         val ext = project.extensions.create("strings", StringsExtension::class.java)
         ext.locales.convention(emptyList())
         ext.infoPlistKeys.convention(emptyMap())
+        ext.interpolation.convention(Interpolation.BRACES)
+        ext.swiftNames.convention(false)
         val root = project.layout.settingsDirectory
         val sourceFiles = ext.sourceDir.map { dir -> project.fileTree(dir) { include("*$SOURCE_SUFFIX") } }
         project.tasks.withType(StringsTask::class.java).configureEach {
@@ -51,6 +56,8 @@ class StringsPlugin : Plugin<Project> {
             displayRoot.set(root)
             baseLocale.set(ext.baseLocale)
             locales.set(ext.locales)
+            interpolation.set(ext.interpolation)
+            swiftNames.set(ext.swiftNames)
         }
         val generate = project.tasks.register("generateStrings", GenerateStrings::class.java) {
             group = "build"
@@ -58,7 +65,18 @@ class StringsPlugin : Plugin<Project> {
             packageName.set(ext.packageName)
             objectName.set(ext.objectName)
             sourcePattern.set(ext.sourceDir.map { "${it.asFile.relativeToOrSelf(root.asFile).invariantSeparatorsPath}/*$SOURCE_SUFFIX" })
-            outputDir.set(project.layout.buildDirectory.dir("generated/strings/commonMain/kotlin"))
+            outputDir.set(project.layout.buildDirectory.dir("generated/strings/kotlin"))
+        }
+        fun addSources(sourceSet: String) {
+            (project.extensions.getByName("kotlin") as KotlinSourceSetContainer).sourceSets.named(sourceSet) { kotlin.srcDir(generate) }
+        }
+        project.pluginManager.withPlugin("org.jetbrains.kotlin.multiplatform") {
+            addSources("commonMain")
+            val targets = (project.extensions.getByName("kotlin") as KotlinTargetsContainer).targets
+            ext.swiftNames.convention(project.provider { targets.any { it.attributes.getAttribute(KONAN_TARGET)?.substringBefore('_') in APPLE } })
+        }
+        for (id in listOf("org.jetbrains.kotlin.jvm", "org.jetbrains.kotlin.android", "com.android.built-in-kotlin")) {
+            project.pluginManager.withPlugin(id) { addSources("main") }
         }
         // IDE sync resolves sources without compiling; have it generate them too.
         project.tasks.named { it == "prepareKotlinIdeaImport" }.configureEach { dependsOn(generate) }
@@ -73,51 +91,91 @@ class StringsPlugin : Plugin<Project> {
             description = "Fails on every string of the base locale that a translation lacks."
         }
     }
+
+    private companion object {
+        /** The Kotlin/Native target of a Kotlin target (`ios_arm64`), as Kotlin's Gradle plugin publishes it. */
+        val KONAN_TARGET: Attribute<String> = Attribute.of("org.jetbrains.kotlin.native.target", String::class.java)
+
+        /** The Kotlin/Native target families that export Objective-C headers to Swift. */
+        val APPLE = setOf("ios", "macos", "tvos", "watchos")
+    }
 }
 
-abstract class StringsExtension {
+/** How a string writes its parameters. */
+public enum class Interpolation {
+    /** `${name}` is a parameter; every other character, `$` and `\` included, is literal text. */
+    BRACES,
+
+    /**
+     * Slang's default (`dart`): `${name}` and `$name` are parameters (`$name` ends at the first character that isn't a
+     * letter, digit or `_`); `\$` is a literal `$`, as is a `$` that no name follows (`$ 5`, `5$`). Any other backslash
+     * fails, as slang would read it as a Dart string escape.
+     */
+    DART,
+}
+
+public abstract class StringsExtension {
     /** The folder of `<locale>.i18n.json` files. */
-    abstract val sourceDir: DirectoryProperty
+    public abstract val sourceDir: DirectoryProperty
 
-    /** The generated code's package. The runtime it calls (`LocaleTable`, `PluralCategory`) is in this package too. */
-    abstract val packageName: Property<String>
+    /**
+     * The generated code's package: a package of its own per module, as the generated runtime (`Locales`,
+     * `LocaleTable`, `PluralCategory`) is internal to the module.
+     */
+    public abstract val packageName: Property<String>
 
-    /** The object that holds every string: `T` gives `T.player.play`. */
-    abstract val objectName: Property<String>
+    /** The object that holds every string, a Kotlin class name (`[A-Z][A-Za-z0-9_]*`): `T` gives `T.player.play`. */
+    public abstract val objectName: Property<String>
 
     /** The locale that defines every key and its shape, and that every string falls back to: `en`. */
-    abstract val baseLocale: Property<String>
+    public abstract val baseLocale: Property<String>
 
     /** The locales to read, by tag, the base among them. Empty, the default, reads every file in [sourceDir]. */
-    abstract val locales: ListProperty<String>
+    public abstract val locales: ListProperty<String>
+
+    /** How strings write parameters; [Interpolation.BRACES] by default. */
+    public abstract val interpolation: Property<Interpolation>
+
+    /**
+     * Whether keys that are poor Swift names (Swift keywords, `NSObject` members: `copy`, `description`, `default`)
+     * are read in Swift as `<key>Text` (`@ObjCName("copyText")`); a group then may not also hold that `<key>Text` key.
+     * On by default when the Kotlin Multiplatform plugin has an Apple target, off otherwise.
+     */
+    public abstract val swiftNames: Property<Boolean>
 
     /** Info.plist key → the path of its string (`app.localNetworkUsage`), for `generateInfoPlistStrings`. */
-    abstract val infoPlistKeys: MapProperty<String, String>
+    public abstract val infoPlistKeys: MapProperty<String, String>
 }
 
 /** A task that reads the string sources. */
 @DisableCachingByDefault(because = "Each task says whether it caches")
-abstract class StringsTask : DefaultTask() {
+public abstract class StringsTask : DefaultTask() {
     /** The `<tag>.i18n.json` files; the file name is the locale. */
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.NAME_ONLY)
-    abstract val sources: ConfigurableFileCollection
+    public abstract val sources: ConfigurableFileCollection
 
     /** Error messages show source paths relative to this directory. */
     @get:Internal
-    abstract val displayRoot: DirectoryProperty
+    public abstract val displayRoot: DirectoryProperty
 
     @get:Input
-    abstract val baseLocale: Property<String>
+    public abstract val baseLocale: Property<String>
 
     @get:Input
-    abstract val locales: ListProperty<String>
+    public abstract val locales: ListProperty<String>
+
+    @get:Input
+    public abstract val interpolation: Property<Interpolation>
+
+    @get:Input
+    public abstract val swiftNames: Property<Boolean>
 
     internal fun catalog(): Catalog {
         val root = displayRoot.get().asFile
         val files = sources.files.map { StringsSource(it.relativeToOrSelf(root).invariantSeparatorsPath, it.name, it.readBytes()) }
         return try {
-            CatalogReader.read(files, baseLocale.get(), locales.get())
+            CatalogReader.read(files, baseLocale.get(), locales.get(), interpolation.get(), swiftNames.get())
         } catch (e: StringsException) {
             throw GradleException("Invalid string sources:\n${e.message}")
         }
@@ -125,22 +183,22 @@ abstract class StringsTask : DefaultTask() {
 }
 
 @CacheableTask
-abstract class GenerateStrings : StringsTask() {
+public abstract class GenerateStrings : StringsTask() {
     @get:Input
-    abstract val packageName: Property<String>
+    public abstract val packageName: Property<String>
 
     @get:Input
-    abstract val objectName: Property<String>
+    public abstract val objectName: Property<String>
 
     /** The sources as the generated files' header names them. */
     @get:Input
-    abstract val sourcePattern: Property<String>
+    public abstract val sourcePattern: Property<String>
 
     @get:OutputDirectory
-    abstract val outputDir: DirectoryProperty
+    public abstract val outputDir: DirectoryProperty
 
     @TaskAction
-    fun generate() {
+    public fun generate() {
         val renderer = KotlinRenderer(packageName.get(), objectName.get(), sourcePattern.get())
         val output = try {
             renderer.render(catalog())
@@ -155,30 +213,40 @@ abstract class GenerateStrings : StringsTask() {
 
 /**
  * Writes `<locale>.lproj/InfoPlist.strings` for every locale: the Info.plist keys whose text people read (a permission
- * prompt's purpose), from the strings [keys] names, in the base locale where a translation lacks one. An Apple app's
- * build copies the folders into its bundle, where the system reads them; the Info.plist itself holds the base text,
- * as the key's base value. No keys, no files.
+ * prompt's purpose), from the strings [keys] names, in the base locale where a translation lacks one. No keys, no
+ * files. Nothing copies them into an app: an Apple app's build adds the `<locale>.lproj` folders to its bundle's
+ * resources (an Xcode build phase, or XcodeGen sources), where the system reads them; the Info.plist itself holds the
+ * base text as the key's value.
  */
 @CacheableTask
-abstract class GenerateInfoPlistStrings : StringsTask() {
+public abstract class GenerateInfoPlistStrings : StringsTask() {
     /** Info.plist key → the path of its string. */
     @get:Input
-    abstract val keys: MapProperty<String, String>
+    public abstract val keys: MapProperty<String, String>
 
     @get:OutputDirectory
-    abstract val outputDir: DirectoryProperty
+    public abstract val outputDir: DirectoryProperty
 
     @TaskAction
-    fun generate() {
+    public fun generate() {
         val dir = outputDir.get().asFile
         dir.deleteRecursively()
         val keys = keys.get()
         if (keys.isEmpty()) return
+        for (key in keys.keys) {
+            if (key.isEmpty() || !key.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it in "_.-" }) {
+                throw GradleException("Info.plist key \"$key\" must be ASCII letters, digits, '_', '.' or '-'")
+            }
+        }
         val catalog = catalog()
         for (locale in catalog.locales) {
             val entries = keys.map { (plistKey, path) ->
-                plistKey to (text(locale.root, path) ?: text(catalog.base.root, path)
-                    ?: throw GradleException("${catalog.base.source} has no string $path for the Info.plist's $plistKey"))
+                val text = text(locale.root, path) ?: text(catalog.base.root, path)
+                    ?: throw GradleException("${catalog.base.source} has no string $path for the Info.plist's $plistKey")
+                text.firstOrNull { !it.isXmlCharacter() }?.let {
+                    throw GradleException("${locale.source}: $path holds U+%04X, which an XML property list can't".format(it.code))
+                }
+                plistKey to text
             }
             dir.resolve("${locale.tag}.lproj/InfoPlist.strings").apply { parentFile.mkdirs() }.writeText(plist(entries))
         }
@@ -191,6 +259,9 @@ abstract class GenerateInfoPlistStrings : StringsTask() {
         return parts.joinToString("") { (it as Template.Part.Literal).text }
     }
 
+    /** XML 1.0's characters: tab, line feed, carriage return and everything from U+0020 on but U+FFFE, U+FFFF and lone surrogates. */
+    private fun Char.isXmlCharacter() = this == '\t' || this == '\n' || this == '\r' || this >= ' ' && this < '\uFFFE' && !isSurrogate()
+
     /** An XML property list: a `.strings` table may be one, as Xcode's own compiled tables are (binary ones). */
     private fun plist(entries: List<Pair<String, String>>): String = buildString {
         appendLine("""<?xml version="1.0" encoding="UTF-8"?>""")
@@ -198,22 +269,25 @@ abstract class GenerateInfoPlistStrings : StringsTask() {
         appendLine("""<plist version="1.0">""")
         appendLine("<dict>")
         for ((key, value) in entries) {
-            appendLine("\t<key>$key</key>")
-            appendLine("\t<string>${value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")}</string>")
+            appendLine("\t<key>${xml(key)}</key>")
+            appendLine("\t<string>${xml(value)}</string>")
         }
         appendLine("</dict>")
         appendLine("</plist>")
     }
+
+    private fun xml(text: String) = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 }
 
 /**
  * Fails, listing them per locale, on the base strings a translation lacks or leaves empty. Those show in the base
- * language at run time, so nothing else flags them.
+ * language at run time, so nothing else flags them. Nothing runs it unless a build asks: `./gradlew checkTranslations`,
+ * or `tasks.named("check") { dependsOn("checkTranslations") }`.
  */
 @DisableCachingByDefault(because = "It writes nothing")
-abstract class CheckTranslations : StringsTask() {
+public abstract class CheckTranslations : StringsTask() {
     @TaskAction
-    fun check() {
+    public fun check() {
         val catalog = catalog()
         val missing = untranslated(catalog)
         if (missing.isEmpty()) return
