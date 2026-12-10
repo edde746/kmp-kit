@@ -101,14 +101,14 @@ internal class MprisControls(
     }
 
     override fun show(state: MediaState, onCommand: (MediaCommand) -> Unit) {
-        val playback = commands.attach(onCommand) ?: return
+        val show = commands.attach(onCommand) ?: return
         val at = System.nanoTime()
         post {
-            if (!commands.shows(playback)) return@post // a hide or close came since
+            if (!commands.publishes(show)) return@post // a hide, a close or a later show came since
             val previous = shown
             val sameTrack = previous != null && previous.state.sameTrack(state)
             val trackId = if (sameTrack) previous.trackId else DBusPath("$trackPath/${++track}")
-            val next = Shown(state, trackId, at, playback)
+            val next = Shown(state, trackId, at, show.playback)
             shown = next
             loadArtwork(state.artworkUrl)
             val bus = connection ?: connect() ?: return@post

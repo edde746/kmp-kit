@@ -147,13 +147,17 @@ public fun interface ArtworkLoader {
  * command of it, queued or still arriving, reaches no handler, not even one attached after it; a new handler of the
  * same playback (a show refresh) gets it. [close] ends the last playback for good: nothing [attach]es after it.
  *
- * The session's own work for a show or a hide runs later, on its thread: it asks [shows] or [hides] there first, and
- * drops the work of a call another one overtook, so the controls end as the last of the calls left them, and none of it
- * runs once [close] has begun. [lock] guards the handler, the playback and [closed] only, never the app's handler: a
- * command takes its handler under it, then runs it, so [attach], [detach] and [close] never wait for a handler, and
- * none starts once one of them has taken the lock.
+ * The session's own work for a show or a hide runs later, on its thread: it asks [publishes] or [hides] there first,
+ * and drops the work of a call another one overtook (a hide, a close, or a later show of the same playback: each
+ * [attach] is numbered), so the controls end as the last of the calls left them, and none of it runs once [close] has
+ * begun. [lock] guards the handler, the playback, the numbers and [closed] only, never the app's handler: a command
+ * takes its handler under it, then runs it, so [attach], [detach] and [close] never wait for a handler, and none starts
+ * once one of them has taken the lock.
  */
 internal class MediaCommands(private val dispatcher: Executor, private val log: DesktopLog, private val tag: String) {
+    /** One [attach]: the [playback] its commands belong to, and its place among the session's shows. */
+    class Show(val playback: Long, val sequence: Long)
+
     private val lock = Any()
 
     /** The latest playback's handler; null once [detach]ed. Guarded by [lock]. */
@@ -162,17 +166,21 @@ internal class MediaCommands(private val dispatcher: Executor, private val log: 
     /** The playback commands now belong to; each [detach] ends one. Guarded by [lock]. */
     private var playback = 0L
 
+    /** The last [attach]'s number, and the number of the last show [publishes] let through. Guarded by [lock]. */
+    private var attached = 0L
+    private var published = 0L
+
     /** [close]d: no handler attaches any more. Guarded by [lock]. */
     private var closed = false
 
     /**
-     * Makes [handler] the playback's: the playback, which the session publishes with the shown state; null, and
+     * Makes [handler] the playback's: the show, whose playback the session publishes with the shown state; null, and
      * nothing attached, once [close]d.
      */
-    fun attach(handler: (MediaCommand) -> Unit): Long? = synchronized(lock) {
+    fun attach(handler: (MediaCommand) -> Unit): Show? = synchronized(lock) {
         if (closed) return null
         this.handler = handler
-        playback
+        Show(playback, ++attached)
     }
 
     /** Ends the playback: the token its hide's work asks [hides] with. */
@@ -193,8 +201,15 @@ internal class MediaCommands(private val dispatcher: Executor, private val log: 
         true
     }
 
-    /** Whether a show's work for [playback] (what [attach] answered) is still to be done: no hide or close since. */
-    fun shows(playback: Long): Boolean = synchronized(lock) { !closed && this.playback == playback }
+    /**
+     * Whether [show]'s work is still to be done, on the session's thread as it starts it: no hide or close since its
+     * [attach], and no later show's work done already. True marks it done.
+     */
+    fun publishes(show: Show): Boolean = synchronized(lock) {
+        if (closed || playback != show.playback || show.sequence < published) return false
+        published = show.sequence
+        true
+    }
 
     /** Whether a hide's work for [token] (what [detach] answered) is still to be done: no show or close since. */
     fun hides(token: Long): Boolean = synchronized(lock) { !closed && playback == token && handler == null }
