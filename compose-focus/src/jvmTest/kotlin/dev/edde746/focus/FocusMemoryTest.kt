@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -76,6 +77,23 @@ class FocusMemoryTest {
         onRoot().performKeyInput { pressKey(Key.DirectionDown) }
         onNodeWithText("Two").assertIsFocused()
         runOnIdle { assertFalse(memory.focusPlaced) }
+    }
+
+    /** A modifier built and never attached (a discarded modifier, an abandoned composition) leaves no key held. */
+    @Test
+    fun aNeverAttachedElementLeavesNoKey() = runComposeUiTest {
+        val memory = FocusMemory(null)
+        var shown by mutableStateOf(true)
+        setContent {
+            Modifier.rememberFocus(memory, "Discarded")
+            if (shown) Box(Modifier.rememberFocus(memory, "Shown").focusTarget())
+        }
+        runOnIdle {
+            assertFalse(memory.holds("Discarded"))
+            assertTrue(memory.holds("Shown"))
+        }
+        shown = false
+        runOnIdle { assertFalse(memory.holds("Shown")) }
     }
 
     /** A pane whose content is still loading: focus goes into it once it is ready, not before. */

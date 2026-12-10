@@ -309,6 +309,8 @@ public class FocusMemory internal constructor(initial: String?) {
         placedKey = null
     }
 
+    // Held only for keys an element is attached under ([attach]), or the one focused last: a modifier built and never
+    // attached (a composition abandoned, a modifier discarded) leaves nothing behind.
     private val requesters = HashMap<String, FocusRequester>()
 
     // One callback per key, so an element composed again under the same key gets an equal modifier and can skip.
@@ -322,14 +324,19 @@ public class FocusMemory internal constructor(initial: String?) {
     /** The screen this memory is composed in ([LocalScreenFocus]), whose home it becomes when one of its elements has focus. */
     internal var screen: ScreenFocus? = null
 
-    /** The [FocusRequester] of the element under [key] ([rememberFocus] gives it to the element). */
-    internal fun requester(key: String): FocusRequester = requesters.getOrPut(key) { FocusRequester() }
+    /** The [FocusRequester] of the element under [key]: the one it holds, else a new one it takes on [attach]. */
+    internal fun requester(key: String): FocusRequester = requesters[key] ?: FocusRequester()
 
-    internal fun onFocusChanged(key: String): (FocusState) -> Unit = callbacks.getOrPut(key) { { onFocusChanged(key, it.isFocused) } }
+    /** The focus callback of the element under [key]: the one it holds, else a new one it takes on [attach]. */
+    internal fun onFocusChanged(key: String): (FocusState) -> Unit = callbacks[key] ?: { onFocusChanged(key, it.isFocused) }
 
-    /** An element under [key] holding [requester] is attached. */
-    internal fun attach(key: String, requester: FocusRequester) {
+    /** Whether the memory holds a requester or callback under [key]. */
+    internal fun holds(key: String): Boolean = key in requesters || key in callbacks
+
+    /** An element under [key] holding [requester] and [callback] is attached. */
+    internal fun attach(key: String, requester: FocusRequester, callback: (FocusState) -> Unit) {
         requesters[key] = requester
+        callbacks[key] = callback
         attached[key] = (attached[key] ?: 0) + 1
     }
 
@@ -430,27 +437,39 @@ public fun rememberFocusMemory(): FocusMemory {
  */
 public fun Modifier.rememberFocus(memory: FocusMemory, key: String, requester: FocusRequester? = null): Modifier {
     val own = requester ?: memory.requester(key)
-    return focusRequester(own).onFocusChanged(memory.onFocusChanged(key)) then FocusKeyElement(memory, key, own)
+    val callback = memory.onFocusChanged(key)
+    return focusRequester(own).onFocusChanged(callback) then FocusKeyElement(memory, key, own, callback)
 }
 
 /** Tells [memory] while an element under [key] is attached ([FocusMemory.attach], [FocusMemory.detach]). */
-private data class FocusKeyElement(val memory: FocusMemory, val key: String, val requester: FocusRequester) : ModifierNodeElement<FocusKeyNode>() {
-    override fun create() = FocusKeyNode(memory, key, requester)
+private data class FocusKeyElement(
+    val memory: FocusMemory,
+    val key: String,
+    val requester: FocusRequester,
+    val callback: (FocusState) -> Unit,
+) : ModifierNodeElement<FocusKeyNode>() {
+    override fun create() = FocusKeyNode(memory, key, requester, callback)
 
-    override fun update(node: FocusKeyNode) = node.update(memory, key, requester)
+    override fun update(node: FocusKeyNode) = node.update(memory, key, requester, callback)
 }
 
-private class FocusKeyNode(private var memory: FocusMemory, private var key: String, private var requester: FocusRequester) : Modifier.Node() {
-    override fun onAttach() = memory.attach(key, requester)
+private class FocusKeyNode(
+    private var memory: FocusMemory,
+    private var key: String,
+    private var requester: FocusRequester,
+    private var callback: (FocusState) -> Unit,
+) : Modifier.Node() {
+    override fun onAttach() = memory.attach(key, requester, callback)
 
     override fun onDetach() = memory.detach(key)
 
-    fun update(memory: FocusMemory, key: String, requester: FocusRequester) {
+    fun update(memory: FocusMemory, key: String, requester: FocusRequester, callback: (FocusState) -> Unit) {
         if (isAttached) this.memory.detach(this.key)
         this.memory = memory
         this.key = key
         this.requester = requester
-        if (isAttached) memory.attach(key, requester)
+        this.callback = callback
+        if (isAttached) memory.attach(key, requester, callback)
     }
 }
 
