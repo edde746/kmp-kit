@@ -30,10 +30,10 @@ import kotlin.concurrent.thread
  * got.
  *
  * @param portalParent a window as the portal names a dialog's parent: `x11:<its X window in hex>` for an X11 or
- *   Xwayland window, or "" for none (the dialog then shows on its own).
+ *   Xwayland window, or "" for none (the dialog then shows on its own); [DesktopWindow.portalParent] by default.
  */
 public class FileDialogs(
-    private val portalParent: (Window) -> String,
+    private val portalParent: (Window) -> String = DesktopWindow::portalParent,
     private val log: DesktopLog = DesktopLog.SystemLogger,
 ) {
     /**
