@@ -1,17 +1,26 @@
 package dev.edde746.desktop.secrets
 
+import com.sun.management.UnixOperatingSystemMXBean
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
 import org.junit.Assume.assumeTrue
 import java.io.IOException
+import java.lang.management.ManagementFactory
 import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermission
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
 import kotlin.test.AfterTest
@@ -164,6 +173,61 @@ class LinuxSecretStoreTest {
         val second = SecretFile(path)
         (0 until 40).map { i -> async(Dispatchers.IO) { (if (i % 2 == 0) first else second).turn { put("key$i", token) } } }.awaitAll()
         assertEquals((0 until 40).map { "key$it" }.toSet(), SecretFile(path).turn { pending().values.keys })
+    }
+
+    /** The path's in-process lock, which runs [afterLock] on the locking thread once it has the lock. */
+    private class HookedMutex(private val mutex: Mutex = Mutex()) : Mutex by mutex {
+        @Volatile var afterLock: () -> Unit = {}
+
+        override suspend fun lock(owner: Any?) {
+            mutex.lock(owner)
+            afterLock()
+        }
+    }
+
+    private fun hookedLock() = HookedMutex().also { SecretFile.pathLocks[path.toAbsolutePath().normalize()] = it }
+
+    /** A wait for the lock that times out just as it gets it still lets it go: the path's next turn isn't stranded. */
+    @Test
+    fun aTurnWhoseWaitTimesOutAsItGetsTheLockLeavesItFree() = runBlocking {
+        val lock = hookedLock()
+        lock.lock()
+        // The turn waits for the lock, gets it, then keeps its thread past the wait: the timeout comes after the lock is
+        // got, before the wait returns.
+        lock.afterLock = { Thread.sleep(300) }
+        val turn = async(Dispatchers.Default) { runCatching { SecretFile(path, lockWaitMillis = 100).turn { } } }
+        delay(30)
+        lock.unlock()
+        turn.await()
+        lock.afterLock = {}
+        withContext(Dispatchers.Default) { SecretFile(path, lockWaitMillis = 2_000).turn { } }
+    }
+
+    /** A turn cancelled as it opens the lock file closes it. */
+    @Test
+    fun aTurnCancelledAsItOpensTheLockFileLeavesItClosed() = runBlocking {
+        val system = ManagementFactory.getOperatingSystemMXBean()
+        assumeTrue("an open file count", system is UnixOperatingSystemMXBean)
+        val open = { (system as UnixOperatingSystemMXBean).openFileDescriptorCount }
+        val caller = Executors.newSingleThreadExecutor()
+        val lock = hookedLock()
+        try {
+            SecretFile(path).turn { }
+            val before = open()
+            repeat(20) {
+                val locked = CountDownLatch(1)
+                // Once the lock is got, the caller's thread is kept busy: the file is opened on another one meanwhile,
+                // and the turn is cancelled before it can come back.
+                lock.afterLock = { caller.execute { Thread.sleep(100) }; locked.countDown() }
+                val turn = launch(caller.asCoroutineDispatcher()) { SecretFile(path).turn { } }
+                locked.await()
+                Thread.sleep(30)
+                turn.cancelAndJoin()
+            }
+            assertTrue(open() - before < 10, "${open() - before} files left open")
+        } finally {
+            caller.shutdown()
+        }
     }
 
     @Test

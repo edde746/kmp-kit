@@ -118,29 +118,38 @@ internal class SecretFile(val path: Path, private val lockWaitMillis: Long = LOC
 
     /**
      * Runs [block] with the file to itself: no other [SecretFile] of the path, in this process or another, reads or
-     * changes it meanwhile. Waits at most [lockWaitMillis] for each lock, then fails with an [IOException].
+     * changes it meanwhile. Waits at most [lockWaitMillis] for each lock, then fails with an [IOException]. [block] runs
+     * on [Dispatchers.IO].
      */
     suspend fun <T> turn(block: suspend Turn.() -> T): T {
         val inProcess = pathLocks.computeIfAbsent(path.toAbsolutePath().normalize()) { Mutex() }
-        withTimeoutOrNull(lockWaitMillis) { inProcess.lock() }
-            ?: throw IOException("$path: another use of it in this process took over $lockWaitMillis ms")
+        // Set as the lock is got, inside the wait: a timeout can still end the wait after that, and then the lock is
+        // released below like any other.
+        var held = false
         try {
-            val lockFile = path.resolveSibling("${path.fileName}.lock")
-            val channel = withContext(Dispatchers.IO) {
-                path.parent?.let { Files.createDirectories(it) }
-                FileChannel.open(lockFile, setOf(StandardOpenOption.CREATE, StandardOpenOption.WRITE), OWNER_ONLY)
+            withTimeoutOrNull(lockWaitMillis) {
+                inProcess.lock()
+                held = true
             }
-            return channel.use { lockAcross(it).use { Turn(withContext(Dispatchers.IO) { read() }).block() } }
+            if (!held) throw IOException("$path: another use of it in this process took over $lockWaitMillis ms")
+            val lockFile = path.resolveSibling("${path.fileName}.lock")
+            // Opened and closed in one context: a channel handed back out of one could be lost to a cancellation.
+            return withContext(Dispatchers.IO) {
+                path.parent?.let { Files.createDirectories(it) }
+                FileChannel.open(lockFile, setOf(StandardOpenOption.CREATE, StandardOpenOption.WRITE), OWNER_ONLY).use { channel ->
+                    lockAcross(channel).use { Turn(read()).block() }
+                }
+            }
         } finally {
-            inProcess.unlock()
+            if (held) inProcess.unlock()
         }
     }
 
-    /** The lock other processes see on [channel], polled so the wait is bounded. */
+    /** The lock other processes see on [channel], polled so the wait is bounded; on [Dispatchers.IO], where [turn] is. */
     private suspend fun lockAcross(channel: FileChannel): FileLock {
         val deadline = System.nanoTime() + lockWaitMillis * 1_000_000
         while (true) {
-            withContext(Dispatchers.IO) { channel.tryLock() }?.let { return it }
+            channel.tryLock()?.let { return it }
             if (System.nanoTime() - deadline >= 0) throw IOException("$path: another process held it for over $lockWaitMillis ms")
             delay(LOCK_POLL_MILLIS)
         }
@@ -208,7 +217,7 @@ internal class SecretFile(val path: Path, private val lockWaitMillis: Long = LOC
         }
     }
 
-    private companion object {
+    internal companion object {
         /** A key deleted while the service was unavailable: no Base64 value has a `-`. */
         const val DELETED = "-"
 
