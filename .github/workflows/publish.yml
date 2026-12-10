@@ -84,7 +84,22 @@ jobs:
           ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_KEY }}
           ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_KEY_PASSWORD }}
       # The uploaded bundle's files, in the log and the run's summary: the inventory the release checklist compares
-      # with the deployment on central.sonatype.com before Publish.
+      # with the deployment on central.sonatype.com before Publish. No bundle, a listing unzip fails on, or an empty one
+      # fails the step instead of summarising nothing.
       - name: List the uploaded deployment
+        shell: bash
         run: |
-          { echo '```'; unzip -Z1 build/publish/*.zip | sort; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          shopt -s nullglob
+          bundles=(build/publish/*.zip)
+          if (( ${#bundles[@]} == 0 )); then
+            echo "::error::no uploaded bundle under build/publish"
+            exit 1
+          fi
+          for bundle in "${bundles[@]}"; do
+            listing=$(unzip -Z1 "$bundle") || { echo "::error::unzip couldn't list $bundle"; exit 1; }
+            if [[ -z "$listing" ]]; then
+              echo "::error::$bundle lists no files"
+              exit 1
+            fi
+            { echo "$bundle"; echo '```'; sort <<<"$listing"; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          done
