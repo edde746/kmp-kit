@@ -148,6 +148,10 @@ public interface TrackerCatalogSource {
  * also implement [TrackerWatchlist] for the list they read.
  */
 public interface TrackerCatalogProvider {
-    /** The read side of the account behind [credentials]; a new instance per connection. */
+    /**
+     * The read side of the account behind [credentials]; a new instance per connection.
+     *
+     * @throws IllegalArgumentException when [credentials] are another service's account.
+     */
     public fun catalog(credentials: TrackerCredentials): TrackerCatalogSource
 }

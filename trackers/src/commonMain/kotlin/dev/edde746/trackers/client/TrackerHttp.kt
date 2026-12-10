@@ -181,6 +181,16 @@ internal class TrackerHttp(
         throw failure(response)
     }
 
+    /**
+     * Checks that [credentials] are an account of [service], when a call is bound to them and before any token is asked
+     * for: another service's account would send its token here.
+     *
+     * @throws IllegalArgumentException for another service's account.
+     */
+    fun requireAccount(credentials: TrackerCredentials) {
+        require(credentials.service == service) { "a ${credentials.service.id} account can't be used with ${service.id}" }
+    }
+
     /** The exception for an answer outside what a call accepts. */
     fun failure(response: Response): TrackerException =
         if (response.status == 429) {

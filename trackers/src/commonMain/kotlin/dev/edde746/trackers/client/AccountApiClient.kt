@@ -18,6 +18,10 @@ internal class AccountApiClient(
     private val headers: Map<String, String> = emptyMap(),
     private val unauthorized: TrackerHttp.Unauthorized = TrackerHttp.Unauthorized.REFRESH,
 ) : TrackerApiClient {
+    init {
+        http.requireAccount(credentials)
+    }
+
     override val service: TrackerService get() = http.service
 
     override suspend fun get(path: String, query: String): ApiResponse = request(HttpMethod.Get, path, query, null)

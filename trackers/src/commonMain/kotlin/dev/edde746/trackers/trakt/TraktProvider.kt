@@ -201,6 +201,10 @@ internal class TraktApi(
     private val credentials: TrackerCredentials,
     private val headers: Map<String, String>,
 ) {
+    init {
+        http.requireAccount(credentials)
+    }
+
     val log get() = http.log
 
     suspend fun get(path: String): TrackerHttp.Response =

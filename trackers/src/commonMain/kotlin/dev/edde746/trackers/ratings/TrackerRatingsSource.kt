@@ -46,6 +46,10 @@ public interface TrackerRatingsSource {
 
 /** A [dev.edde746.trackers.TrackerProvider] whose service publishes scores (all five do). */
 public interface TrackerRatingsProvider {
-    /** The scores read as the account behind [credentials]; a new instance per connection. */
+    /**
+     * The scores read as the account behind [credentials]; a new instance per connection.
+     *
+     * @throws IllegalArgumentException when [credentials] are another service's account.
+     */
     public fun ratings(credentials: TrackerCredentials): TrackerRatingsSource
 }
