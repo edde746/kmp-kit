@@ -1,0 +1,5 @@
+{
+  "title": "Consumer",
+  "files": { "one": "${n} file", "other": "${n} files" },
+  "copy": "Copy"
+}
