@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 
 plugins {
     `java-gradle-plugin`
@@ -17,7 +18,13 @@ java {
 }
 kotlin {
     explicitApi()
-    compilerOptions { jvmTarget = JvmTarget.JVM_17 }
+    compilerOptions {
+        jvmTarget = JvmTarget.JVM_17
+        // A plugin runs on the Kotlin standard library Gradle embeds, and build scripts read its classes with Gradle's
+        // Kotlin compiler: the language and API of the oldest Gradle supported, 9.0 (Kotlin 2.2).
+        languageVersion = KotlinVersion.KOTLIN_2_2
+        apiVersion = KotlinVersion.KOTLIN_2_2
+    }
 }
 
 gradlePlugin {
@@ -52,6 +59,7 @@ val stringsClasspath = configurations.resolvable("stringsClasspath") {
 
 dependencies {
     compileOnly(libs.kotlin.gradle.plugin.api)
+    compileOnly(libs.android.gradle.api)
     testImplementation(kotlin("test"))
     // The codegen tests compile what the generator emits and call it.
     testImplementation(libs.kotlin.compiler.embeddable)

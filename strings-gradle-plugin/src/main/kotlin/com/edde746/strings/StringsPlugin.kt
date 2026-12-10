@@ -1,5 +1,6 @@
 package com.edde746.strings
 
+import com.android.build.api.variant.AndroidComponentsExtension
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
@@ -36,9 +37,9 @@ import org.jetbrains.kotlin.gradle.plugin.KotlinTargetsContainer
  * }
  * ```
  * Its tasks:
- * - `generateStrings`, the accessors and the runtime they call ([GenerateStrings]). With the Kotlin Multiplatform
- *   plugin its output is a source directory of `commonMain`; with the Kotlin JVM or Android plugin, or Android's
- *   built-in Kotlin, of `main`. Every task that compiles them depends on the generator.
+ * - `generateStrings`, the accessors and the runtime they call ([GenerateStrings]). Its output is a source directory
+ *   of `commonMain` with the Kotlin Multiplatform plugin, of `main` with the Kotlin JVM plugin, and of every variant of
+ *   an Android app or library. Every task that compiles them depends on the generator.
  * - `generateInfoPlistStrings`, the Apple apps' localized Info.plist strings ([GenerateInfoPlistStrings]).
  * - `checkTranslations`, which fails on every base string a translation lacks ([CheckTranslations]).
  */
@@ -75,8 +76,15 @@ public class StringsPlugin : Plugin<Project> {
             val targets = (project.extensions.getByName("kotlin") as KotlinTargetsContainer).targets
             ext.swiftNames.convention(project.provider { targets.any { it.attributes.getAttribute(KONAN_TARGET)?.substringBefore('_') in APPLE } })
         }
-        for (id in listOf("org.jetbrains.kotlin.jvm", "org.jetbrains.kotlin.android", "com.android.built-in-kotlin")) {
-            project.pluginManager.withPlugin(id) { addSources("main") }
+        project.pluginManager.withPlugin("org.jetbrains.kotlin.jvm") { addSources("main") }
+        // An Android app or library compiles each variant's Kotlin sources, whichever Kotlin plugin it has.
+        for (id in listOf("com.android.application", "com.android.library")) {
+            project.pluginManager.withPlugin(id) {
+                val components = project.extensions.getByType(AndroidComponentsExtension::class.java)
+                components.onVariants(components.selector().all()) { variant ->
+                    variant.sources.kotlin?.addGeneratedSourceDirectory(generate, GenerateStrings::outputDir)
+                }
+            }
         }
         // IDE sync resolves sources without compiling; have it generate them too.
         project.tasks.named { it == "prepareKotlinIdeaImport" }.configureEach { dependsOn(generate) }

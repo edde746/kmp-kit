@@ -146,8 +146,9 @@ internal object CatalogReader {
                     continue
                 }
                 if (wanted.isNotEmpty() && tag != baseTag && tag !in wanted) continue
-                parsed[tag]?.let {
-                    errors += "${source.name}: locale $tag is already defined by ${it.first.name}"
+                val earlier = parsed[tag]
+                if (earlier != null) {
+                    errors += "${source.name}: locale $tag is already defined by ${earlier.first.name}"
                     continue
                 }
                 val json = try {
