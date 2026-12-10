@@ -17,9 +17,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * Generates code from a fixture catalog, compiles what the generator writes and nothing else (`-Werror`, so the output
- * is also warning-free) on the standard library alone and calls it, so escaping, signatures, fallback and the CLDR
- * plural rules are checked as behavior rather than as text.
+ * Generates code from fixture catalogs, compiles what the generator writes and nothing else (`-Werror`, so the output
+ * is also warning-free, and strict explicit API, as in a library) on the standard library alone and calls it, so
+ * escaping, signatures, fallback and the CLDR plural rules are checked as behavior rather than as text.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class GeneratedCodeTest {
@@ -71,6 +71,7 @@ class GeneratedCodeTest {
         "pt-PT" to """{ "title": "Topo (pt-PT)", "category": $ALL_CATEGORIES }""",
         "zh" to """{ "title": "zh", "category": $ALL_CATEGORIES }""",
         "zh-Hant" to """{ "keep": "zh-Hant" }""",
+        "zh-TW" to """{ "title": "zh-TW" }""",
         // French only for Canada: it serves every French.
         "fr-CA" to """{ "title": "fr-CA", "category": $ALL_CATEGORIES }""",
         "ru" to """{ "category": $ALL_CATEGORIES }""",
@@ -80,16 +81,33 @@ class GeneratedCodeTest {
         "es" to """{ "category": $ALL_CATEGORIES }""",
     )
 
+    /** A regional base with a file for its language: the base is the more specific of the two for its own tag. */
+    private val usSources = mapOf(
+        "en-US" to """{ "hi": "Hi 🇺🇸", "bye": "Bye (en-US)" }""",
+        "en" to """{ "hi": "Hello" }""",
+        "en-GB" to """{ "bye": "Cheerio" }""",
+    )
+
     private lateinit var dir: File
     private lateinit var loader: ClassLoader
+    private lateinit var usLoader: ClassLoader
     private lateinit var generated: Map<String, String>
 
     @BeforeAll
     fun compile() {
         dir = Files.createTempDirectory("strings-codegen").toFile()
-        generated = KotlinRenderer(PACKAGE, "T", "i18n/*.i18n.json").render(CatalogReader.read(sources.map { (tag, json) ->
+        generated = render(sources, base = "en")
+        loader = compile(generated, dir.resolve("main"))
+        usLoader = compile(render(usSources, base = "en-US"), dir.resolve("us"))
+    }
+
+    private fun render(sources: Map<String, String>, base: String): Map<String, String> =
+        KotlinRenderer(PACKAGE, "T", "i18n/*.i18n.json").render(CatalogReader.read(sources.map { (tag, json) ->
             StringsSource(tag, "$tag.i18n.json", json.trimIndent().encodeToByteArray())
-        }, base = "en"))
+        }, base = base))
+
+    /** Compiles [generated] in [dir] and loads it. */
+    private fun compile(generated: Map<String, String>, dir: File): ClassLoader {
         val src = dir.resolve("src")
         for ((path, text) in generated) src.resolve(path).apply { parentFile.mkdirs() }.writeText(text)
         val classpath = System.getProperty("strings.classpath").split(File.pathSeparator).map(::File)
@@ -102,7 +120,7 @@ class GeneratedCodeTest {
         val files = src.walk().filter { it.isFile }.map { it.path }.toList()
         compiler.parseArguments(
             arrayOf(
-                "-no-stdlib", "-no-reflect", "-Werror", "-jvm-target", "17", "-Xmulti-platform",
+                "-no-stdlib", "-no-reflect", "-Werror", "-Xexplicit-api=strict", "-jvm-target", "17", "-Xmulti-platform",
                 "-Xcommon-sources=${files.joinToString(",")}",
                 "-classpath", classpath.joinToString(File.pathSeparator), "-d", out.path,
                 *files.toTypedArray(),
@@ -113,7 +131,7 @@ class GeneratedCodeTest {
         assertEquals(ExitCode.OK, exit, log.toString())
         // Runs on the classpath it compiled against, without the test's own libraries (the compiler's among them).
         val urls = (listOf(out) + classpath).map { it.toURI().toURL() }.toTypedArray()
-        loader = URLClassLoader(urls, ClassLoader.getPlatformClassLoader())
+        return URLClassLoader(urls, ClassLoader.getPlatformClassLoader())
     }
 
     @AfterAll
@@ -121,18 +139,18 @@ class GeneratedCodeTest {
         dir.deleteRecursively()
     }
 
-    private fun obj(name: String): Any = loader.loadClass("$PACKAGE.$name").getField("INSTANCE").get(null)
+    private fun obj(name: String, from: ClassLoader = loader): Any = from.loadClass("$PACKAGE.$name").getField("INSTANCE").get(null)
 
-    private fun get(obj: String, property: String): Any =
-        obj(obj).let { it.javaClass.getMethod("get" + property.replaceFirstChar(Char::uppercaseChar)).invoke(it) }
+    private fun get(obj: String, property: String, from: ClassLoader = loader): Any =
+        obj(obj, from).let { it.javaClass.getMethod("get" + property.replaceFirstChar(Char::uppercaseChar)).invoke(it) }
 
     private fun call(obj: String, method: String, vararg args: Any): String = obj(obj).let { instance ->
         val types = args.map { if (it is Int) Int::class.javaPrimitiveType!! else it.javaClass }.toTypedArray()
         instance.javaClass.getMethod(method, *types).invoke(instance, *args) as String
     }
 
-    private fun locale(tag: String) {
-        obj("T").let { it.javaClass.getMethod("setLocale", String::class.java).invoke(it, tag) }
+    private fun locale(tag: String, from: ClassLoader = loader) {
+        obj("T", from).let { it.javaClass.getMethod("setLocale", String::class.java).invoke(it, tag) }
     }
 
     @Test
@@ -228,16 +246,18 @@ class GeneratedCodeTest {
         assertEquals(listOf("many"), categories("ar", Int.MIN_VALUE))
     }
 
-    private fun locales(): Any = obj("Locales")
-
     /** The locale files [tag] reads, most specific first, the base left out. */
-    private fun chain(tag: String): List<String> {
-        val locales = locales()
+    private fun chain(tag: String, from: ClassLoader = loader): List<String> {
+        val locales = obj("Locales", from)
         locales.javaClass.getMethod("select", String::class.java).invoke(locales, tag)
         @Suppress("UNCHECKED_CAST")
         val available = locales.javaClass.getMethod("getAvailable").invoke(locales) as List<String>
         return (locales.javaClass.getMethod("getChain").invoke(locales) as IntArray).map { available[it] }
     }
+
+    /** The locale file whose strings [tag] shows first. */
+    private fun resolve(tag: String, from: ClassLoader = loader): String =
+        obj("Locales", from).let { it.javaClass.getMethod("resolve", String::class.java).invoke(it, tag) as String }
 
     @Test
     fun lookupFollowsCldrParentLocales() {
@@ -255,23 +275,49 @@ class GeneratedCodeTest {
     }
 
     @Test
-    fun traditionalChineseComesFromTheRegionAndNeverFallsBackToSimplified() {
-        assertEquals(listOf("zh-Hant"), chain("zh-TW"))
+    fun theBaseEndsTheLookupWhereItIsMet() {
+        assertEquals(emptyList(), chain("en-US", usLoader))
+        assertEquals(emptyList(), chain("en_us", usLoader))
+        assertEquals("en-US", resolve("en-US", usLoader))
+        locale("en-US", usLoader)
+        assertEquals("Hi 🇺🇸", get("T", "hi", usLoader))
+        // Below the base's language: the en file, then the base per key.
+        assertEquals(listOf("en"), chain("en-AU", usLoader))
+        assertEquals("en", resolve("en", usLoader))
+        locale("en-AU", usLoader)
+        assertEquals("Hello", get("T", "hi", usLoader))
+        assertEquals("Bye (en-US)", get("T", "bye", usLoader))
+        assertEquals(listOf("en-GB", "en"), chain("en-GB", usLoader))
+        locale("en-GB", usLoader)
+        assertEquals("Cheerio", get("T", "bye", usLoader))
+        assertEquals("Hello", get("T", "hi", usLoader))
+    }
+
+    @Test
+    fun anExactFileComesFirstAndTraditionalChineseNeverFallsBackToSimplified() {
+        assertEquals(listOf("zh-TW", "zh-Hant"), chain("zh-TW"))
+        assertEquals(listOf("zh-TW", "zh-Hant"), chain("zh_tw"))
+        assertEquals(listOf("zh-TW", "zh-Hant"), chain("zh-Hant-TW"))
+        assertEquals("zh-TW", resolve("zh-TW"))
         assertEquals(listOf("zh-Hant"), chain("zh_HK"))
+        assertEquals(listOf("zh-Hant"), chain("zh-MO"))
         assertEquals(listOf("zh-Hant"), chain("zh-Hant-SG"))
+        assertEquals("zh-Hant", resolve("zh-HK"))
         assertEquals(listOf("zh"), chain("zh-CN"))
         assertEquals(listOf("zh"), chain("zh-Hans-TW"))
         locale("zh-TW")
+        assertEquals("zh-TW", get("T", "title"))
         assertEquals("zh-Hant", get("T", "keep"))
+        locale("zh-HK")
         assertEquals("Top level", get("T", "title"))
+        assertEquals("zh-Hant", get("T", "keep"))
     }
 
     @Test
     fun aLanguageWithOnlyARegionalFileReadsItForEveryRegion() {
         assertEquals(listOf("fr-CA"), chain("fr"))
         assertEquals(listOf("fr-CA"), chain("fr-FR"))
-        val locales = locales()
-        fun resolve(tag: String) = locales.javaClass.getMethod("resolve", String::class.java).invoke(locales, tag)
+        val locales = obj("Locales")
         fun hasStrings(tag: String) = locales.javaClass.getMethod("hasStrings", String::class.java).invoke(locales, tag)
         assertEquals("fr-CA", resolve("fr-BE"))
         assertEquals("en", resolve("fi"))
@@ -297,7 +343,7 @@ class GeneratedCodeTest {
         assertEquals("AccountDescriptionStrings", get("AccountStrings", "description").javaClass.simpleName)
         val account = generated.getValue("sample/strings/AccountStrings.kt")
         for (key in listOf("copy", "description", "repeat", "new")) {
-            assertEquals(1, Regex("""@ObjCName\("${key}Text"\)\n\s*(val|fun) $key\b""").findAll(account).count(), account)
+            assertEquals(1, Regex("""@ObjCName\("${key}Text"\)\n\s*public (val|fun) $key\b""").findAll(account).count(), account)
         }
         assertEquals(false, "@ObjCName" in generated.getValue("sample/strings/T.kt"))
     }

@@ -132,7 +132,10 @@ public abstract class StringsExtension {
      */
     public abstract val packageName: Property<String>
 
-    /** The object that holds every string, a Kotlin class name (`[A-Z][A-Za-z0-9_]*`): `T` gives `T.player.play`. */
+    /**
+     * The object that holds every string, a Kotlin class name (`[A-Z][A-Za-z0-9_]*`) other than the standard library
+     * classes the generated code names (`String`, `Int`, `List`, …): `T` gives `T.player.play`.
+     */
     public abstract val objectName: Property<String>
 
     /** The locale that defines every key and its shape, and that every string falls back to: `en`. */
@@ -251,8 +254,8 @@ public abstract class GenerateInfoPlistStrings : StringsTask() {
             val entries = keys.map { (plistKey, path) ->
                 val text = text(locale.root, path) ?: text(catalog.base.root, path)
                     ?: throw GradleException("${catalog.base.source} has no string $path for the Info.plist's $plistKey")
-                text.firstOrNull { !it.isXmlCharacter() }?.let {
-                    throw GradleException("${locale.source}: $path holds U+%04X, which an XML property list can't".format(it.code))
+                text.codePoints().filter { !isXmlCharacter(it) }.findFirst().ifPresent {
+                    throw GradleException("${locale.source}: $path holds U+%04X, which an XML property list can't".format(it))
                 }
                 plistKey to text
             }
@@ -267,8 +270,12 @@ public abstract class GenerateInfoPlistStrings : StringsTask() {
         return parts.joinToString("") { (it as Template.Part.Literal).text }
     }
 
-    /** XML 1.0's characters: tab, line feed, carriage return and everything from U+0020 on but U+FFFE, U+FFFF and lone surrogates. */
-    private fun Char.isXmlCharacter() = this == '\t' || this == '\n' || this == '\r' || this >= ' ' && this < '\uFFFE' && !isSurrogate()
+    /**
+     * XML 1.0's characters: tab, line feed, carriage return and every code point from U+0020 on but U+FFFE, U+FFFF and
+     * the surrogates (a surrogate pair is one code point; a lone surrogate isn't a character).
+     */
+    private fun isXmlCharacter(codePoint: Int) = codePoint == 0x9 || codePoint == 0xA || codePoint == 0xD ||
+        codePoint in 0x20..0xD7FF || codePoint in 0xE000..0xFFFD || codePoint in 0x10000..0x10FFFF
 
     /** An XML property list: a `.strings` table may be one, as Xcode's own compiled tables are (binary ones). */
     private fun plist(entries: List<Pair<String, String>>): String = buildString {

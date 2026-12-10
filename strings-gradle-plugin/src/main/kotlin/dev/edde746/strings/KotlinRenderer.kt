@@ -3,14 +3,15 @@ package dev.edde746.strings
 /**
  * Renders a [Catalog] as Kotlin in [packageName], common code with nothing but the standard library. Files, relative
  * to the source root:
- * - `<package>/<objectName>.kt`: `object <objectName>` (`locale`, top-level strings, one getter per top-level group)
- *   and `internal object Locales`, one index constant per locale file and, when a plural needs one, CLDR's plural rule
- *   of each locale's language.
- * - `<package>/<Group>Strings.kt` per top-level group: `object <Group>Strings` plus its nested groups, each an object
- *   named after its full path (`player.menu` → `PlayerMenuStrings`).
+ * - `<package>/<objectName>.kt`: `public object <objectName>` (`locale`, top-level strings, one getter per top-level
+ *   group) and `internal object Locales`, one index constant per locale file and, when a plural needs one, CLDR's
+ *   plural rule of each locale's language.
+ * - `<package>/<Group>Strings.kt` per top-level group: `public object <Group>Strings` plus its nested groups, each an
+ *   object named after its full path (`player.menu` → `PlayerMenuStrings`).
  * - `<package>/LocaleTable.kt`: the runtime `Locales` extends, internal: `PluralCategory` and `LocaleTable` (the locale
  *   files, the selected locale and its fallback chain).
  *
+ * Every public declaration states its visibility and type, so the code compiles in a module with strict explicit API.
  * A string with no parameters is a `val`; one with parameters a `fun` taking them as `String`s in order of first
  * appearance in the base locale; a plural a `fun` taking `n: Int` first. Each accessor tries the selected locale chain
  * (`Locales.chain`) and ends in the base locale, so a key missing from a translation falls back per key. With
@@ -27,6 +28,12 @@ internal class KotlinRenderer(private val packageName: String, private val objec
 
         /** The classes the generated runtime declares besides the accessors. */
         val RUNTIME_CLASSES = listOf("Locales", "LocaleTable", "PluralCategory")
+
+        /**
+         * The standard library classes the generated code names without their package. A class of the same name in
+         * the package would take their place there.
+         */
+        val STANDARD_CLASSES = listOf("Array", "Boolean", "Int", "IntArray", "List", "Map", "OptIn", "String")
     }
 
     fun render(catalog: Catalog): Map<String, String> {
@@ -44,13 +51,13 @@ internal class KotlinRenderer(private val packageName: String, private val objec
             line(" * Every string of the `<locale>.i18n.json` files: `$objectName.player.play`, `$objectName.player.error.http(status)`,")
             line(" * `$objectName.player.track.channels(n)`.")
             line(" */")
-            block("object $objectName") {
+            block("public object $objectName") {
                 line("/**")
                 line(" * The UI language as a BCP 47 tag (`de`, `pt-BR`, `zh-Hant-TW`; `_` also works as a separator); `${catalog.base.tag}` by")
                 line(" * default. Each string comes from the most specific locale file that has it (`pt-BR`, then `pt`), else")
                 line(" * `${catalog.base.tag}`. Plural forms follow the CLDR rules of the language the chosen text is written in.")
                 line(" */")
-                line("var locale: String")
+                line("public var locale: String")
                 line("    get() = Locales.tag")
                 line("    set(value) = Locales.select(value)")
                 members(path = "", catalog.base.root, translations, classNames, base, swiftNames)
@@ -76,6 +83,8 @@ internal class KotlinRenderer(private val packageName: String, private val objec
             errors += "objectName \"$objectName\" must match ${CLASS_NAME.pattern}, a Kotlin class name that no key or parameter can shadow"
         } else if (RUNTIME_CLASSES.any { it.equals(objectName, ignoreCase = true) }) {
             errors += "objectName \"$objectName\" is the name of a generated class (${RUNTIME_CLASSES.joinToString()})"
+        } else if (objectName in STANDARD_CLASSES) {
+            errors += "objectName \"$objectName\" is a standard library class the generated code uses (${STANDARD_CLASSES.joinToString()})"
         }
         if (errors.isNotEmpty()) throw StringsException(errors.joinToString("\n"))
     }
@@ -168,7 +177,7 @@ internal class KotlinRenderer(private val packageName: String, private val objec
         base: String,
         swiftNames: Boolean,
     ) {
-        block("object ${classNames.getValue(path)}") { members(path, group, translations, classNames, base, swiftNames) }
+        block("public object ${classNames.getValue(path)}") { members(path, group, translations, classNames, base, swiftNames) }
         for ((key, node) in group.children) {
             if (node !is Node.Group) continue
             line()
@@ -189,7 +198,7 @@ internal class KotlinRenderer(private val packageName: String, private val objec
             when (node) {
                 is Node.Group -> classNames.getValue(join(path, key)).let {
                     if (swiftNames) objCName(key)
-                    line("val $key: $it get() = $it")
+                    line("public val $key: $it get() = $it")
                 }
                 is Node.Text -> {
                     doc(node.template)
@@ -207,7 +216,7 @@ internal class KotlinRenderer(private val packageName: String, private val objec
 
     private fun Code.text(key: String, original: Node.Text, translated: List<Pair<Locale, Node.Text>>) {
         val params = original.template.params
-        val declaration = if (params.isEmpty()) "val $key: String" else "fun $key(${params.joinToString { "$it: String" }}): String"
+        val declaration = if (params.isEmpty()) "public val $key: String" else "public fun $key(${params.joinToString { "$it: String" }}): String"
         when {
             translated.isEmpty() && params.isEmpty() -> line("$declaration get() = ${literal(original.template)}")
             translated.isEmpty() -> line("$declaration = ${literal(original.template)}")
@@ -229,7 +238,7 @@ internal class KotlinRenderer(private val packageName: String, private val objec
     }
 
     private fun Code.plural(key: String, original: Node.Plural, translated: List<Pair<Locale, Node.Plural>>, base: String) {
-        val declaration = "fun $key(${(listOf("$COUNT: Int") + original.params.map { "$it: String" }).joinToString()}): String"
+        val declaration = "public fun $key(${(listOf("$COUNT: Int") + original.params.map { "$it: String" }).joinToString()}): String"
         if (translated.isEmpty()) {
             line("$declaration =")
             indented { pluralExpression("", base, original) }
@@ -443,28 +452,48 @@ private val RUNTIME = """
         fun resolve(tag: String): String = lookup(tag).firstOrNull()?.let { tags[it] } ?: tags[0]
 
         /**
-         * The index of every locale file among [tag] and its parents, most specific first, the base left out.
-         * Case-insensitive; `_` works as a separator.
-         * - Chinese with the region TW, HK or MO and no script is Traditional (`zh-Hant`), CLDR's likely script there.
+         * The index of every locale file among [tag] and its parents, most specific first, the base left out: the base
+         * ends the chain where the lookup meets it (an `en-US` base comes before an `en` file for `en-US`), and every
+         * accessor ends with it anyway. Case-insensitive; `_` works as a separator.
+         * - A file for the tag itself comes first.
+         * - Chinese with the region TW, HK or MO and no script falls back as Traditional (`zh-Hant`), CLDR's likely
+         *   script there, and never to `zh`; `zh-Hant-TW` and `zh-TW` read each other's files.
          * - A language that has only regional files (`fr-CA`, no `fr`) serves every region of the language: `fr-FR` and
          *   plain `fr` use the first such file. Chinese is left out: its regions differ in script.
          */
         private fun lookup(tag: String): IntArray {
             val subtags = tag.trim().replace('_', '-').lowercase().split('-').filter { it.isNotEmpty() }.toMutableList()
             val language = subtags.firstOrNull() ?: return IntArray(0)
-            if (language == "zh" && subtags.getOrNull(1) in TRADITIONAL_CHINESE_REGIONS) subtags.add(1, "hant")
+            val exact = subtags.joinToString("-")
+            val candidates = if (language == "zh" && subtags.getOrNull(1) in TRADITIONAL_CHINESE_REGIONS) {
+                subtags.add(1, "hant")
+                sequenceOf(exact) + traditionalChinese(subtags.joinToString("-"))
+            } else if (language == "zh" && subtags.getOrNull(1) == "hant" && subtags.getOrNull(2) in TRADITIONAL_CHINESE_REGIONS) {
+                traditionalChinese(exact)
+            } else {
+                generateSequence(exact) { parent(it) }
+            }
             val chain = mutableListOf<Int>()
-            var candidate: String? = subtags.joinToString("-")
-            while (candidate != null) {
+            for (candidate in candidates) {
                 val index = keys.indexOf(candidate)
+                if (index == 0) return chain.toIntArray()
                 if (index > 0 && index !in chain) chain += index
-                candidate = parent(candidate)
             }
             if (chain.isEmpty() && language != "zh" && language !in keys) {
                 val regional = keys.indexOfFirst { it.startsWith("${'$'}language-") && isRegion(it.split('-')[1]) }
                 if (regional > 0) chain += regional
             }
             return chain.toIntArray()
+        }
+
+        /**
+         * [locale] (`zh-hant-<region>…`) and its parents, each followed by its twin without the script
+         * (`zh-<region>…`) while it has a region that writes Traditional.
+         */
+        private fun traditionalChinese(locale: String): Sequence<String> = generateSequence(locale) { parent(it) }.flatMap {
+            val subtags = it.split('-')
+            if (subtags.getOrNull(2) !in TRADITIONAL_CHINESE_REGIONS) sequenceOf(it)
+            else sequenceOf(it, (listOf("zh") + subtags.drop(2)).joinToString("-"))
         }
 
         /** CLDR's parent of [locale], or null when that is the root. A private use singleton (`-x-`) goes with its subtag. */

@@ -123,17 +123,21 @@ T.files(22)                       // "22 pliki"
   `PluralCategory`) into `build/generated/strings/kotlin`, with nothing but the standard library. The plugin adds that
   folder to the sources itself: to `commonMain` with Kotlin Multiplatform, to `main` with Kotlin JVM, to every variant
   of an Android app or library through AGP's variant API (AGP 9's built-in Kotlin). Compiling runs the generator.
-- Each string comes from the most specific locale file that has it, following CLDR's parent locales (`pt-AO` reads
-  `pt-PT`, then `pt`; Traditional Chinese never falls back to `zh`), and else from the base locale; an empty string
-  counts as missing. A language with only regional files (`fr-CA`) serves all of its regions.
+- Each string comes from the most specific locale file that has it, else from the base locale; an empty string counts
+  as missing. A file for the tag itself comes first (`zh-TW` reads `zh-TW`, then `zh-Hant`), then those of CLDR's
+  parent locales (`pt-AO` reads `pt-PT`, then `pt`); Chinese of Taiwan, Hong Kong and Macao falls back as Traditional,
+  never to `zh`. The base ends the lookup where it meets it: with an `en-US` base and an `en` file, `en-US` reads the
+  base and `en-AU` reads `en`. A language with only regional files (`fr-CA`) serves all of its regions.
 - Plurals take the count first (`n: Int`) and choose a form by the CLDR 48 integer plural rules of the language the
   chosen text is written in. A locale whose plurals have forms besides `other` needs a language CLDR has rules for.
-- `Locales` (internal, in the same package) offers `available` (the locale files, the base first), `resolve(tag)` (the
+- The accessors are `public` and state their types, so a module in strict explicit API mode compiles them.
+  `Locales` (internal, in the same package) offers `available` (the locale files, the base first), `resolve(tag)` (the
   file a tag reads first) and `hasStrings(tag)`, for a language picker. The package is the module's own: the runtime
   is internal to it.
 - File names are language tags: a 2-3 letter language, then subtags of 1-8 letters or digits, `-` or `_` between
   them (`en`, `pt-BR`, `zh_Hant`). Keys and parameters are Kotlin names (`[a-z][A-Za-z0-9_]*`, no keywords);
-  `objectName` is a class name (`[A-Z][A-Za-z0-9_]*`); every generated class needs a name of its own, ignoring case.
+  `objectName` is a class name (`[A-Z][A-Za-z0-9_]*`) other than the standard library's that the generated code uses
+  (`String`, `Int`, `List`, …); every generated class needs a name of its own, ignoring case.
 
 Settings beyond the four above:
 
