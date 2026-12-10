@@ -20,4 +20,23 @@ class DesktopWindowTest {
         assertNull(xftDpi("Xcursor.size:\t24\n"))
         assertNull(xftDpi("Xft.dpi.extra: 120\n"), "another resource")
     }
+
+    @Test
+    fun theFlagsTheJvmLacksAreNamed() {
+        // The test JVM exports sun.awt (as an app's flags do), and this JDK has no sun.awt.windows to export.
+        assertEquals(emptyList(), DesktopWindow.missingFlags(windows = false, x11 = false))
+        assertEquals(listOf("--add-exports=java.desktop/sun.awt.windows=ALL-UNNAMED"), DesktopWindow.missingFlags(windows = true, x11 = false))
+    }
+
+    @Test
+    fun aWindowThatRefusesTheChromeIsLoggedAndTheOthersStillGetIt() {
+        val applied = mutableListOf<String>()
+        val logged = mutableListOf<Throwable>()
+        DesktopWindow.eachLogged(listOf("main", "settings", "about"), { _, _, _, error -> error?.let(logged::add) }) { window ->
+            if (window == "settings") throw IllegalStateException("DWM refused it")
+            applied += window
+        }
+        assertEquals(listOf("main", "about"), applied)
+        assertEquals(listOf("DWM refused it"), logged.map { it.message })
+    }
 }
