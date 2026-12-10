@@ -6,6 +6,7 @@ import dev.edde746.trackers.SignedInAccount
 import dev.edde746.trackers.TokenRefresher
 import dev.edde746.trackers.Tracker
 import dev.edde746.trackers.TrackerCredentials
+import dev.edde746.trackers.TrackerApiClient
 import dev.edde746.trackers.TrackerException
 import dev.edde746.trackers.TrackerProvider
 import dev.edde746.trackers.TrackerService
@@ -16,6 +17,7 @@ import dev.edde746.trackers.catalog.TrackerCatalogProvider
 import dev.edde746.trackers.catalog.TrackerCatalogSource
 import dev.edde746.trackers.client.TokenAnswers
 import dev.edde746.trackers.client.TrackerHttp
+import dev.edde746.trackers.client.AccountApiClient
 import dev.edde746.trackers.client.flexibleLong
 import dev.edde746.trackers.client.obj
 import dev.edde746.trackers.client.string
@@ -159,6 +161,9 @@ public class TraktProvider internal constructor(
     override fun catalog(credentials: TrackerCredentials): TrackerCatalogSource = TraktCatalog(api(credentials))
 
     override fun ratings(credentials: TrackerCredentials): TrackerRatingsSource = TraktRatings(api(credentials))
+
+    /** The account's own Trakt requests ([TrackerApiClient]), sent with Trakt's API version and the app's client id. */
+    public fun client(credentials: TrackerCredentials): TrackerApiClient = AccountApiClient(http, credentials, API, headers())
 
     /** docs.trakt.tv/reference/postoauthrevoke. */
     override suspend fun revoke(session: TrackerSession): Unit = TokenAnswers.revokeQuietly(http) {

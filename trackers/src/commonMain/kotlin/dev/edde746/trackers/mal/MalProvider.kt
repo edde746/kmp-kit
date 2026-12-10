@@ -4,6 +4,8 @@ import dev.edde746.trackers.RelayResult
 import dev.edde746.trackers.TokenRefresher
 import dev.edde746.trackers.Tracker
 import dev.edde746.trackers.TrackerCredentials
+import dev.edde746.trackers.ApiBody
+import dev.edde746.trackers.TrackerApiClient
 import dev.edde746.trackers.TrackerException
 import dev.edde746.trackers.TrackerProvider
 import dev.edde746.trackers.TrackerService
@@ -14,6 +16,7 @@ import dev.edde746.trackers.catalog.TrackerCatalogProvider
 import dev.edde746.trackers.catalog.TrackerCatalogSource
 import dev.edde746.trackers.client.TokenAnswers
 import dev.edde746.trackers.client.TrackerHttp
+import dev.edde746.trackers.client.AccountApiClient
 import dev.edde746.trackers.client.obj
 import dev.edde746.trackers.client.string
 import dev.edde746.trackers.ratings.TrackerRatingsProvider
@@ -76,6 +79,9 @@ public class MalProvider internal constructor(
     override fun catalog(credentials: TrackerCredentials): TrackerCatalogSource = MalCatalog(api(credentials))
 
     override fun ratings(credentials: TrackerCredentials): TrackerRatingsSource = MalRatings(api(credentials))
+
+    /** The account's own MyAnimeList requests ([TrackerApiClient]), below `/v2`; the list status takes [ApiBody.form]. */
+    public fun client(credentials: TrackerCredentials): TrackerApiClient = AccountApiClient(http, credentials, API)
 
     override suspend fun revoke(session: TrackerSession) {
         http.log.d { "mal: no revocation endpoint, the tokens are only forgotten" }

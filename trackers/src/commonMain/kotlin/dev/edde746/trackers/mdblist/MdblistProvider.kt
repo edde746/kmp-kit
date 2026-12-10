@@ -7,6 +7,7 @@ import dev.edde746.trackers.SignedInAccount
 import dev.edde746.trackers.TokenRefresher
 import dev.edde746.trackers.Tracker
 import dev.edde746.trackers.TrackerCredentials
+import dev.edde746.trackers.TrackerApiClient
 import dev.edde746.trackers.TrackerException
 import dev.edde746.trackers.TrackerProvider
 import dev.edde746.trackers.TrackerService
@@ -17,6 +18,7 @@ import dev.edde746.trackers.catalog.TrackerCatalogProvider
 import dev.edde746.trackers.catalog.TrackerCatalogSource
 import dev.edde746.trackers.client.TokenAnswers
 import dev.edde746.trackers.client.TrackerHttp
+import dev.edde746.trackers.client.AccountApiClient
 import dev.edde746.trackers.client.imdbId
 import dev.edde746.trackers.client.obj
 import dev.edde746.trackers.client.string
@@ -110,6 +112,9 @@ public class MdblistProvider internal constructor(
     override fun catalog(credentials: TrackerCredentials): TrackerCatalogSource = MdblistCatalog(api(credentials))
 
     override fun ratings(credentials: TrackerCredentials): TrackerRatingsSource = MdblistRatings(api(credentials))
+
+    /** The account's own MDBList requests ([TrackerApiClient]); the token rides the `Authorization` header. */
+    public fun client(credentials: TrackerCredentials): TrackerApiClient = AccountApiClient(http, credentials, API)
 
     // The grant ends with its refresh token: MDBList answers 200 to revoking an access token but goes on accepting it
     // until it expires (seen 2026-10-07), while a revoked refresh token no longer refreshes.

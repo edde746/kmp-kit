@@ -77,6 +77,23 @@ The channel sends one write at a time, in order, waits `writeSpacing` (or the se
 sheds superseded playback reports in a burst. `isTransientTrackerFailure(e)` tells a failure worth retrying later from
 one that answered the write. Cancelling the channel's scope stops it.
 
+### Other requests
+
+For what the trackers, catalogs and ratings don't cover (search, people, detail records), `provider.client(credentials)`
+sends the account's own requests the way the library sends its own: token and refresh, registration, user agent, body
+cap, log redaction and the service's limits (Simkl's hold and write pacing are shared with the provider's calls).
+
+```kotlin
+val answer = trakt.client(credentials).get("/search/movie,show", "query=dune&limit=10")
+val pages = answer.headers["X-Pagination-Page-Count"]
+val results = answer.json // the app parses it
+```
+
+Paths are relative to the service's API base and queries are encoded; anything else is refused before a request. Any
+2xx answers, anything else throws the library's `TrackerException`s. Simkl's client adds `record` (cached records,
+without the token) and `redirect`; its data host is `SimklProvider.publicData`. AniList's is `query(document,
+variables)`, answering the `data` object.
+
 ### Logging
 
 `TrackerSetup.logger` (and `ServiceChannel`'s) receives the library's lines: services, methods, paths and statuses,
