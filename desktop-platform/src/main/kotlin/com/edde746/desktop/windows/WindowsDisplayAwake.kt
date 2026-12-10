@@ -19,8 +19,18 @@ import java.lang.foreign.ValueLayout.JAVA_INT
  * so one holder's release doesn't undo another's request. [keepAwake] runs on the event thread; [close] releases this
  * instance's hold there (at once when called on it, else as the event thread's next work).
  */
-public class WindowsDisplayAwake internal constructor(private val state: EventThreadState) : DisplayAwake {
-    public constructor() : this(EventThreadState.shared)
+public class WindowsDisplayAwake : DisplayAwake {
+    private val state: EventThreadState
+
+    // Two secondary constructors rather than an internal primary one: Kotlin's ABI dump leaves a public no-argument
+    // constructor out when it delegates to an internal primary.
+    public constructor() {
+        state = EventThreadState.shared
+    }
+
+    internal constructor(state: EventThreadState) {
+        this.state = state
+    }
 
     private var holding = false
     private var closed = false
