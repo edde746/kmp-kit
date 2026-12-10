@@ -326,13 +326,19 @@ internal class MprisControls(
             else -> throw UnknownInterface("no interface $_interfaceName")
         }
 
-        // Rate is writable, as the spec's is: within the shown speed range, 0 pausing; nothing without one. Every other
-        // property is read-only, Volume too: the session sets none of them.
+        // Rate is writable, as the spec's is: a finite speed within the shown speed range, 0 pausing (as the spec asks of
+        // a 0); read-only while the state has no range. Every other property is read-only, Volume too: the session
+        // sets none of them.
         override fun <A : Any?> Set(_interfaceName: String, _propertyName: String, _value: A) {
             if (_interfaceName != PLAYER || _propertyName != "Rate") throw PropertyReadOnly("$_propertyName is read-only")
-            val rate = ((_value as? Variant<*>)?.value ?: _value) as? Number ?: throw InvalidMethodArgument("Rate takes a double")
-            val speeds = shown?.state?.speedRange ?: return
-            if (rate.toDouble() == 0.0) deliverIf({ it.canPlayPause }, MediaCommand.Pause) else commands.deliver(MediaCommand.SetSpeed(rate.toDouble().coerceIn(speeds)))
+            val rate = (((_value as? Variant<*>)?.value ?: _value) as? Number)?.toDouble() ?: throw InvalidMethodArgument("Rate takes a double")
+            if (!rate.isFinite()) throw InvalidMethodArgument("Rate takes a finite speed, not $rate")
+            val speeds = shown?.state?.speedRange ?: throw PropertyReadOnly("$identity can't change the speed of what it shows now")
+            when {
+                rate == 0.0 -> deliverIf({ it.canPlayPause }, MediaCommand.Pause)
+                rate !in speeds -> throw InvalidMethodArgument("Rate takes a speed from ${speeds.start} to ${speeds.endInclusive}, not $rate")
+                else -> commands.deliver(MediaCommand.SetSpeed(rate))
+            }
         }
     }
 
