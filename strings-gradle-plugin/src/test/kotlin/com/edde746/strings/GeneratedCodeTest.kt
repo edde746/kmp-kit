@@ -41,7 +41,8 @@ class GeneratedCodeTest {
               "only": { "other": "${d}{n} things" },
               "format": { "movie": "Movie", "other": "Other" },
               "nested": { "deep": { "leaf": "Leaf" } },
-              "keep": "Kept in English"
+              "keep": "Kept in English",
+              "account": { "copy": "Copy", "description": { "repeat": "Repeat" }, "new": { "other": "${d}{n} new" } }
             }
         """,
         "de" to """
@@ -49,7 +50,8 @@ class GeneratedCodeTest {
               "order": "${d}{first} vor ${d}{second}",
               "count": { "one": "${d}{label}: ${d}{n} Element", "other": "${d}{label}: ${d}{n} Elemente für ${d}{who}" },
               "keep": "",
-              "escaping": { "dollar": "Kostet ${d}{amount} ${d}" }
+              "escaping": { "dollar": "Kostet ${d}{amount} ${d}" },
+              "account": { "copy": "Kopieren" }
             }
         """,
         "pl" to """
@@ -69,11 +71,12 @@ class GeneratedCodeTest {
 
     private lateinit var dir: File
     private lateinit var loader: ClassLoader
+    private lateinit var generated: Map<String, String>
 
     @BeforeAll
     fun compile() {
         dir = Files.createTempDirectory("strings-codegen").toFile()
-        val generated = KotlinRenderer(PACKAGE, "T", "i18n/*.i18n.json").render(CatalogReader.read(sources.map { (tag, json) ->
+        generated = KotlinRenderer(PACKAGE, "T", "i18n/*.i18n.json").render(CatalogReader.read(sources.map { (tag, json) ->
             StringsSource(tag, "$tag.i18n.json", json.trimIndent().encodeToByteArray())
         }, base = "en"))
         val src = dir.resolve("src")
@@ -85,11 +88,14 @@ class GeneratedCodeTest {
         val messages = PrintingMessageCollector(PrintStream(log), MessageRenderer.PLAIN_FULL_PATHS, false)
         val compiler = K2JVMCompiler()
         val arguments = compiler.createArguments()
+        // Common code, as in a multiplatform commonMain: the generated code may use common-only annotations (@ObjCName).
+        val files = (src.walk().filter { it.isFile } + runtime).map { it.path }.toList()
         compiler.parseArguments(
             arrayOf(
-                "-no-stdlib", "-no-reflect", "-Werror", "-jvm-target", "17",
+                "-no-stdlib", "-no-reflect", "-Werror", "-jvm-target", "17", "-Xmulti-platform",
+                "-Xcommon-sources=${files.joinToString(",")}",
                 "-classpath", classpath.joinToString(File.pathSeparator), "-d", out.path,
-                *(src.walk().filter { it.isFile } + runtime).map { it.path }.toList().toTypedArray(),
+                *files.toTypedArray(),
             ),
             arguments,
         )
@@ -179,6 +185,20 @@ class GeneratedCodeTest {
         assertEquals("Leaf", get(get("T", "nested").javaClass.simpleName, "deep").let { get(it.javaClass.simpleName, "leaf") })
         assertEquals("Other", get("FormatStrings", "other"))
         assertEquals("Movie", get("FormatStrings", "movie"))
+    }
+
+    @Test
+    fun keysThatArePoorSwiftNamesKeepTheirKotlinNamesAndAreReadAsKeyTextInSwift() {
+        locale("de")
+        assertEquals("Kopieren", get("AccountStrings", "copy"))
+        assertEquals("Repeat", get("AccountDescriptionStrings", "repeat"))
+        assertEquals("3 new", call("AccountStrings", "new", 3))
+        assertEquals("AccountDescriptionStrings", get("AccountStrings", "description").javaClass.simpleName)
+        val account = generated.getValue("sample/strings/AccountStrings.kt")
+        for (key in listOf("copy", "description", "repeat", "new")) {
+            assertEquals(1, Regex("""@ObjCName\("${key}Text"\)\n\s*(val|fun) $key\b""").findAll(account).count(), account)
+        }
+        assertEquals(false, "@ObjCName" in generated.getValue("sample/strings/T.kt"))
     }
 
     private companion object {
