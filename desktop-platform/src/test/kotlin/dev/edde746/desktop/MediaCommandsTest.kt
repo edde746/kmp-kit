@@ -68,6 +68,31 @@ class MediaCommandsTest {
     }
 
     @Test
+    fun aCommandQueuedBeforeHideNeverReachesTheNextPlaybacksHandler() {
+        val queued = ArrayDeque<Runnable>()
+        val manual = MediaCommands({ queued += it }, { _, _, _, _ -> }, "test")
+        val ran = mutableListOf<String>()
+        manual.attach { ran += "old $it" }
+        manual.deliver(MediaCommand.Stop)
+        manual.detach()
+        manual.attach { ran += "new $it" }
+        while (queued.isNotEmpty()) queued.removeFirst().run()
+        assertEquals(emptyList(), ran, "Stop belonged to the playback hidden before it ran")
+    }
+
+    @Test
+    fun aShowRefreshStillGetsTheCommandsOfItsPlayback() {
+        val queued = ArrayDeque<Runnable>()
+        val manual = MediaCommands({ queued += it }, { _, _, _, _ -> }, "test")
+        val ran = mutableListOf<String>()
+        manual.attach { ran += "first $it" }
+        manual.deliver(MediaCommand.Pause)
+        manual.attach { ran += "refreshed $it" }
+        while (queued.isNotEmpty()) queued.removeFirst().run()
+        assertEquals(listOf("refreshed Pause"), ran)
+    }
+
+    @Test
     fun aHandlerThatThrowsIsLoggedAndTheNextCommandStillComes() {
         val ran = LinkedBlockingQueue<MediaCommand>()
         commands.attach {

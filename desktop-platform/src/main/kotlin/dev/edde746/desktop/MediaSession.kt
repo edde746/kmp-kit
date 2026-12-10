@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import java.awt.EventQueue
 import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * The OS media controls of a desktop app (Windows' System Media Transport Controls, Linux's MPRIS): the media overlay,
@@ -129,9 +130,11 @@ public fun interface ArtworkLoader {
 
 /**
  * The OS's commands of one [MediaSession]: each runs the handler [attach]ed last on [dispatcher], unless [detach]
- * came first. [detach] drops the handler before it takes [lock], so no command starts once it is called; a command
- * runs holding [lock], so [detach] returns only after the running one ends (except within the handler's own thread,
- * which holds the lock already).
+ * came first. A command belongs to the playback shown as the OS sent it: [detach] (the playback's hide or the
+ * session's close) ends that playback, so a command still queued then reaches no handler, not even one attached after
+ * it; a new handler of the same playback (a show refresh) gets it. [detach] ends the playback and drops the handler
+ * before it takes [lock], so no command starts once it is called; a command runs holding [lock], so [detach] returns
+ * only after the running one ends (except within the handler's own thread, which holds the lock already).
  */
 internal class MediaCommands(private val dispatcher: Executor, private val log: DesktopLog, private val tag: String) {
     private val lock = Any()
@@ -139,22 +142,30 @@ internal class MediaCommands(private val dispatcher: Executor, private val log: 
     @Volatile
     private var handler: ((MediaCommand) -> Unit)? = null
 
+    /** The playback commands now belong to; each [detach] ends one. */
+    private val playback = AtomicLong()
+
     fun attach(handler: (MediaCommand) -> Unit) = synchronized(lock) { this.handler = handler }
 
     fun detach() {
+        playback.incrementAndGet()
         handler = null
         // Waits for the command running now, which holds the lock.
         synchronized(lock) { handler = null }
     }
 
-    /** Hands [command] to the dispatcher; on the OS's or the bus's thread. */
-    fun deliver(command: MediaCommand) = dispatch("a $command command") {
-        synchronized(lock) {
-            val current = handler ?: return@synchronized
-            try {
-                current(command)
-            } catch (e: Throwable) {
-                log.e(tag, e) { "the app's media command handler failed on $command" }
+    /** Hands [command] to the dispatcher, for the playback shown now; on the OS's or the bus's thread. */
+    fun deliver(command: MediaCommand) {
+        val sentDuring = playback.get()
+        dispatch("a $command command") {
+            synchronized(lock) {
+                if (playback.get() != sentDuring) return@synchronized
+                val current = handler ?: return@synchronized
+                try {
+                    current(command)
+                } catch (e: Throwable) {
+                    log.e(tag, e) { "the app's media command handler failed on $command" }
+                }
             }
         }
     }
