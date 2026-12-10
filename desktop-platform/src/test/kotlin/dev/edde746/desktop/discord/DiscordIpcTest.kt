@@ -223,6 +223,65 @@ class DiscordIpcTest {
     }
 
     @Test
+    fun aHandshakeTheAppsMessagesFailOnClosesItsPipe() {
+        val pipe = ScriptedPipe()
+        val failures = LinkedBlockingQueue<Throwable>()
+        val presence = presence(
+            messages = object : DiscordMessages<String> by Messages {
+                override fun handshake(): String = throw AssertionError("the app's codec")
+            },
+            open = { pipe },
+            log = { _, _, _, error -> error?.let(failures::add) },
+        )
+        presence.publish(MOVIE)
+        assertTrue(pipe.closed.await(5, TimeUnit.SECONDS), "the pipe the handshake failed on is closed")
+        assertEquals("the app's codec", failures.poll(5, TimeUnit.SECONDS)?.message, "and the failure logged")
+    }
+
+    @Test
+    fun aPipeThatFailsToCloseStrandsNoThread() {
+        val opened = LinkedBlockingQueue<ScriptedPipe>()
+        val presence = presence(open = { ScriptedPipe(failClose = true).also(opened::add) })
+        presence.publish(MOVIE)
+        val first = assertNotNull(opened.poll(5, TimeUnit.SECONDS))
+        assertEquals(MOVIE, first.activities.poll(5, TimeUnit.SECONDS))
+        presence.publish(null)
+        assertTrue(first.closed.await(5, TimeUnit.SECONDS))
+        presence.publish("Contact")
+        val second = assertNotNull(opened.poll(5, TimeUnit.SECONDS), "the next activity connects again")
+        assertEquals("Contact", second.activities.poll(5, TimeUnit.SECONDS))
+    }
+
+    /** A Discord in memory: READY after the handshake, and the activities it was sent. */
+    private class ScriptedPipe(private val failClose: Boolean = false) : DiscordPipe {
+        val closed = java.util.concurrent.CountDownLatch(1)
+        val activities = LinkedBlockingQueue<String>()
+        private val toRead = LinkedBlockingQueue<ByteArray>()
+        private val reader = DiscordFrameReader()
+
+        override fun write(bytes: ByteArray) {
+            for (frame in reader.add(bytes, bytes.size)) {
+                when (frame.op) {
+                    DiscordFrame.OP_HANDSHAKE -> toRead += DiscordFrame(DiscordFrame.OP_FRAME, """{"evt":"READY"}""").encode()
+                    DiscordFrame.OP_FRAME -> (Json.parseToJsonElement(frame.json).jsonObject.getValue("args").jsonObject["activity"] as? JsonObject)
+                        ?.let { activities += it.getValue("details").jsonPrimitive.content }
+                }
+            }
+        }
+
+        override fun read(into: ByteArray): Int {
+            val next = toRead.poll() ?: return 0
+            next.copyInto(into)
+            return next.size
+        }
+
+        override fun close() {
+            closed.countDown()
+            if (failClose) throw IllegalStateException("the app's pipe")
+        }
+    }
+
+    @Test
     fun onWindowsThePipeCarriesFramesBothWaysAndNoticesDiscordQuitting() {
         assumeTrue("Windows' named pipes", windows)
         PipeServer().use { server ->
@@ -271,14 +330,16 @@ class DiscordIpcTest {
         messages: DiscordMessages<String> = Messages,
         equivalent: (String, String) -> Boolean = { a, b -> a == b },
         limit: UpdateLimit = UpdateLimit(updates = 100, window = 1.seconds, spacing = Duration.ZERO),
-    ) = DiscordPresence(
-        messages = messages,
-        open = {
+        open: () -> DiscordPipe? = {
             attempts?.offer(Unit)
             UnixDiscordPipe.open(socket.toString())
         },
+        log: dev.edde746.desktop.DesktopLog = dev.edde746.desktop.DesktopLog { _, _, _, _ -> },
+    ) = DiscordPresence(
+        messages = messages,
+        open = open,
         equivalent = equivalent,
-        log = { _, _, _, _ -> },
+        log = log,
         retry = 50.milliseconds,
         poll = 20.milliseconds,
         answerTimeout = 2000.milliseconds,
