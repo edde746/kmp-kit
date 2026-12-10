@@ -62,10 +62,12 @@ public final class dev/edde746/focus/FocusLook {
 
 public final class dev/edde746/focus/FocusMemory {
 	public static final field $stable I
+	public final fun endPlacement ()V
 	public final fun focus (Ljava/lang/String;)Z
 	public final fun getFocusPlaced ()Z
 	public final fun getFocusedKey ()Ljava/lang/String;
 	public final fun getLastFocused ()Ljava/lang/String;
+	public final fun place (Ljava/lang/String;)Z
 	public final fun restore (Ljava/lang/String;)Z
 	public static synthetic fun restore$default (Ldev/edde746/focus/FocusMemory;Ljava/lang/String;ILjava/lang/Object;)Z
 }

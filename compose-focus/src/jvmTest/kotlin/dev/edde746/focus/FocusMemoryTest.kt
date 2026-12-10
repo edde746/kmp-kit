@@ -96,6 +96,53 @@ class FocusMemoryTest {
         runOnIdle { assertFalse(memory.holds("Shown")) }
     }
 
+    private fun ComposeUiTest.twoElements(memory: FocusMemory, second: () -> Boolean = { true }) = setContent {
+        Column {
+            Box(Modifier.rememberFocus(memory, "A").focusTarget())
+            if (second()) Box(Modifier.rememberFocus(memory, "B").focusTarget())
+        }
+    }
+
+    /** A placement holds per frame, gives way to the user moving focus, and never comes from a key with no element. */
+    @Test
+    fun placeIsIdempotentAndFailsForAKeyWithNoElement() = runComposeUiTest {
+        val memory = FocusMemory(null)
+        var shown by mutableStateOf(true)
+        twoElements(memory) { shown }
+        runOnIdle {
+            assertFalse(memory.place("Missing"))
+            assertFalse(memory.focusPlaced)
+            assertTrue(memory.place("A"))
+            assertTrue(memory.place("A"))
+        }
+        runOnIdle {
+            assertTrue(memory.focusPlaced)
+            assertTrue(memory.focus("B"))
+        }
+        runOnIdle { assertFalse(memory.focusPlaced) }
+        // B was focused last, so the memory keeps its key; with its element gone it can't be placed.
+        shown = false
+        runOnIdle {
+            assertFalse(memory.place("B"))
+            assertFalse(memory.focusPlaced)
+        }
+    }
+
+    /** Ending a placement keeps focus where it is; ending none does nothing. */
+    @Test
+    fun endPlacementKeepsFocusAndIsIdempotent() = runComposeUiTest {
+        val memory = FocusMemory(null)
+        twoElements(memory)
+        runOnIdle { memory.endPlacement() }
+        runOnIdle { assertTrue(memory.place("B")) }
+        runOnIdle {
+            memory.endPlacement()
+            memory.endPlacement()
+            assertFalse(memory.focusPlaced)
+            assertTrue(memory.focusedKey == "B")
+        }
+    }
+
     /** A pane whose content is still loading: focus goes into it once it is ready, not before. */
     @Test
     fun focusIntoWaitsUntilTheContentIsReady() = runComposeUiTest {

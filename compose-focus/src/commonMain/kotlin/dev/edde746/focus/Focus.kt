@@ -302,10 +302,12 @@ public class FocusMemory internal constructor(initial: String?) {
     public val focusPlaced: Boolean get() = placedFocus != null
 
     /**
-     * The user has taken the screen over with the pointer (a press, a touch, the wheel; [ScreenFocus]): focus the screen
-     * placed stays where it is, no longer the screen's to move.
+     * Ends the placement ([place], [focusPlaced]): focus stays where it is, but is no longer the screen's to move, as if
+     * the user had moved it. The memory ends it by itself when the placed element loses focus and when the user takes
+     * the screen over with the pointer (a press, a touch, the wheel); call this for input it can't see, such as typing
+     * into a field. Calling it with no placement in force does nothing.
      */
-    internal fun endPlacement() {
+    public fun endPlacement() {
         placedKey = null
     }
 
@@ -379,8 +381,15 @@ public class FocusMemory internal constructor(initial: String?) {
     /** Moves focus to the element under [key]; false when none is attached under it, or it can't take focus. */
     public fun focus(key: String): Boolean = requesters[key]?.requestFocus() == true
 
-    /** Moves focus to the element under [key] as the screen's own choice ([placedKey]); false when it is gone. */
-    internal fun place(key: String): Boolean {
+    /**
+     * Moves focus to the element under [key] as the screen's own choice: a placement, which [focusPlaced] reports and
+     * the screen may move on as its content arrives, until it ends ([endPlacement]). True if the element has focus as a
+     * placement after the call. Calling it again for the element already placed changes nothing, so it may be called
+     * every frame; it does move focus back if the user moved it away, so the app stops calling it once the user acts.
+     * For a key no element is attached under (or whose element can't take focus) it returns false and changes
+     * nothing: neither focus nor a placement in force.
+     */
+    public fun place(key: String): Boolean {
         if (!focus(key)) return false
         placedKey = key
         return true
