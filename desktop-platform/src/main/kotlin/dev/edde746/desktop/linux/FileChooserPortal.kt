@@ -1,7 +1,10 @@
 package dev.edde746.desktop.linux
 
+import dev.edde746.desktop.FileType
 import org.freedesktop.dbus.DBusPath
+import org.freedesktop.dbus.Struct
 import org.freedesktop.dbus.annotations.DBusInterfaceName
+import org.freedesktop.dbus.annotations.Position
 import org.freedesktop.dbus.connections.impl.DBusConnectionBuilder
 import org.freedesktop.dbus.exceptions.DBusException
 import org.freedesktop.dbus.exceptions.DBusExecutionException
@@ -38,16 +41,27 @@ internal object FileChooserPortal {
 
     /**
      * The open dialog over [parentWindow], titled [title]: any file, or a folder when [directory], starting in [folder]
-     * where given. The chosen file or folder, or null when the user cancelled. Needs dbus-java: its caller checks
-     * ([requireDBusJava]) before it touches this object, which fails to load without it.
+     * where given, listing [type]'s files when given. The chosen file or folder, or null when the user cancelled. Needs
+     * dbus-java: its caller checks ([requireDBusJava]) before it touches this object, which fails to load without it.
      * @throws IOException when there's no session bus, no portal on it, or the portal failed or never answered.
      */
-    fun open(parentWindow: String, title: String, directory: Boolean, folder: String?): File? {
-        val options = buildMap<String, Variant<*>> {
-            put("directory", Variant(directory))
-            folder?.let { put("current_folder", Variant((it + "\u0000").toByteArray(), "ay")) }
+    fun open(parentWindow: String, title: String, directory: Boolean, folder: String?, type: FileType? = null): File? =
+        request(parentWindow, title, openOptions(directory, folder, type)) { chooser, window, text, all -> chooser.OpenFile(window, text, all) }
+
+    /**
+     * OpenFile's options: `directory`, `current_folder` (a NUL-ended byte string), and for a [type] its filter as the
+     * only one in `filters` and as `current_filter` (`(sa(us))`: a name and its glob patterns, kind 0, each in lower and
+     * upper case since the portal's globs tell case apart).
+     */
+    internal fun openOptions(directory: Boolean, folder: String?, type: FileType?): Map<String, Variant<*>> = buildMap {
+        put("directory", Variant(directory))
+        folder?.let { put("current_folder", Variant((it + "\u0000").toByteArray(), "ay")) }
+        type?.let { t ->
+            val patterns = t.extensions.flatMap { listOf(it.lowercase(), it.uppercase()) }.distinct().map { PortalPattern(UInt32(0), "*.$it") }
+            val filter = PortalFilter(t.description, patterns)
+            put("filters", Variant(listOf(filter), "a(sa(us))"))
+            put("current_filter", Variant(filter, "(sa(us))"))
         }
-        return request(parentWindow, title, options) { chooser, window, text, all -> chooser.OpenFile(window, text, all) }
     }
 
     /**
@@ -139,3 +153,15 @@ internal interface FileChooser : DBusInterface {
 internal interface PortalRequest : DBusInterface {
     fun Close()
 }
+
+/** One of OpenFile's filters (`(sa(us))`): its [name] as the dialog lists it, and its [patterns]. */
+internal class PortalFilter(
+    @field:Position(0) @JvmField val name: String,
+    @field:Position(1) @JvmField val patterns: List<PortalPattern>,
+) : Struct()
+
+/** A filter's pattern (`(us)`): [kind] 0 for a glob, 1 for a MIME type, and the [pattern]. */
+internal class PortalPattern(
+    @field:Position(0) @JvmField val kind: UInt32,
+    @field:Position(1) @JvmField val pattern: String,
+) : Struct()

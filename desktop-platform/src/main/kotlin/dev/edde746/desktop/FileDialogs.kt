@@ -64,8 +64,9 @@ public class FileDialogs(
     /**
      * A save dialog over [parent], [fileName] proposed: [answered] gets the file to write, null when the user cancels.
      * The chooser starts in its default folder (Documents on Windows, the home folder on Linux) and, with a [type],
-     * lists that type's files and gives a name typed there without an extension the type's; the portal's dialog starts
-     * where the desktop chooses, and its file is the one the user named (the only one the document portal shares).
+     * lists that type's files and gives a name typed there without an extension the type's first; the portal's dialog
+     * starts where the desktop chooses, and its file is the one the user named (the only one the document portal
+     * shares).
      */
     public fun chooseSaveFile(parent: Window, fileName: String, type: FileType?, answered: (File?) -> Unit, failed: (IOException) -> Unit) {
         if (Flatpak.sandboxed) {
@@ -74,7 +75,7 @@ public class FileDialogs(
         }
         inOwnEvent(answered, failed) {
             val chooser = inSystemLook { JFileChooser() }
-            type?.let { chooser.fileFilter = FileNameExtensionFilter(it.description, it.extension) }
+            type?.let { chooser.fileFilter = it.swingFilter() }
             chooser.selectedFile = File(chooser.currentDirectory, fileName)
             chosen(chooser.showSaveDialog(parent)) {
                 val file = chooser.selectedFile
@@ -84,21 +85,24 @@ public class FileDialogs(
     }
 
     /**
-     * An open dialog over [parent], every file listed (one saved under another type is still offered): [answered] gets
-     * the chosen file, null when the user cancels.
+     * An open dialog over [parent]: [answered] gets the chosen file, null when the user cancels. With a [type] it lists
+     * that type's files first (the user may still switch to all files); without one, every file.
      */
-    public fun chooseOpenFile(parent: Window, answered: (File?) -> Unit, failed: (IOException) -> Unit) {
+    public fun chooseOpenFile(parent: Window, answered: (File?) -> Unit, failed: (IOException) -> Unit, type: FileType? = null) {
         if (Flatpak.sandboxed) {
             val title = UIManager.getString("FileChooser.openDialogTitleText").orEmpty()
             return throughPortal({ portalParent(parent) }, answered, failed) { window ->
-                FileChooserPortal.open(window, title, directory = false, folder = null)
+                FileChooserPortal.open(window, title, directory = false, folder = null, type = type)
             }
         }
         inOwnEvent(answered, failed) {
             val chooser = inSystemLook { JFileChooser() }
+            type?.let { chooser.fileFilter = it.swingFilter() }
             chosen(chooser.showOpenDialog(parent)) { chooser.selectedFile }
         }
     }
+
+    private fun FileType.swingFilter() = FileNameExtensionFilter(description, *extensions.toTypedArray())
 
     /** What a JFileChooser's [result] means: the [file] approved, null cancelled; ERROR_OPTION ended it unanswered. */
     private fun chosen(result: Int, file: () -> File): File? = when (result) {
@@ -180,5 +184,20 @@ public class FileDialogs(
     }
 }
 
-/** A file type a save dialog lists, and the [extension] (without its dot) a name typed without one gets. */
-public data class FileType(val description: String, val extension: String)
+/**
+ * A file type a dialog lists: its [description] and the [extensions] (without their dots, compared without regard to
+ * case) its files have. A save dialog gives a name typed without an extension the first, [extension].
+ */
+public data class FileType(val description: String, val extensions: List<String>) {
+    /** A type of one [extension]. */
+    public constructor(description: String, extension: String) : this(description, listOf(extension))
+
+    init {
+        require(extensions.isNotEmpty() && extensions.none { it.isEmpty() || it.startsWith('.') }) {
+            "a file type has extensions, each without its dot: $extensions"
+        }
+    }
+
+    /** The first of [extensions]: the one a save dialog gives a name typed without one. */
+    public val extension: String get() = extensions.first()
+}
