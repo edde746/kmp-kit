@@ -16,8 +16,6 @@ android {
     }
 }
 
-kotlin { jvmToolchain(17) }
-
 dependencies {
     implementation("dev.edde746:trackers:$kitVersion")
     implementation("dev.edde746:compose-focus:$kitVersion")

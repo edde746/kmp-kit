@@ -11,5 +11,5 @@ fun main() {
     check(T.items(2) == "2 items") { T.items(2) }
     check(T.locale == "en")
     // The libraries' classes load from the published jars.
-    println("strings ok; ${TrackerService.entries.size} tracker services; ${DisplayAwake::class.simpleName}; ${FocusMemory::class.simpleName}")
+    println("strings ok; ${TrackerService.TRAKT.id}; ${DisplayAwake::class.simpleName}; ${FocusMemory::class.simpleName}")
 }

@@ -1,4 +1,7 @@
 {
-  "title": "Konsument",
+  "player": {
+    "play": "Odtwórz",
+    "position": "${position} z ${duration}"
+  },
   "files": { "one": "${n} plik", "few": "${n} pliki", "many": "${n} plików", "other": "${n} pliku" }
 }

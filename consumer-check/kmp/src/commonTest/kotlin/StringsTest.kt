@@ -1,18 +1,22 @@
 package consumer.kmp
 
-import consumer.kmp.strings.T
+import com.example.strings.T
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
+/** The README's strings example, as it reads. */
 class StringsTest {
     @Test
-    fun pluralsFollowEachLanguagesRulesAndFallBackToTheBase() {
+    fun theReadmeExample() {
+        T.locale = "pl-PL"
+        assertEquals("Odtwórz", T.player.play)
+        assertEquals("1:00 z 2:00", T.player.position("1:00", "2:00"))
+        assertEquals("5 plików", T.files(5))
+        assertEquals("22 pliki", T.files(22))
+        // Missing from pl: the base's.
+        assertEquals("Copy", T.copy)
         T.locale = "en"
         assertEquals(listOf("1 file", "2 files"), listOf(T.files(1), T.files(2)))
-        T.locale = "pl-PL"
-        assertEquals(listOf("1 plik", "22 pliki", "5 plików", "12 plików"), listOf(T.files(1), T.files(22), T.files(5), T.files(12)))
-        assertEquals("Konsument", T.title)
-        assertEquals("Copy", T.copy)
-        assertEquals(services(), services())
+        assertEquals("trakt2 files", services())
     }
 }
