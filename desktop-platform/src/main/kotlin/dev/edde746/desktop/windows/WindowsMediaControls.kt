@@ -82,23 +82,28 @@ public class WindowsMediaControls(
         val playback = commands.attach(onCommand) ?: return
         val hwnd = window()
         post {
+            if (!commands.shows(playback)) return@post // a hide or close came since
             if (controls == null && hwnd != 0L) attach(hwnd)
             apply(state, playback)
         }
     }
 
     override fun hide() {
-        commands.detach()
-        post { controls?.let { if (shown != null) hide(it) } }
+        val token = commands.detach()
+        post {
+            if (!commands.hides(token)) return@post // a show or close came since
+            controls?.let { if (shown != null) hide(it) }
+        }
     }
 
     /**
      * Runs [block] on the smtc thread (joining the multithreaded apartment first) unless the controls turned out to be
-     * unavailable; a failure is logged, not thrown, and a failure to attach disables the controls for the app's run.
+     * unavailable or [close] has begun (its release is the thread's last work); a failure is logged, not thrown, and a
+     * failure to attach disables the controls for the app's run.
      */
     private fun post(block: () -> Unit) {
         thread.offer {
-            if (failed) return@offer
+            if (failed || commands.isClosed) return@offer
             try {
                 if (!initialized) {
                     check(WinRt.initializeThread()) { "RoInitialize failed" }
@@ -118,8 +123,9 @@ public class WindowsMediaControls(
         if (offers(s.state)) commands.deliver(command, s.playback)
     }
 
+    /** Releases the controls once: only the first of concurrent calls queues the release (and the one RoUninitialize). */
     override fun close() {
-        commands.close()
+        if (!commands.close()) return
         fetches.cancel()
         val queued = thread.offer {
             try {

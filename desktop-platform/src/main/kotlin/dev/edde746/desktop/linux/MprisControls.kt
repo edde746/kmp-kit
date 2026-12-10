@@ -104,6 +104,7 @@ internal class MprisControls(
         val playback = commands.attach(onCommand) ?: return
         val at = System.nanoTime()
         post {
+            if (!commands.shows(playback)) return@post // a hide or close came since
             val previous = shown
             val sameTrack = previous != null && previous.state.sameTrack(state)
             val trackId = if (sameTrack) previous.trackId else DBusPath("$trackPath/${++track}")
@@ -126,8 +127,9 @@ internal class MprisControls(
     }
 
     override fun hide() {
-        commands.detach()
+        val token = commands.detach()
         post {
+            if (!commands.hides(token)) return@post // a show or close came since
             shown = null
             loadArtwork(null)
             val bus = connection ?: return@post
@@ -144,7 +146,7 @@ internal class MprisControls(
     }
 
     override fun close() {
-        commands.close()
+        if (!commands.close()) return
         fetches.cancel()
         val queued = thread.offer {
             artwork.clear()
@@ -160,10 +162,13 @@ internal class MprisControls(
         thread.awaitTermination(3, TimeUnit.SECONDS)
     }
 
-    /** Runs [block] on the mpris thread unless the bus turned out to be unavailable; failures are logged, not thrown. */
+    /**
+     * Runs [block] on the mpris thread unless the bus turned out to be unavailable or [close] has begun (its release
+     * is the thread's last work); failures are logged, not thrown.
+     */
     private fun post(block: () -> Unit) {
         thread.offer {
-            if (failed) return@offer
+            if (failed || commands.isClosed) return@offer
             try {
                 block()
             } catch (e: Exception) {
