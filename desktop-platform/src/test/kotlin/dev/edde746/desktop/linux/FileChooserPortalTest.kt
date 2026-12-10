@@ -1,12 +1,29 @@
 package dev.edde746.desktop.linux
 
+import dev.edde746.desktop.FileType
+import org.freedesktop.dbus.DBusPath
+import org.freedesktop.dbus.Struct
+import org.freedesktop.dbus.annotations.DBusInterfaceName
+import org.freedesktop.dbus.bin.EmbeddedDBusDaemon
+import org.freedesktop.dbus.connections.base.AbstractConnectionBase
+import org.freedesktop.dbus.connections.impl.DBusConnection
+import org.freedesktop.dbus.connections.impl.DBusConnectionBuilder
+import org.freedesktop.dbus.interfaces.DBusInterface
+import org.freedesktop.dbus.messages.DBusSignal
 import org.freedesktop.dbus.types.UInt32
 import org.freedesktop.dbus.types.Variant
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+import kotlin.io.path.ExperimentalPathApi
+import kotlin.io.path.deleteRecursively
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class FileChooserPortalTest {
@@ -33,5 +50,66 @@ class FileChooserPortalTest {
             answer(UInt32(2)),
         )
         for (response in malformed) assertFailsWith<IOException>(response.contentToString()) { FileChooserPortal.chosen(response) }
+    }
+
+    /** The dialog lists the type's files: OpenFile gets it as its only filter and the current one, each case's glob. */
+    @OptIn(ExperimentalPathApi::class)
+    @Test
+    fun anOpenDialogOfATypeHandsThePortalItsFilter() {
+        val folder = Files.createTempDirectory("bus")
+        val address = "unix:path=${folder.resolve("bus")}"
+        val previous = System.setProperty("DBUS_SESSION_BUS_ADDRESS", address)
+        try {
+            EmbeddedDBusDaemon("$address,listen=true").use { daemon ->
+                daemon.startInBackgroundAndWait(10_000)
+                DBusConnectionBuilder.forAddress(address).withShared(false).build().use { bus ->
+                    val portal = Portal(bus)
+                    bus.requestBusName("org.freedesktop.portal.Desktop")
+                    bus.exportObject(portal)
+                    assertNull(FileChooserPortal.open("", "Open", directory = false, folder = null, type = FileType("Fonts", listOf("ttf", "otf"))))
+                    val options = assertNotNull(portal.asked.poll(10, TimeUnit.SECONDS))
+                    val filter = listOf("Fonts", listOf(listOf(0L, "*.ttf"), listOf(0L, "*.TTF"), listOf(0L, "*.otf"), listOf(0L, "*.OTF")))
+                    assertEquals(listOf(filter), plain(options["filters"]))
+                    assertEquals(filter, plain(options["current_filter"]))
+                }
+            }
+        } finally {
+            if (previous == null) System.clearProperty("DBUS_SESSION_BUS_ADDRESS") else System.setProperty("DBUS_SESSION_BUS_ADDRESS", previous)
+            folder.deleteRecursively()
+        }
+    }
+
+    /** A D-Bus value as plain lists, strings and numbers, however dbus-java hands its structs and arrays over. */
+    private fun plain(value: Any?): Any? = when (value) {
+        is Variant<*> -> plain(value.value)
+        is Struct -> plain(value.parameters)
+        is Array<*> -> value.map(::plain)
+        is List<*> -> value.map(::plain)
+        is UInt32 -> value.toLong()
+        else -> value
+    }
+
+    /** The desktop portal's file chooser: records each OpenFile's options and answers it as a cancel. */
+    private class Portal(private val bus: DBusConnection) : FileChooser {
+        val asked = LinkedBlockingQueue<Map<String, Variant<*>>>()
+
+        override fun OpenFile(parentWindow: String, title: String, options: Map<String, Variant<*>>): DBusPath {
+            val sender = AbstractConnectionBase.getCallInfo().source.removePrefix(":").replace('.', '_')
+            val handle = "/org/freedesktop/portal/desktop/request/$sender/${options.getValue("handle_token").value}"
+            asked += options
+            // After the reply: the caller listens for the answer from before it asks.
+            thread { Thread.sleep(200); bus.sendMessage(Request.Response(handle, UInt32(1), emptyMap())) }
+            return DBusPath(handle)
+        }
+
+        override fun SaveFile(parentWindow: String, title: String, options: Map<String, Variant<*>>): DBusPath =
+            throw UnsupportedOperationException()
+
+        override fun getObjectPath(): String = "/org/freedesktop/portal/desktop"
+    }
+
+    @DBusInterfaceName("org.freedesktop.portal.Request")
+    interface Request : DBusInterface {
+        class Response(path: String, code: UInt32, results: Map<String, @JvmSuppressWildcards Variant<*>>) : DBusSignal(path, code, results)
     }
 }
