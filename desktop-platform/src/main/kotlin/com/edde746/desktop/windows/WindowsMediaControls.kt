@@ -1,14 +1,19 @@
 package com.edde746.desktop.windows
 
 import com.edde746.desktop.ArtworkLoader
-import com.edde746.desktop.Log
+import com.edde746.desktop.DesktopLog
 import com.edde746.desktop.MediaCommand
+import com.edde746.desktop.MediaCommands
+import com.edde746.desktop.MediaKind
 import com.edde746.desktop.MediaSession
 import com.edde746.desktop.MediaState
 import com.edde746.desktop.PlaybackStatus
 import com.edde746.desktop.bind
 import com.edde746.desktop.int
-import kotlinx.coroutines.CancellationException
+import com.edde746.desktop.loadBounded
+import com.edde746.desktop.offer
+import com.edde746.desktop.w
+import com.edde746.desktop.worker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -23,8 +28,7 @@ import java.lang.foreign.ValueLayout.ADDRESS
 import java.lang.foreign.ValueLayout.JAVA_BYTE
 import java.lang.foreign.ValueLayout.JAVA_INT
 import java.lang.invoke.MethodHandle
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
+import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 
 /**
@@ -33,21 +37,25 @@ import java.util.concurrent.TimeUnit
  * show what plays, and the media keys control it while the app is in the background.
  *
  * Through FFM into the Windows Runtime ([WinRt]): `ISystemMediaTransportControlsInterop::GetForWindow` on the window's
- * HWND ([window]), the display updater (a video with title, subtitle and a thumbnail), the playback status, the
- * previous and next buttons, the timeline and rate, and the ButtonPressed (play, pause, stop, previous, next) and
- * PlaybackPositionChangeRequested (seek) events. Every call runs on one thread of the multithreaded apartment; the
- * events reach [onCommand] on the runtime's threads. [close] releases everything.
+ * HWND ([window]), the display updater (a video with title and subtitle, or a music track with title, artist and
+ * album, and a thumbnail), the playback status, the play, pause, previous and next buttons, the timeline and rate, and
+ * the ButtonPressed (play, pause, stop, previous, next) and PlaybackPositionChangeRequested (seek) events. Every call
+ * runs on one thread of the multithreaded apartment; the events arrive on the runtime's threads and run the
+ * playback's handler through [dispatcher] ([MediaSession]'s contract). [close] releases everything. Failures go to
+ * [log].
  *
  * The artwork URL is never handed to the system (see [MediaSession]): its bytes come from the app's [loader] and go to
  * the system as a stream, so the thumbnail appears once it has loaded, and only when the artwork changes.
  */
-class WindowsMediaControls(
+public class WindowsMediaControls(
     private val loader: ArtworkLoader,
     private val window: () -> Long,
-    private val onCommand: (MediaCommand) -> Unit,
+    dispatcher: Executor = MediaSession.onEventThread,
+    private val log: DesktopLog = DesktopLog.SystemLogger,
 ) : MediaSession {
-    private val thread: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "smtc").apply { isDaemon = true } }
+    private val thread = worker("smtc")
     private val fetches = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val commands = MediaCommands(dispatcher, log, TAG)
 
     // The smtc thread's state.
     private var controls: MemorySegment? = null
@@ -57,17 +65,19 @@ class WindowsMediaControls(
     private var positionRequested: WinRt.Delegate? = null
     private var buttonToken = 0L
     private var positionToken = 0L
-    private var shown: MediaState? = null
     private var artwork: Job? = null
-
     private var initialized = false
     private var failed = false
+
+    /** What the controls show: written on the smtc thread, read by the runtime's. */
+    @Volatile private var shown: MediaState? = null
 
     /**
      * The controls attach to the window on the first [show] once it has its HWND ([window] returns 0 until then), so
      * a playback that starts before the window is up gets them from its next update.
      */
-    override fun show(state: MediaState) {
+    override fun show(state: MediaState, onCommand: (MediaCommand) -> Unit) {
+        commands.attach(onCommand)
         val hwnd = window()
         post {
             if (controls == null && hwnd != 0L) attach(hwnd)
@@ -76,6 +86,7 @@ class WindowsMediaControls(
     }
 
     override fun hide() {
+        commands.detach()
         post { controls?.let { if (shown != null) hide(it) } }
     }
 
@@ -84,9 +95,8 @@ class WindowsMediaControls(
      * unavailable; a failure is logged, not thrown, and a failure to attach disables the controls for the app's run.
      */
     private fun post(block: () -> Unit) {
-        if (thread.isShutdown) return
-        thread.execute {
-            if (failed) return@execute
+        thread.offer {
+            if (failed) return@offer
             try {
                 if (!initialized) {
                     check(WinRt.initializeThread()) { "RoInitialize failed" }
@@ -95,25 +105,29 @@ class WindowsMediaControls(
                 block()
             } catch (e: Exception) {
                 if (controls == null) failed = true
-                Log.w(TAG, e) { if (failed) "media controls unavailable" else "media controls update failed" }
+                log.w(TAG, e) { if (failed) "media controls unavailable" else "media controls update failed" }
             }
         }
     }
 
-    private fun deliver(command: MediaCommand) = onCommand(command)
+    /** Hands [command] to the playback while the shown state [offers] it; on the runtime's thread. */
+    private fun deliverIf(offers: (MediaState) -> Boolean, command: MediaCommand) {
+        if (shown?.let(offers) == true) commands.deliver(command)
+    }
 
     override fun close() {
-        if (thread.isShutdown) return
+        commands.detach()
         fetches.cancel()
-        thread.execute {
+        val queued = thread.offer {
             try {
                 if (!failed) detach()
             } catch (e: Exception) {
-                Log.w(TAG, e) { "media controls release failed" }
+                log.w(TAG, e) { "media controls release failed" }
             } finally {
                 if (initialized) WinRt.uninitializeThread()
             }
         }
+        if (!queued) return
         thread.shutdown()
         thread.awaitTermination(3, TimeUnit.SECONDS)
     }
@@ -129,20 +143,20 @@ class WindowsMediaControls(
         controls2 = WinRt.queryInterface(smtc, IID_SMTC2)
         updater = WinRt.invokeForObject("get_DisplayUpdater", smtc, 8)
         WinRt.invoke("put_IsStopEnabled", smtc, 15, true)
-        val button = WinRt.Delegate(IID_BUTTON_HANDLER) { _, args ->
+        val button = WinRt.Delegate(IID_BUTTON_HANDLER, log) { _, args ->
             when (WinRt.invokeForInt("get_Button", args, 6)) {
-                BUTTON_PLAY -> deliver(MediaCommand.Play)
-                BUTTON_PAUSE -> deliver(MediaCommand.Pause)
-                BUTTON_STOP -> deliver(MediaCommand.Stop)
-                BUTTON_NEXT -> deliver(MediaCommand.Next)
-                BUTTON_PREVIOUS -> deliver(MediaCommand.Previous)
+                BUTTON_PLAY -> deliverIf({ it.canPlayPause }, MediaCommand.Play)
+                BUTTON_PAUSE -> deliverIf({ it.canPlayPause }, MediaCommand.Pause)
+                BUTTON_STOP -> deliverIf({ true }, MediaCommand.Stop)
+                BUTTON_NEXT -> deliverIf({ it.canSkipNext }, MediaCommand.Next)
+                BUTTON_PREVIOUS -> deliverIf({ it.canSkipPrevious }, MediaCommand.Previous)
             }
         }
         buttonPressed = button
         buttonToken = WinRt.invokeForLong("add_ButtonPressed", smtc, 32, button.pointer)
-        val position = WinRt.Delegate(IID_POSITION_HANDLER) { _, args ->
+        val position = WinRt.Delegate(IID_POSITION_HANDLER, log) { _, args ->
             val ticks = WinRt.invokeForLong("get_RequestedPlaybackPosition", args, 6)
-            deliver(MediaCommand.SeekTo(ticks / TICKS_PER_SECOND))
+            deliverIf({ it.canSeek }, MediaCommand.SeekTo(ticks / TICKS_PER_SECOND))
         }
         positionRequested = position
         positionToken = WinRt.invokeForLong("add_PlaybackPositionChangeRequested", checkNotNull(controls2), 13, position.pointer)
@@ -154,15 +168,8 @@ class WindowsMediaControls(
         val controls2 = checkNotNull(controls2)
         val before = shown
         if (before == null) WinRt.invoke("put_IsEnabled", smtc, 11, true)
-        if (before == null || before.title != next.title || before.subtitle != next.subtitle) {
-            WinRt.invoke("put_Type", updater, 7, MEDIA_TYPE_VIDEO)
-            val video = WinRt.invokeForObject("get_VideoProperties", updater, 13)
-            try {
-                WinRt.withHString(next.title) { WinRt.invoke("put_Title", video, 7, it) }
-                WinRt.withHString(next.subtitle.orEmpty()) { WinRt.invoke("put_Subtitle", video, 9, it) }
-            } finally {
-                WinRt.release(video)
-            }
+        if (before == null || before.kind != next.kind || before.title != next.title || before.subtitle != next.subtitle || before.album != next.album) {
+            if (next.kind == MediaKind.MUSIC) showTrack(updater, next) else showVideo(updater, next)
             WinRt.invoke("Update", updater, 17)
         }
         if (before == null || before.artworkUrl != next.artworkUrl) loadThumbnail(updater, next.artworkUrl)
@@ -178,6 +185,36 @@ class WindowsMediaControls(
             updateTimeline(controls2, next.durationSeconds, next.positionSeconds, next.canSeek)
         }
         shown = next
+    }
+
+    /** A video: the title and the subtitle. */
+    private fun showVideo(updater: MemorySegment, next: MediaState) {
+        WinRt.invoke("put_Type", updater, 7, MEDIA_TYPE_VIDEO)
+        val video = WinRt.invokeForObject("get_VideoProperties", updater, 13)
+        try {
+            WinRt.withHString(next.title) { WinRt.invoke("put_Title", video, 7, it) }
+            WinRt.withHString(next.subtitle.orEmpty()) { WinRt.invoke("put_Subtitle", video, 9, it) }
+        } finally {
+            WinRt.release(video)
+        }
+    }
+
+    /** A music track: the title, the subtitle as its artist, and the album. */
+    private fun showTrack(updater: MemorySegment, next: MediaState) {
+        WinRt.invoke("put_Type", updater, 7, MEDIA_TYPE_MUSIC)
+        val track = WinRt.invokeForObject("get_MusicProperties", updater, 12)
+        try {
+            WinRt.withHString(next.title) { WinRt.invoke("put_Title", track, 7, it) }
+            WinRt.withHString(next.subtitle.orEmpty()) { WinRt.invoke("put_Artist", track, 11, it) }
+            val album = WinRt.queryInterface(track, IID_MUSIC_PROPERTIES2)
+            try {
+                WinRt.withHString(next.album.orEmpty()) { WinRt.invoke("put_AlbumTitle", album, 7, it) }
+            } finally {
+                WinRt.release(album)
+            }
+        } finally {
+            WinRt.release(track)
+        }
     }
 
     private fun hide(smtc: MemorySegment) {
@@ -201,14 +238,7 @@ class WindowsMediaControls(
         WinRt.invoke("Update", updater, 17)
         if (url == null) return
         artwork = fetches.launch {
-            val image = try {
-                loader.load(url)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG) { "artwork didn't load: ${e.javaClass.simpleName}" }
-                null
-            } ?: return@launch
+            val image = loader.loadBounded(url, log, TAG) ?: return@launch
             post {
                 if (shown?.artworkUrl != url) return@post
                 val current = this@WindowsMediaControls.updater ?: return@post
@@ -283,33 +313,34 @@ class WindowsMediaControls(
         controls = null
     }
 
-    companion object {
-        private const val TAG = "smtc"
+    private companion object {
+        const val TAG = "smtc"
 
-        private const val SMTC_CLASS = "Windows.Media.SystemMediaTransportControls"
-        private const val TIMELINE_CLASS = "Windows.Media.SystemMediaTransportControlsTimelineProperties"
-        private const val STREAM_REFERENCE_CLASS = "Windows.Storage.Streams.RandomAccessStreamReference"
+        const val SMTC_CLASS = "Windows.Media.SystemMediaTransportControls"
+        const val TIMELINE_CLASS = "Windows.Media.SystemMediaTransportControlsTimelineProperties"
+        const val STREAM_REFERENCE_CLASS = "Windows.Storage.Streams.RandomAccessStreamReference"
 
-        private val IID_INTEROP = WinRt.guid("ddb0472d-c911-4a1f-86d9-dc3d71a95f5a")
-        private val IID_SMTC = WinRt.guid("99fa3ff4-1742-42a6-902e-087d41f965ec")
-        private val IID_SMTC2 = WinRt.guid("ea98d2f6-7f3c-4af2-a586-72889808efb1")
-        private val IID_TIMELINE = WinRt.guid("5125316a-c3a2-475b-8507-93534dc88f15")
-        private val IID_STREAM_REFERENCE_STATICS = WinRt.guid("857309dc-3fbf-4e7d-986f-ef3b1a07a964")
-        private val IID_RANDOM_ACCESS_STREAM = WinRt.guid("905a0fe1-bc53-11df-8c49-001e4fc686da")
+        val IID_INTEROP = WinRt.guid("ddb0472d-c911-4a1f-86d9-dc3d71a95f5a")
+        val IID_SMTC = WinRt.guid("99fa3ff4-1742-42a6-902e-087d41f965ec")
+        val IID_SMTC2 = WinRt.guid("ea98d2f6-7f3c-4af2-a586-72889808efb1")
+        val IID_TIMELINE = WinRt.guid("5125316a-c3a2-475b-8507-93534dc88f15")
+        val IID_STREAM_REFERENCE_STATICS = WinRt.guid("857309dc-3fbf-4e7d-986f-ef3b1a07a964")
+        val IID_RANDOM_ACCESS_STREAM = WinRt.guid("905a0fe1-bc53-11df-8c49-001e4fc686da")
+        val IID_MUSIC_PROPERTIES2 = WinRt.guid("00368462-97d3-44b9-b00f-008afcefaf18")
 
         /** BSOS_OPTIONS: the stream as it is. */
-        private const val BSOS_DEFAULT = 0
+        const val BSOS_DEFAULT = 0
 
         /** TypedEventHandler<SystemMediaTransportControls, …>'s instances for the two events. */
-        private const val TYPED_EVENT_HANDLER = "{9de1c534-6ae1-11e0-84e1-18a905bcc53f}"
-        private const val SMTC_SIGNATURE = "rc($SMTC_CLASS;{99fa3ff4-1742-42a6-902e-087d41f965ec})"
-        private val IID_BUTTON_HANDLER = WinRt.guid(
+        const val TYPED_EVENT_HANDLER = "{9de1c534-6ae1-11e0-84e1-18a905bcc53f}"
+        const val SMTC_SIGNATURE = "rc($SMTC_CLASS;{99fa3ff4-1742-42a6-902e-087d41f965ec})"
+        val IID_BUTTON_HANDLER = WinRt.guid(
             WinRt.parameterizedIid(
                 "pinterface($TYPED_EVENT_HANDLER;$SMTC_SIGNATURE;" +
                     "rc(Windows.Media.SystemMediaTransportControlsButtonPressedEventArgs;{b7f47116-a56f-4dc8-9e11-92031f4a87c2}))",
             ),
         )
-        private val IID_POSITION_HANDLER = WinRt.guid(
+        val IID_POSITION_HANDLER = WinRt.guid(
             WinRt.parameterizedIid(
                 "pinterface($TYPED_EVENT_HANDLER;$SMTC_SIGNATURE;" +
                     "rc(Windows.Media.PlaybackPositionChangeRequestedEventArgs;{b4493f88-eb28-4961-9c14-335e44f3e125}))",
@@ -317,21 +348,22 @@ class WindowsMediaControls(
         )
 
         // SystemMediaTransportControlsButton, MediaPlaybackStatus, MediaPlaybackType.
-        private const val BUTTON_PLAY = 0
-        private const val BUTTON_PAUSE = 1
-        private const val BUTTON_STOP = 2
-        private const val BUTTON_NEXT = 6
-        private const val BUTTON_PREVIOUS = 7
-        private const val STATUS_CLOSED = 0
-        private const val MEDIA_TYPE_VIDEO = 2
+        const val BUTTON_PLAY = 0
+        const val BUTTON_PAUSE = 1
+        const val BUTTON_STOP = 2
+        const val BUTTON_NEXT = 6
+        const val BUTTON_PREVIOUS = 7
+        const val STATUS_CLOSED = 0
+        const val MEDIA_TYPE_MUSIC = 1
+        const val MEDIA_TYPE_VIDEO = 2
 
         /** TimeSpan units (100 ns). */
-        private const val TICKS_PER_SECOND = 10_000_000.0
+        const val TICKS_PER_SECOND = 10_000_000.0
 
-        private fun ticks(seconds: Double): Long = (seconds * TICKS_PER_SECOND).toLong()
+        fun ticks(seconds: Double): Long = (seconds * TICKS_PER_SECOND).toLong()
 
         /** Buffering shows as playing: it plays once it has the data, and the play/pause key then pauses (MediaState.playing). */
-        private fun statusCode(status: PlaybackStatus): Int = when (status) {
+        fun statusCode(status: PlaybackStatus): Int = when (status) {
             PlaybackStatus.STOPPED -> 2
             PlaybackStatus.PLAYING, PlaybackStatus.BUFFERING -> 3
             PlaybackStatus.PAUSED -> 4

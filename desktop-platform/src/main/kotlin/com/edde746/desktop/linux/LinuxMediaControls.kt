@@ -1,12 +1,16 @@
 package com.edde746.desktop.linux
 
 import com.edde746.desktop.ArtworkLoader
-import com.edde746.desktop.Log
+import com.edde746.desktop.DesktopLog
 import com.edde746.desktop.MediaCommand
+import com.edde746.desktop.MediaCommands
 import com.edde746.desktop.MediaSession
 import com.edde746.desktop.MediaState
 import com.edde746.desktop.PlaybackStatus
-import kotlinx.coroutines.CancellationException
+import com.edde746.desktop.loadBounded
+import com.edde746.desktop.offer
+import com.edde746.desktop.w
+import com.edde746.desktop.worker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -20,6 +24,7 @@ import org.freedesktop.dbus.annotations.DBusProperty
 import org.freedesktop.dbus.annotations.DBusProperty.Access
 import org.freedesktop.dbus.connections.impl.DBusConnection
 import org.freedesktop.dbus.connections.impl.DBusConnectionBuilder
+import org.freedesktop.dbus.errors.InvalidMethodArgument
 import org.freedesktop.dbus.errors.NotSupported
 import org.freedesktop.dbus.errors.PropertyReadOnly
 import org.freedesktop.dbus.errors.UnknownInterface
@@ -29,8 +34,8 @@ import org.freedesktop.dbus.interfaces.DBusInterface
 import org.freedesktop.dbus.interfaces.Properties
 import org.freedesktop.dbus.messages.DBusSignal
 import org.freedesktop.dbus.types.Variant
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
+import java.nio.file.Path
+import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.roundToLong
@@ -42,42 +47,52 @@ import kotlin.math.roundToLong
  * app own it (`org.mpris.MediaPlayer2.<app id>` and the names below it) without asking for more.
  *
  * The object `/org/mpris/MediaPlayer2` has the root interface (Identity, Raise; no Quit, no track list) and the Player
- * interface: PlaybackStatus, Metadata (track id, length, title, the subtitle as artist, the artwork), Position
- * (extrapolated from the last [MediaState] at its rate while playing, as the spec asks), Rate, CanGoNext,
- * CanGoPrevious, CanSeek, all read-only (a write of Rate or Volume fails, as nothing here sets them); the methods
- * Play, Pause, PlayPause, Stop, Next, Previous, Seek and SetPosition. Changes go
- * out as PropertiesChanged, and a jump in position (a seek) as Seeked. The name is released when the playback ends
- * ([hide]), so no player lingers on the bus. A second instance on the same bus takes
- * `org.mpris.MediaPlayer2.<appId>.instance<pid>`, as the spec suggests.
+ * interface: PlaybackStatus, Metadata (track id, length, title, the subtitle as artist, a track's album, the artwork),
+ * Position (extrapolated from the last [MediaState] at its rate while playing, as the spec asks), Rate, MinimumRate,
+ * MaximumRate, CanGoNext, CanGoPrevious, CanPlay and CanPause ([MediaState.canPlayPause]), CanSeek; the methods Play,
+ * Pause, PlayPause, Stop, Next, Previous, Seek and SetPosition. Rate is writable, as the spec has it: while the state
+ * has a [MediaState.speedRange] a write sets the speed ([MediaCommand.SetSpeed]) within it and 0 pauses, as the spec
+ * asks; without one a write changes nothing. The others are read-only (a write of Volume fails). As the spec asks, Play
+ * and Pause do nothing and PlayPause fails while the state can't play or pause, and Next, Previous, Seek and
+ * SetPosition do nothing while it doesn't offer them. Changes go out as PropertiesChanged, and a jump in position (a
+ * seek) as Seeked. The name is released when the playback ends ([hide]), so no player lingers on the bus. A second
+ * instance on the same bus takes `org.mpris.MediaPlayer2.<appId>.instance<pid>`, as the spec suggests.
  *
- * Through dbus-java (MIT) over the bus's Unix socket. Every bus call runs on one thread; commands reach [onCommand] on
- * the bus's threads, and Raise calls [raise] there. Without a session bus, or with one that refuses both names, the
- * controls stay off for the process, logged once.
+ * Through dbus-java (MIT) over the bus's Unix socket; it needs dbus-java at run time (the `linux` feature variant), and
+ * the constructor throws [IllegalStateException] naming what is missing without it. Every bus call runs on one thread;
+ * commands and Raise ([raise]) run through [dispatcher] ([MediaSession]'s contract). Without a session bus, or with
+ * one that refuses both names, the controls stay off for the process, logged once to [log].
  *
  * The artwork URL is never published (see [MediaSession]): its bytes come from the app's [loader] and are published
- * as a private file ([MprisArtwork]), so the artwork appears once it has loaded.
+ * as a private file, so the artwork appears once it has loaded.
  *
  * @param appId the app's id, which its desktop entry is named after (`<appId>.desktop`): the bus name's last part.
  * @param identity the app's name, which the controls show.
  */
-class LinuxMediaControls(
+public class LinuxMediaControls(
     private val appId: String,
     private val identity: String,
     private val loader: ArtworkLoader,
     private val raise: () -> Unit,
-    private val onCommand: (MediaCommand) -> Unit,
+    dispatcher: Executor = MediaSession.onEventThread,
+    private val log: DesktopLog = DesktopLog.SystemLogger,
 ) : MediaSession {
+    init {
+        requireDBusJava("LinuxMediaControls")
+    }
+
     private val busName = "org.mpris.MediaPlayer2.$appId"
     private val trackPath = "/" + appId.split('.').joinToString("/") { it.replace(Regex("[^A-Za-z0-9_]"), "_") } + "/track"
-    private val thread: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "mpris").apply { isDaemon = true } }
+    private val thread = worker("mpris")
     private val fetches = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val commands = MediaCommands(dispatcher, log, TAG)
 
     // The mpris thread's state.
     private var connection: DBusConnection? = null
     private var ownedName: String? = null
     private var failed = false
     private var track = 0
-    private val artwork = MprisArtwork(MprisArtwork.directory(System.getenv(), appId))
+    private val artwork = MprisArtwork(MprisArtwork.runtimeDirectory(System.getenv()), Path.of(System.getProperty("java.io.tmpdir")), appId)
     private var artworkFetch: Job? = null
 
     /** The artwork URL [artUri] is (or will be, once loaded) the file of; the mpris thread's. */
@@ -100,11 +115,12 @@ class LinuxMediaControls(
         }
     }
 
-    override fun show(state: MediaState) {
+    override fun show(state: MediaState, onCommand: (MediaCommand) -> Unit) {
+        commands.attach(onCommand)
         val at = System.nanoTime()
         post {
             val previous = shown
-            val sameTrack = previous != null && previous.state.title == state.title && previous.state.subtitle == state.subtitle
+            val sameTrack = previous != null && previous.state.sameTrack(state)
             val trackId = if (sameTrack) previous.trackId else DBusPath("$trackPath/${++track}")
             val next = Shown(state, trackId, at)
             shown = next
@@ -125,37 +141,48 @@ class LinuxMediaControls(
     }
 
     override fun hide() {
+        commands.detach()
         post {
             shown = null
             loadArtwork(null)
             val bus = connection ?: return@post
-            ownedName?.let { name -> runCatching { bus.releaseBusName(name) } }
+            ownedName?.let { name ->
+                try {
+                    bus.releaseBusName(name)
+                } catch (e: DBusException) {
+                    log.w(TAG, e) { "the session bus didn't release $name" }
+                }
+            }
             ownedName = null
             bus.unExportObject(OBJECT_PATH)
         }
     }
 
     override fun close() {
-        if (thread.isShutdown) return
+        commands.detach()
         fetches.cancel()
-        thread.execute {
+        val queued = thread.offer {
             artwork.clear()
-            runCatching { connection?.close() }.onFailure { Log.w(TAG, it) { "MPRIS connection close failed" } }
+            try {
+                connection?.close()
+            } catch (e: Exception) {
+                log.w(TAG, e) { "MPRIS connection close failed" }
+            }
             connection = null
         }
+        if (!queued) return
         thread.shutdown()
         thread.awaitTermination(3, TimeUnit.SECONDS)
     }
 
     /** Runs [block] on the mpris thread unless the bus turned out to be unavailable; failures are logged, not thrown. */
     private fun post(block: () -> Unit) {
-        if (thread.isShutdown) return
-        thread.execute {
-            if (failed) return@execute
+        thread.offer {
+            if (failed) return@offer
             try {
                 block()
             } catch (e: Exception) {
-                Log.w(TAG, e) { "MPRIS update failed" }
+                log.w(TAG, e) { "MPRIS update failed" }
             }
         }
     }
@@ -173,14 +200,7 @@ class LinuxMediaControls(
         artwork.clear()
         if (url == null) return
         artworkFetch = fetches.launch {
-            val bytes = try {
-                loader.load(url)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG) { "artwork didn't load: ${e.javaClass.simpleName}" }
-                null
-            } ?: return@launch
+            val bytes = loader.loadBounded(url, log, TAG) ?: return@launch
             post {
                 if (artworkSource != url) return@post
                 artUri = artwork.write(bytes)
@@ -194,7 +214,7 @@ class LinuxMediaControls(
         DBusConnectionBuilder.forSessionBus().withShared(false).build().also { connection = it }
     } catch (e: DBusException) {
         failed = true
-        Log.w(TAG, e) { "no D-Bus session bus: media controls unavailable" }
+        log.w(TAG, e) { "no D-Bus session bus: media controls unavailable" }
         null
     }
 
@@ -214,13 +234,11 @@ class LinuxMediaControls(
             } catch (e: DBusException) {
                 bus.unExportObject(OBJECT_PATH)
                 failed = true
-                Log.w(TAG) { "the session bus gave neither $busName nor $instance (${e.message}): media controls unavailable" }
+                log.w(TAG) { "the session bus gave neither $busName nor $instance (${e.message}): media controls unavailable" }
                 null
             }
         }
     }
-
-    private fun deliver(command: MediaCommand) = onCommand(command)
 
     private fun rootProperties(): Map<String, Variant<*>> = linkedMapOf(
         "CanQuit" to Variant(false),
@@ -236,6 +254,8 @@ class LinuxMediaControls(
     private fun playerProperties(s: Shown?, withPosition: Boolean = false): Map<String, Variant<*>> {
         val np = s?.state
         val rate = np?.rate ?: 1.0
+        // The spec: MinimumRate is 1.0 or less, MaximumRate 1.0 or more, and Rate between them.
+        val speeds = np?.speedRange
         return linkedMapOf(
             "PlaybackStatus" to Variant(
                 when {
@@ -245,8 +265,8 @@ class LinuxMediaControls(
                 },
             ),
             "Rate" to Variant(rate),
-            "MinimumRate" to Variant(minOf(1.0, rate)),
-            "MaximumRate" to Variant(maxOf(1.0, rate)),
+            "MinimumRate" to Variant(minOf(1.0, rate, speeds?.start ?: 1.0)),
+            "MaximumRate" to Variant(maxOf(1.0, rate, speeds?.endInclusive ?: 1.0)),
             "Metadata" to Variant(metadata(s), "a{sv}"),
             "Volume" to Variant(1.0),
             "CanGoNext" to Variant(np?.canSkipNext == true),
@@ -266,8 +286,14 @@ class LinuxMediaControls(
             if (np.durationSeconds > 0) put("mpris:length", Variant((np.durationSeconds * 1e6).roundToLong()))
             put("xesam:title", Variant(np.title))
             np.subtitle?.let { put("xesam:artist", Variant(listOf(it), "as")) }
+            np.album?.let { put("xesam:album", Variant(it)) }
             artUri?.let { put("mpris:artUrl", Variant(it)) }
         }
+    }
+
+    /** Hands [command] to the playback while the shown state [offers] it. */
+    private fun deliverIf(offers: (MediaState) -> Boolean, command: MediaCommand) {
+        if (shown?.state?.let(offers) == true) commands.deliver(command)
     }
 
     /** The exported object: both MPRIS interfaces and their properties. Called on dbus-java's threads. */
@@ -275,42 +301,33 @@ class LinuxMediaControls(
     private inner class Exported : MprisRoot, MprisPlayer, Properties {
         override fun getObjectPath() = OBJECT_PATH
 
-        override fun Raise() = raise()
+        override fun Raise() = commands.dispatch("Raise", raise)
 
         override fun Quit() = throw NotSupported("$identity quits from its own window")
 
-        override fun Next() {
-            if (shown?.state?.canSkipNext == true) deliver(MediaCommand.Next)
-        }
+        override fun Next() = deliverIf({ it.canSkipNext }, MediaCommand.Next)
 
-        override fun Previous() {
-            if (shown?.state?.canSkipPrevious == true) deliver(MediaCommand.Previous)
-        }
+        override fun Previous() = deliverIf({ it.canSkipPrevious }, MediaCommand.Previous)
 
-        override fun Pause() {
-            if (shown?.state?.canPlayPause == true) deliver(MediaCommand.Pause)
-        }
+        override fun Pause() = deliverIf({ it.canPlayPause }, MediaCommand.Pause)
 
         override fun PlayPause() {
-            if (shown?.state?.canPlayPause == true) deliver(MediaCommand.TogglePause)
+            if (shown?.state?.canPlayPause != true) throw NotSupported("$identity can't pause what it shows now")
+            commands.deliver(MediaCommand.TogglePause)
         }
 
-        override fun Stop() = deliver(MediaCommand.Stop)
+        override fun Stop() = deliverIf({ true }, MediaCommand.Stop)
 
-        override fun Play() {
-            if (shown?.state?.canPlayPause == true) deliver(MediaCommand.Play)
-        }
+        override fun Play() = deliverIf({ it.canPlayPause }, MediaCommand.Play)
 
-        override fun Seek(offset: Long) {
-            if (shown?.state?.canSeek == true) deliver(MediaCommand.SeekBy(offset / 1e6))
-        }
+        override fun Seek(offset: Long) = deliverIf({ it.canSeek }, MediaCommand.SeekBy(offset / 1e6))
 
         override fun SetPosition(trackId: DBusPath, position: Long) {
             val s = shown ?: return
             // The spec: ignore a stale track id and a position outside the track.
             val lengthMicros = s.state.durationSeconds * 1e6
             if (!s.state.canSeek || trackId.path != s.trackId.path || position < 0 || position > lengthMicros) return
-            deliver(MediaCommand.SeekTo(position / 1e6))
+            commands.deliver(MediaCommand.SeekTo(position / 1e6))
         }
 
         override fun OpenUri(uri: String) = throw NotSupported("$identity opens no URIs from MPRIS")
@@ -325,9 +342,14 @@ class LinuxMediaControls(
             else -> throw UnknownInterface("no interface $_interfaceName")
         }
 
-        // Every property is read-only, Rate and Volume too (the spec's are writable): the session sets neither.
-        override fun <A : Any?> Set(_interfaceName: String, _propertyName: String, _value: A): Unit =
-            throw PropertyReadOnly("$_propertyName is read-only")
+        // Rate is writable, as the spec's is: within the shown speed range, 0 pausing; nothing without one. Every other
+        // property is read-only, Volume too: the session sets none of them.
+        override fun <A : Any?> Set(_interfaceName: String, _propertyName: String, _value: A) {
+            if (_interfaceName != PLAYER || _propertyName != "Rate") throw PropertyReadOnly("$_propertyName is read-only")
+            val rate = ((_value as? Variant<*>)?.value ?: _value) as? Number ?: throw InvalidMethodArgument("Rate takes a double")
+            val speeds = shown?.state?.speedRange ?: return
+            if (rate.toDouble() == 0.0) deliverIf({ it.canPlayPause }, MediaCommand.Pause) else commands.deliver(MediaCommand.SetSpeed(rate.toDouble().coerceIn(speeds)))
+        }
     }
 
     private companion object {
@@ -362,7 +384,7 @@ internal interface MprisRoot : DBusInterface {
 @Suppress("FunctionName")
 @DBusInterfaceName("org.mpris.MediaPlayer2.Player")
 @DBusProperty(name = "PlaybackStatus", type = String::class, access = Access.READ)
-@DBusProperty(name = "Rate", type = Double::class, access = Access.READ)
+@DBusProperty(name = "Rate", type = Double::class, access = Access.READ_WRITE)
 @DBusProperty(name = "Metadata", type = MetadataMap::class, access = Access.READ)
 @DBusProperty(name = "Volume", type = Double::class, access = Access.READ)
 @DBusProperty(name = "Position", type = Long::class, access = Access.READ)

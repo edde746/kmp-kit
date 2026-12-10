@@ -1,0 +1,52 @@
+package com.edde746.desktop.windows
+
+import com.edde746.desktop.DesktopLog
+import com.edde746.desktop.windows.DisplayChangeProcedure.Companion.PBT_APMRESUMEAUTOMATIC
+import com.edde746.desktop.windows.DisplayChangeProcedure.Companion.WM_DESTROY
+import com.edde746.desktop.windows.DisplayChangeProcedure.Companion.WM_DISPLAYCHANGE
+import com.edde746.desktop.windows.DisplayChangeProcedure.Companion.WM_POWERBROADCAST
+import java.lang.foreign.Arena
+import java.lang.foreign.Linker
+import java.lang.foreign.MemorySegment
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class WindowsDisplayChangesTest {
+    private val throwingLog = DesktopLog { _, _, _, _ -> throw AssertionError("the app's log") }
+
+    /** Calls [procedure] as Windows does: through its native function pointer. */
+    private fun callNatively(procedure: DisplayChangeProcedure, msg: Int, wParam: Long = 0L): Long = Arena.ofConfined().use { arena ->
+        val windowProc = Linker.nativeLinker().downcallHandle(procedure.stub(arena), DisplayChangeProcedure.DESCRIPTOR)
+        windowProc.invokeWithArguments(MemorySegment.NULL, msg, wParam, 0L) as Long
+    }
+
+    /**
+     * What the app's callback throws, and what its log throws as it reports that, never unwinds into Windows (that
+     * would end the JVM): the message still gets its default handling.
+     */
+    @Test
+    fun aCallbackAndALogThatThrowNeverLeaveTheWindowProcedure() {
+        val changes = AtomicInteger()
+        val resumes = AtomicInteger()
+        val procedure = DisplayChangeProcedure(
+            onResume = { resumes.incrementAndGet(); throw IllegalStateException("the app's resume") },
+            onChange = { changes.incrementAndGet(); throw AssertionError("the app's change") },
+            log = throwingLog,
+            default = { _, msg, _, _ -> msg.toLong() + 1000 },
+            quit = {},
+        )
+        assertEquals(WM_DISPLAYCHANGE + 1000L, callNatively(procedure, WM_DISPLAYCHANGE))
+        assertEquals(WM_POWERBROADCAST + 1000L, callNatively(procedure, WM_POWERBROADCAST, PBT_APMRESUMEAUTOMATIC))
+        assertEquals(1, changes.get())
+        assertEquals(1, resumes.get())
+    }
+
+    @Test
+    fun aDefaultProcedureThatThrowsAnswersZero() {
+        val quits = AtomicInteger()
+        val procedure = DisplayChangeProcedure({}, {}, throwingLog, default = { _, _, _, _ -> throw AssertionError("DefWindowProcW") }, quit = { quits.incrementAndGet() })
+        assertEquals(0L, callNatively(procedure, WM_DESTROY))
+        assertEquals(1, quits.get(), "WM_DESTROY ends the pump")
+    }
+}

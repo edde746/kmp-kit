@@ -14,9 +14,9 @@ import java.lang.foreign.ValueLayout.JAVA_INT
  * The user's languages and region as Settings → Time & language has them. The JVM's default locale holds only the
  * display language, with that language's region.
  */
-object WindowsLocale {
+public object WindowsLocale {
     /** The preferred languages as BCP 47 tags (`en-US`), most preferred first (`GetUserPreferredUILanguages`). */
-    fun preferredLanguages(): List<String> = Arena.ofConfined().use { a ->
+    public fun preferredLanguages(): List<String> = Arena.ofConfined().use { a ->
         val count = a.allocate(JAVA_INT)
         val length = a.allocate(JAVA_INT).also { it.set(JAVA_INT, 0, 0) }
         check(Api.getUserPreferredUILanguages.int(MUI_LANGUAGE_NAME, count, MemorySegment.NULL, length) != 0) {
@@ -31,7 +31,7 @@ object WindowsLocale {
     }
 
     /** The country or region (`GetUserDefaultGeoName`): ISO 3166-1 alpha-2, or a UN M.49 area such as `419`. */
-    fun region(): String = Arena.ofConfined().use { a ->
+    public fun region(): String = Arena.ofConfined().use { a ->
         val length = Api.getUserDefaultGeoName.int(MemorySegment.NULL, 0)
         check(length > 0) { "GetUserDefaultGeoName failed to size its name" }
         val name = a.allocate(JAVA_CHAR, length.toLong())

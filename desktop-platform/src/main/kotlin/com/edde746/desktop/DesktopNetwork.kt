@@ -6,6 +6,7 @@ import java.net.InetSocketAddress
 import java.net.ProtocolFamily
 import java.net.StandardProtocolFamily
 import java.nio.channels.DatagramChannel
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Whether the computer is online, for an app that follows the network: checked every few
@@ -13,17 +14,22 @@ import java.nio.channels.DatagramChannel
  * connects a UDP socket to a documentation address (192.0.2.1, 2001:db8::1), which sends nothing: the OS only picks
  * the route, and refuses when there is none (a default route is the usual one). So an adapter that is up with an
  * address but no way out, as Hyper-V's and WSL's vEthernet, Docker's and VMware's are, doesn't keep the app online with
- * the network gone. [report] hears the first answer and each change, on that thread. The desktop can't tell a metered
- * network, so it reports none.
+ * the network gone. [report] hears the first answer and each change, on that thread; what it throws goes to [log], and
+ * the checks go on. The desktop can't tell a metered network, so it reports none.
  */
-class DesktopNetwork(private val report: (online: Boolean) -> Unit) : AutoCloseable {
+public class DesktopNetwork(
+    private val report: (online: Boolean) -> Unit,
+    private val log: DesktopLog = DesktopLog.SystemLogger,
+) : AutoCloseable {
     @Volatile
     private var running = true
+    private val started = AtomicBoolean()
 
     private val thread = Thread(::watch, "network-monitor").apply { isDaemon = true }
 
-    fun start() {
-        thread.start()
+    /** Starts the checks; a second call, or one after [close], changes nothing. */
+    public fun start() {
+        if (running && started.compareAndSet(false, true)) thread.start()
     }
 
     override fun close() {
@@ -37,7 +43,11 @@ class DesktopNetwork(private val report: (online: Boolean) -> Unit) : AutoClosea
             val online = online()
             if (online != last) {
                 last = online
-                report(online)
+                try {
+                    report(online)
+                } catch (e: Exception) {
+                    log.e(TAG, e) { "the app's network report failed" }
+                }
             }
             try {
                 Thread.sleep(INTERVAL_MILLIS)
@@ -48,6 +58,7 @@ class DesktopNetwork(private val report: (online: Boolean) -> Unit) : AutoClosea
     }
 
     private companion object {
+        const val TAG = "network"
         const val INTERVAL_MILLIS = 5_000L
         const val DISCARD_PORT = 9
         val PROBES: List<Pair<ProtocolFamily, InetAddress>> = listOf(

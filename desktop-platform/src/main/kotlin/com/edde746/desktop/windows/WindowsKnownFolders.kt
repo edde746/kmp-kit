@@ -14,9 +14,12 @@ import java.nio.charset.StandardCharsets.UTF_16LE
 import java.nio.file.Path
 
 /** The user's known folders, where Explorer has them (moved by the user, redirected to OneDrive): `SHGetKnownFolderPath`. */
-object WindowsKnownFolders {
+public object WindowsKnownFolders {
     /** The user's Videos folder (`FOLDERID_Videos`); null when Windows can't tell. */
-    fun videos(): Path? = path(FOLDERID_VIDEOS)
+    public fun videos(): Path? = path(FOLDERID_VIDEOS)
+
+    /** The user's Documents folder (`FOLDERID_Documents`); null when Windows can't tell. */
+    public fun documents(): Path? = path(FOLDERID_DOCUMENTS)
 
     private fun path(id: Guid): Path? = Arena.ofConfined().use { a ->
         val guid = a.allocate(16, 8).also { id.write(it) }
@@ -44,6 +47,11 @@ object WindowsKnownFolders {
     /** {18989B1D-99B5-455B-841C-AB7C74E4DDFC} */
     private val FOLDERID_VIDEOS = Guid(
         0x18989B1D, 0x99B5.toShort(), 0x455B, byteArrayOf(0x84.toByte(), 0x1C, 0xAB.toByte(), 0x7C, 0x74, 0xE4.toByte(), 0xDD.toByte(), 0xFC.toByte()),
+    )
+
+    /** {FDD39AD0-238F-46AF-ADB4-6C85480369C7} */
+    private val FOLDERID_DOCUMENTS = Guid(
+        0xFDD39AD0.toInt(), 0x238F, 0x46AF, byteArrayOf(0xAD.toByte(), 0xB4.toByte(), 0x6C, 0x85.toByte(), 0x48, 0x03, 0x69, 0xC7.toByte()),
     )
 
     private const val S_OK = 0

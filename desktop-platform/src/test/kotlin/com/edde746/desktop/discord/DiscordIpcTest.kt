@@ -2,6 +2,7 @@ package com.edde746.desktop.discord
 
 import com.edde746.desktop.bind
 import com.edde746.desktop.int
+import org.junit.Assume.assumeTrue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -44,7 +45,9 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 class DiscordIpcTest {
     private val folder: Path = Files.createTempDirectory("discord")
@@ -174,8 +177,54 @@ class DiscordIpcTest {
     }
 
     @Test
+    fun updatesComeAtMostAsOftenAsDiscordTakesThemEachTheNewest() {
+        val discord = serve()
+        val presence = presence(limit = UpdateLimit(updates = 2, window = 3.seconds, spacing = 500.milliseconds))
+        presence.publish("1")
+        discord.next()
+        assertEquals("1", discord.next().details())
+        val start = System.nanoTime()
+        repeat(10) { presence.publish("${it + 2}") }
+        assertEquals("11", discord.next().details(), "the newest, once its turn comes")
+        val spaced = (System.nanoTime() - start) / 1_000_000
+        assertTrue(spaced >= 300, "about half a second after the last: $spaced ms")
+        presence.publish("12")
+        assertNull(discord.poll(1_500), "two in the window already")
+        assertEquals("12", discord.next().details())
+    }
+
+    @Test
+    fun anActivityEquivalentToTheShownOneIsntSent() {
+        val discord = serve()
+        val presence = presence(equivalent = { a, b -> a.substringBefore('@') == b.substringBefore('@') })
+        presence.publish("$MOVIE@12:00:00")
+        discord.next()
+        discord.next()
+        presence.publish("$MOVIE@12:00:01")
+        assertNull(discord.poll(300), "only its time drifted")
+        presence.publish("Departure@12:00:01")
+        assertEquals("Departure@12:00:01", discord.next().details())
+    }
+
+    @Test
+    fun anActivityTheAppsMessagesFailOnIsDroppedAndTheNextOneShows() {
+        val discord = serve()
+        val presence = presence(messages = object : DiscordMessages<String> by Messages {
+            override fun setActivity(activity: String?, pid: Long, nonce: String): String =
+                if (activity == "broken") throw IllegalStateException("the app's codec") else Messages.setActivity(activity, pid, nonce)
+        })
+        presence.publish("broken")
+        assertEquals(DiscordFrame.OP_HANDSHAKE, discord.next().op)
+        assertEquals(CLOSED, discord.next(), "the connection is closed, not left open")
+        assertNull(discord.poll(300), "nor tried again with the same activity")
+        presence.publish(MOVIE)
+        assertEquals(DiscordFrame.OP_HANDSHAKE, discord.next().op)
+        assertEquals(MOVIE, discord.next().details())
+    }
+
+    @Test
     fun onWindowsThePipeCarriesFramesBothWaysAndNoticesDiscordQuitting() {
-        if (!windows) return
+        assumeTrue("Windows' named pipes", windows)
         PipeServer().use { server ->
             val pipe = assertNotNull(WindowsDiscordPipe.open(server.name), "the pipe opens")
             pipe.use {
@@ -202,7 +251,7 @@ class DiscordIpcTest {
 
     @Test
     fun onWindowsADiscordThatStopsReadingFailsTheWriteInsteadOfHoldingItUp() {
-        if (!windows) return
+        assumeTrue("Windows' named pipes", windows)
         PipeServer().use { server ->
             val pipe = assertNotNull(WindowsDiscordPipe.open(server.name))
             pipe.use {
@@ -217,16 +266,27 @@ class DiscordIpcTest {
         }
     }
 
-    private fun presence(attempts: LinkedBlockingQueue<Unit>? = null) = DiscordPresence(
-        messages = Messages,
+    private fun presence(
+        attempts: LinkedBlockingQueue<Unit>? = null,
+        messages: DiscordMessages<String> = Messages,
+        equivalent: (String, String) -> Boolean = { a, b -> a == b },
+        limit: UpdateLimit = UpdateLimit(updates = 100, window = 1.seconds, spacing = Duration.ZERO),
+    ) = DiscordPresence(
+        messages = messages,
         open = {
             attempts?.offer(Unit)
             UnixDiscordPipe.open(socket.toString())
         },
+        equivalent = equivalent,
+        log = { _, _, _, _ -> },
         retry = 50.milliseconds,
         poll = 20.milliseconds,
         answerTimeout = 2000.milliseconds,
+        limit = limit,
+        pid = ProcessHandle.current().pid(),
     ).also { presences += it }
+
+    private fun DiscordFrame.details(): String = json().obj("args").obj("activity").text("details")
 
     private fun serve(answers: Boolean = true) = FakeDiscord(socket, answers).also { servers += it }
 

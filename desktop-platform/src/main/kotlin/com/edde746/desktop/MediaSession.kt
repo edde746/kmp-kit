@@ -1,24 +1,41 @@
 package com.edde746.desktop
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
+import java.awt.EventQueue
+import java.util.concurrent.Executor
+
 /**
  * The OS media controls of a desktop app (Windows' System Media Transport Controls, Linux's MPRIS): the media overlay,
  * the lock screen, the desktop's media applets and the media keys show what plays and control it. One playback at a
  * time uses them. Neither implementation hands [MediaState.artworkUrl] to the OS: an image URL can carry a user's key,
  * which the OS would fetch outside the app's own client and MPRIS would publish to every client on the session bus.
- * Each loads the bytes through the app's loader and gives the OS the bytes or a private copy.
+ * Each loads the bytes through the app's [ArtworkLoader] and gives the OS the bytes or a private copy.
  *
- * Commands from the OS reach the app's `onCommand` callback on the OS's or the bus's threads: the app hands them to its
- * own thread, and drops one that arrives after [hide].
+ * Commands: the OS's commands arrive on the OS's or the bus's threads, and each runs the playback's handler (the
+ * `onCommand` of the latest [show]) through the session's dispatcher: the AWT event thread unless the app gives
+ * another ([onEventThread]). Only commands the shown state offers come through (play and pause while
+ * [MediaState.canPlayPause], a seek while [MediaState.canSeek], …). From [hide] or [close] on, no command reaches a
+ * handler: one already running finishes first, unless it is the caller itself (a handler may call [hide], [show] and
+ * [close]). What a handler throws is logged.
  */
-interface MediaSession : AutoCloseable {
-    /** Shows [state]: the first call of a playback puts the controls up, the next ones update them. */
-    fun show(state: MediaState)
+public interface MediaSession : AutoCloseable {
+    /**
+     * Shows [state]: the first call of a playback puts the controls up, the next ones update them. Until [hide] or
+     * [close], the OS's commands go to [onCommand], through the session's dispatcher.
+     */
+    public fun show(state: MediaState, onCommand: (MediaCommand) -> Unit)
 
-    /** The playback ended: the controls go away. */
-    fun hide()
+    /** The playback ended: the controls go away, and no command reaches the handler once this returns. */
+    public fun hide()
 
-    /** Releases the controls for good (the app closes). */
+    /** Releases the controls for good (the app closes); no command reaches a handler once this returns. */
     override fun close()
+
+    public companion object {
+        /** The dispatcher of the commands by default: the AWT event thread (Compose Desktop's main thread). */
+        public val onEventThread: Executor = Executor { EventQueue.invokeLater(it) }
+    }
 }
 
 /**
@@ -26,7 +43,7 @@ interface MediaSession : AutoCloseable {
  * [positionSeconds] at [rate], counting from when it received this value: show a new one on a seek or a drift, not
  * on every frame.
  *
- * @param subtitle the secondary line (an episode's), or null.
+ * @param subtitle the secondary line: an episode's, or a track's artist ([MediaKind.MUSIC]); or null.
  * @param artworkUrl the image the controls show, which the app's artwork loader fetches; null for none. A change of
  *   it loads the new image; the old one goes at once.
  * @param durationSeconds 0 while unknown.
@@ -35,8 +52,15 @@ interface MediaSession : AutoCloseable {
  * @param canSeek the OS may offer a seek bar ([MediaCommand.SeekTo]) and seek by an offset ([MediaCommand.SeekBy]).
  * @param canSkipNext the OS may offer a next button ([MediaCommand.Next]).
  * @param canSkipPrevious the OS may offer a previous button ([MediaCommand.Previous]).
+ * @param speedRange the speeds the OS may set ([MediaCommand.SetSpeed]: MPRIS's writable Rate, whose MinimumRate and
+ *   MaximumRate it is); null while the speed can't change from the OS.
+ * @param kind a video or a music track: a track shows as music to the OS (SMTC's music type, with the [subtitle] as
+ *   its artist and its [album]).
+ * @param album the album (a track's), or null: MPRIS's `xesam:album`, and SMTC's album title for a track.
+ * @param trackKey what tells one track from another (an item's id): a new key is a new track for the OS (its position
+ *   and seek bar start over), the same key the same track however its titles change. Null: the title and subtitle.
  */
-data class MediaState(
+public data class MediaState(
     val title: String,
     val subtitle: String?,
     val artworkUrl: String?,
@@ -48,12 +72,20 @@ data class MediaState(
     val canSeek: Boolean,
     val canSkipNext: Boolean,
     val canSkipPrevious: Boolean,
+    val speedRange: ClosedFloatingPointRange<Double>? = null,
+    val kind: MediaKind = MediaKind.VIDEO,
+    val album: String? = null,
+    val trackKey: String? = null,
 ) {
     /** The playback plays, or plays as soon as it has the data: the OS shows a pause button. */
     val playing: Boolean get() = status == PlaybackStatus.PLAYING || status == PlaybackStatus.BUFFERING
+
+    /** [other] is this state's track: the same [trackKey], or without one on either, the same title and subtitle. */
+    internal fun sameTrack(other: MediaState): Boolean =
+        if (trackKey != null || other.trackKey != null) trackKey == other.trackKey else title == other.title && subtitle == other.subtitle
 }
 
-enum class PlaybackStatus {
+public enum class PlaybackStatus {
     /** Waiting for data; it plays once it has it. */
     BUFFERING,
     PLAYING,
@@ -63,27 +95,98 @@ enum class PlaybackStatus {
     STOPPED,
 }
 
-/** What the OS media controls ask of the playback: their buttons, the seek bar, media keys. */
-sealed interface MediaCommand {
-    data object Play : MediaCommand
-    data object Pause : MediaCommand
-    data object TogglePause : MediaCommand
+/** What plays, as the OS shows it. */
+public enum class MediaKind { VIDEO, MUSIC }
+
+/** What the OS media controls ask of the playback: their buttons, the seek bar, the rate, media keys. */
+public sealed interface MediaCommand {
+    public data object Play : MediaCommand
+    public data object Pause : MediaCommand
+    public data object TogglePause : MediaCommand
 
     /** Seek to [seconds] from the start (the OS's seek bar). */
-    data class SeekTo(val seconds: Double) : MediaCommand
+    public data class SeekTo(val seconds: Double) : MediaCommand
 
     /** Seek by [seconds] from the shown position; negative goes back. */
-    data class SeekBy(val seconds: Double) : MediaCommand
+    public data class SeekBy(val seconds: Double) : MediaCommand
 
-    data object Next : MediaCommand
-    data object Previous : MediaCommand
-    data object Stop : MediaCommand
+    /** Play at [speed], within the shown [MediaState.speedRange]. */
+    public data class SetSpeed(val speed: Double) : MediaCommand
+
+    public data object Next : MediaCommand
+    public data object Previous : MediaCommand
+    public data object Stop : MediaCommand
 }
 
 /**
  * Loads the artwork at a [MediaState.artworkUrl] through the app's own client: its bytes, or null when there are none
- * (the app logs why). Called off the app's threads; cancelled when a newer artwork or the playback's end replaces it.
+ * or they are over `maxBytes` (stop reading there; the app logs why). Called off the app's threads; cancelled when a
+ * newer artwork or the playback's end replaces it, or after 20 s. Bytes over `maxBytes` (8 MiB) are dropped.
  */
-fun interface ArtworkLoader {
-    suspend fun load(url: String): ByteArray?
+public fun interface ArtworkLoader {
+    public suspend fun load(url: String, maxBytes: Int): ByteArray?
+}
+
+/**
+ * The OS's commands of one [MediaSession]: each runs the handler [attach]ed last on [dispatcher], unless [detach]
+ * came first. A command runs holding [lock], which [attach] and [detach] take too, so none runs once [detach] has
+ * returned (except within the handler's own thread, which holds the lock already).
+ */
+internal class MediaCommands(private val dispatcher: Executor, private val log: DesktopLog, private val tag: String) {
+    private val lock = Any()
+    private var handler: ((MediaCommand) -> Unit)? = null
+
+    fun attach(handler: (MediaCommand) -> Unit) = synchronized(lock) { this.handler = handler }
+
+    fun detach() = synchronized(lock) { handler = null }
+
+    /** Hands [command] to the dispatcher; on the OS's or the bus's thread. */
+    fun deliver(command: MediaCommand) = dispatch("a $command command") {
+        synchronized(lock) {
+            val current = handler ?: return@synchronized
+            try {
+                current(command)
+            } catch (e: Throwable) {
+                log.e(tag, e) { "the app's media command handler failed on $command" }
+            }
+        }
+    }
+
+    /** Runs [task] on the dispatcher; one the dispatcher refuses (the app shut it down) is logged. */
+    fun dispatch(what: String, task: () -> Unit) {
+        try {
+            dispatcher.execute(task)
+        } catch (e: RuntimeException) {
+            log.w(tag, e) { "the app's dispatcher refused $what" }
+        }
+    }
+}
+
+/** The longest artwork the OS gets. */
+internal const val MAX_ARTWORK_BYTES = 8 shl 20
+
+/** How long an artwork may take to load. */
+internal const val ARTWORK_DEADLINE_MILLIS = 20_000L
+
+/**
+ * The artwork at [url] through this loader, within [ARTWORK_DEADLINE_MILLIS] and [MAX_ARTWORK_BYTES]; null otherwise,
+ * when there is none, or when it failed (logged by its type alone: a message could hold the URL).
+ */
+internal suspend fun ArtworkLoader.loadBounded(url: String, log: DesktopLog, tag: String): ByteArray? {
+    var answered = false
+    val bytes = try {
+        withTimeoutOrNull(ARTWORK_DEADLINE_MILLIS) { load(url, MAX_ARTWORK_BYTES).also { answered = true } }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        log.w(tag) { "artwork didn't load: ${e.javaClass.simpleName}" }
+        return null
+    }
+    if (!answered) log.w(tag) { "artwork didn't load within $ARTWORK_DEADLINE_MILLIS ms" }
+    if (bytes == null) return null
+    if (bytes.size > MAX_ARTWORK_BYTES) {
+        log.w(tag) { "artwork over $MAX_ARTWORK_BYTES bytes: dropped" }
+        return null
+    }
+    return bytes.takeIf { it.isNotEmpty() }
 }
