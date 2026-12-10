@@ -11,6 +11,8 @@ import java.lang.foreign.MemorySegment
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class WindowsDisplayChangesTest {
     private val throwingLog = DesktopLog { _, _, _, _ -> throw AssertionError("the app's log") }
@@ -48,5 +50,33 @@ class WindowsDisplayChangesTest {
         val procedure = DisplayChangeProcedure({}, {}, throwingLog, default = { _, _, _, _ -> throw AssertionError("DefWindowProcW") }, quit = { quits.incrementAndGet() })
         assertEquals(0L, callNatively(procedure, WM_DESTROY))
         assertEquals(1, quits.get(), "WM_DESTROY ends the pump")
+    }
+
+    @Test
+    fun aPumpThatFailedDestroysItsWindowBeforeTheClassGoes() {
+        val calls = mutableListOf<String>()
+        val released = tearDown(
+            windowLeft = true,
+            destroy = { calls += "destroy"; true },
+            unregister = { calls += "unregister"; true },
+            lastError = { 0 },
+            log = { _, _, _, _ -> },
+        )
+        assertEquals(listOf("destroy", "unregister"), calls)
+        assertTrue(released, "the window procedure may be freed")
+    }
+
+    @Test
+    fun aClassWindowsKeepsKeepsItsWindowProcedure() {
+        val logged = mutableListOf<String>()
+        val released = tearDown(
+            windowLeft = false,
+            destroy = { throw AssertionError("WM_QUIT came: the window is gone already") },
+            unregister = { false },
+            lastError = { 1412 },
+            log = { _, _, message, _ -> logged += message },
+        )
+        assertFalse(released, "the window procedure stays allocated while a class refers to it")
+        assertEquals(listOf("UnregisterClassW failed: error 1412"), logged)
     }
 }
