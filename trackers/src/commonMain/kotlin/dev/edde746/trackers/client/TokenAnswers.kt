@@ -59,10 +59,12 @@ internal object TokenAnswers {
 
     /**
      * The RFC 8628 §3.5 poll answer by its `error` code (Simkl, MDBList): success needs a 200 with an access token. A
-     * 429 is throttling: [DevicePoll.SlowDown] with its `Retry-After`. An unknown code keeps polling: the poller's
-     * deadline still ends the flow, and giving up on it could abandon an approval the user is about to finish.
+     * 429 is throttling whatever its body says: [DevicePoll.SlowDown] with its `Retry-After`. An unknown code keeps
+     * polling: the poller's deadline still ends the flow, and giving up on it could abandon an approval the user is
+     * about to finish.
      */
     fun devicePoll(http: TrackerHttp, response: TrackerHttp.Response, expiredCodes: Set<String> = setOf("expired_token")): DevicePoll {
+        if (response.status == 429) return DevicePoll.SlowDown(TrackerHttp.retryAfterSeconds(response.headers)?.seconds)
         val body = response.fields()
         if (response.isSuccess && body["access_token"].string != null) return DevicePoll.Success(body)
         val error = body["error"].string
@@ -71,7 +73,6 @@ internal object TokenAnswers {
             error == "slow_down" -> DevicePoll.SlowDown()
             error == "access_denied" -> DevicePoll.Denied
             error != null && error in expiredCodes -> DevicePoll.Expired
-            response.status == 429 -> DevicePoll.SlowDown(TrackerHttp.retryAfterSeconds(response.headers)?.seconds)
             else -> {
                 http.log.w { "${http.service.id} device poll: unexpected answer (HTTP ${response.status}, error ${errorCode(error)})" }
                 DevicePoll.Pending
@@ -171,12 +172,18 @@ internal object TokenAnswers {
         }
     }
 
-    /** An RFC 6749 §5.2 error code as a log may show it: a server's text that isn't a plain code is left out. */
-    private fun errorCode(error: String?): String = when {
-        error == null -> "none"
-        error.length <= 64 && error.all { it in 'a'..'z' || it in 'A'..'Z' || it == '_' } -> error
+    /** An error code as a log may show it: one of the OAuth codes ([LOGGED_CODES]), or a fixed label for anything else. */
+    private fun errorCode(error: String?): String = when (error) {
+        null -> "none"
+        in LOGGED_CODES -> error
         else -> "unrecognised"
     }
+
+    /** The RFC 6749 §5.2 and RFC 8628 §3.5 error codes: the only server text a log carries. */
+    private val LOGGED_CODES = setOf(
+        "invalid_request", "invalid_client", "invalid_grant", "unauthorized_client", "unsupported_grant_type", "invalid_scope",
+        "authorization_pending", "slow_down", "access_denied", "expired_token",
+    )
 
     /** The RFC 8628 §3.4 `grant_type` of a device access token request. */
     const val DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
