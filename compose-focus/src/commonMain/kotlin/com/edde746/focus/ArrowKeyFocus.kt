@@ -19,7 +19,7 @@ import androidx.compose.ui.platform.LocalFocusManager
  * element that handles an arrow itself (a text field's cursor, the player's seek) keeps it, since this only sees the
  * arrows nothing under it took. On Android, where the platform does the same for the D-pad, it changes nothing.
  */
-fun Modifier.arrowKeyFocus(): Modifier = this then ArrowKeyFocusElement
+public fun Modifier.arrowKeyFocus(): Modifier = this then ArrowKeyFocusElement
 
 private data object ArrowKeyFocusElement : ModifierNodeElement<ArrowKeyFocusNode>() {
     override fun create() = ArrowKeyFocusNode()
