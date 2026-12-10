@@ -17,9 +17,9 @@ kotlin {
     android {
         namespace = "dev.edde746.trackers"
         compileSdk = 37
-        minSdk = 26
+        minSdk = 25
         // The module uses no Android API: an app compiling against any SDK from its minSdk on can take it.
-        aarMetadata { minCompileSdk = 26 }
+        aarMetadata { minCompileSdk = 25 }
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
     }
 
@@ -30,6 +30,7 @@ kotlin {
     iosArm64()
     iosSimulatorArm64()
     macosArm64()
+    macosX64()
     tvosArm64()
     tvosSimulatorArm64()
 

@@ -8,8 +8,9 @@ nothing; the app owns its client registrations, its accounts' tokens and when wr
 
 - Kotlin 2.4.x. The Apple targets are Kotlin/Native klibs, which bind their consumers to the Kotlin they were built
   with.
-- Android: minSdk 26; any compileSdk from 26 on.
-- Apple: arm64 only (`iosArm64`, `iosSimulatorArm64`, `macosArm64`, `tvosArm64`, `tvosSimulatorArm64`).
+- Android: minSdk 25; any compileSdk from 25 on.
+- Apple: `iosArm64`, `iosSimulatorArm64`, `macosArm64`, `macosX64`, `tvosArm64`, `tvosSimulatorArm64`; no x64
+  simulators.
 - A Ktor client engine of the app's choice (OkHttp, Darwin, CIO, …). The library depends on `ktor-client-core` only.
 - GPL-3.0.
 
