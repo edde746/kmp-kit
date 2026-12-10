@@ -12,5 +12,7 @@ LICENSE beside this one, for more details.
 The source code of this library is at https://github.com/edde746/kmp-kit and in its -sources.jar on Maven Central.
 
 strings-gradle-plugin contains Unicode CLDR 48 data (cldr/plurals.json, cldr/parentLocales.json) under the Unicode
-License V3, in the file LICENSE-Unicode beside this one. The code it generates carries plural rules and parent
-locales derived from that data.
+License V3, in the file LICENSE-Unicode beside this one. The code it generates includes the plugin's runtime
+(LocaleTable.kt), under GPL-3.0-only like the rest of this program, and, when a catalog needs them, plural rules and
+parent locales derived from that data: a program distributed with those carries the Unicode License V3's copyright and
+permission notice with its copies or in its documentation.

@@ -203,5 +203,12 @@ The repository's settings this relies on:
 
 GPL-3.0-only ([LICENSE](LICENSE), [NOTICE](NOTICE)). Every published archive carries both in
 `META-INF/licenses/<library>/`. The strings plugin also contains Unicode CLDR data under the Unicode License V3
-(`META-INF/licenses/strings-gradle-plugin/LICENSE-Unicode`), from which the plural rules and parent locales in the code
-it generates come.
+(`META-INF/licenses/strings-gradle-plugin/LICENSE-Unicode`).
+
+What the strings plugin generates goes into the program that compiles it:
+
+- The runtime (`LocaleTable.kt`) is the plugin's own code, under GPL-3.0-only: a program built with it is under the
+  GPL, as with the libraries.
+- When a catalog needs them, `Locales` holds plural rules and parent locales derived from the CLDR data. A program
+  distributed with them, as source or binary, carries the Unicode License V3's copyright and permission notice (the
+  plugin's `LICENSE-Unicode`) with its copies or in its documentation.
