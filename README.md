@@ -169,13 +169,23 @@ does both for every push and pull request, and runs `desktop-platform`'s tests o
 
 ## Releases
 
-All libraries share one version, `kit.version` in `gradle.properties`. To release, set `kit.version`, merge it to
-`main`, wait for its `ci` run to pass and push the tag `v<version>` on that commit (for `0.2.0`:
-`git tag v0.2.0 && git push origin v0.2.0`). The publish workflow checks that the tag is `v<kit.version>`, that the
-commit is on `main` and that `ci` passed for it on `main`; then, once a reviewer approves the `release` environment, it
-stages the libraries, builds the consumer check against them and uploads one signed deployment to Maven Central.
-Central validates it and holds it: it goes public with Publish on central.sonatype.com, after a look at its files. A
-version on Maven Central can't be removed or replaced.
+All libraries share one version, `kit.version` in `gradle.properties`. A version on Maven Central can't be removed or
+replaced, so a release goes public only by hand, at the end of these steps:
+
+1. Set `kit.version`, merge it to `main` and wait for its `ci` run to pass.
+2. Push the tag `v<version>` on that commit (for `0.2.0`: `git tag v0.2.0 && git push origin v0.2.0`). The publish
+   workflow checks that the tag is `v<kit.version>`, that the commit is on `main` and that `ci` passed for it on
+   `main`.
+3. Approve the `release` environment. The workflow stages the libraries, builds the consumer check against them and
+   uploads one signed, user-managed deployment to Maven Central. It doesn't wait for Central to validate it.
+4. Take the deployment's id from the log of the run's `Upload to Maven Central` step (`Uploaded bundle to Central
+   Portal as USER_MANAGED, deployment id: <id>`), and its files from the `List the uploaded deployment` step (also in
+   the run's summary).
+5. On central.sonatype.com, Publish → Deployments, open the deployment with that id and wait until its status is
+   `VALIDATED`. If it is `FAILED`, drop it and fix the cause before uploading again: nothing of it is public.
+6. Check the deployment's files against the listed ones: the same paths and nothing else, all at `<version>`, every
+   `.jar`, `.aar`, `.klib`, `.pom` and `.module` with its `.asc` signature.
+7. Publish that deployment, the one with that id.
 
 The repository's settings this relies on:
 
