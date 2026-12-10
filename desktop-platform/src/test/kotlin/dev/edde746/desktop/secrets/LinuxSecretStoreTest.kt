@@ -1,7 +1,10 @@
 package dev.edde746.desktop.secrets
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 import java.io.IOException
@@ -19,6 +22,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class LinuxSecretStoreTest {
     private val folder: Path = Files.createTempDirectory("secrets")
@@ -158,7 +162,87 @@ class LinuxSecretStoreTest {
     fun twoFilesOfOnePathLoseNoChange() = runBlocking {
         val first = SecretFile(path)
         val second = SecretFile(path)
-        (0 until 40).map { i -> async(kotlinx.coroutines.Dispatchers.IO) { (if (i % 2 == 0) first else second).put("key$i", token) } }.awaitAll()
-        assertEquals((0 until 40).map { "key$it" }.toSet(), SecretFile(path).pending().values.keys)
+        (0 until 40).map { i -> async(Dispatchers.IO) { (if (i % 2 == 0) first else second).turn { put("key$i", token) } } }.awaitAll()
+        assertEquals((0 until 40).map { "key$it" }.toSet(), SecretFile(path).turn { pending().values.keys })
+    }
+
+    @Test
+    fun aStoreReplayingAClearedPrefixCannotDeleteAnotherStoresNewerWrite() = runBlocking {
+        val keyring = Service(available = true)
+        keyring.entries["profile.1.server"] = token
+        val replaying = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        // The first store's keyring stops in the middle of its replay until the test lets it go on.
+        val pausing = object : SecretStore by keyring {
+            override suspend fun deleteAll(prefix: String) {
+                replaying.complete(Unit)
+                resume.await()
+                keyring.deleteAll(prefix)
+            }
+        }
+        val first = LinuxSecretStore(pausing, path, log = { _, _, _, _ -> })
+        val second = store(keyring)
+        keyring.available = false
+        second.deleteAll("profile.1.")
+        keyring.available = true
+
+        val read = async(Dispatchers.Default) { first.get("profile.1.server") }
+        replaying.await()
+        val write = async(Dispatchers.Default) { second.put("profile.1.server", newer) }
+        delay(200)
+        assertFalse(write.isCompleted, "the second store waits for the first one's turn")
+        resume.complete(Unit)
+        assertNull(read.await(), "cleared")
+        write.await()
+        assertContentEquals(newer, keyring.entries["profile.1.server"], "the newer write survives the replay")
+        assertContentEquals(newer, first.get("profile.1.server"))
+    }
+
+    @Test
+    fun anotherProcessesTurnIsWaitedForAndItsChangeKept() = runBlocking {
+        val holder = holdInAnotherProcess(millis = 1_000)
+        try {
+            val started = System.nanoTime()
+            store(Service(available = false)).put("parent", token)
+            assertTrue((System.nanoTime() - started) / 1_000_000 >= 500, "waited for the other process")
+            assertEquals(0, holder.waitFor())
+            assertEquals(setOf("parent", "child"), SecretFile(path).turn { pending().values.keys })
+        } finally {
+            holder.destroyForcibly()
+        }
+    }
+
+    @Test
+    fun aTurnWaitsBoundedForAnotherProcessThenFailsLoudly() = runBlocking {
+        val holder = holdInAnotherProcess(millis = 30_000)
+        try {
+            val failure = assertFailsWith<IOException> { SecretFile(path, lockWaitMillis = 300).turn { put("parent", token) } }
+            assertTrue("another process" in failure.message.orEmpty(), failure.message)
+        } finally {
+            holder.destroyForcibly().waitFor()
+        }
+    }
+
+    /** A JVM of its own holding a turn of [path] for [millis], then writing `child`: started once it holds it. */
+    private fun holdInAnotherProcess(millis: Long): Process {
+        val java = ProcessHandle.current().info().command().orElseThrow()
+        val process = ProcessBuilder(java, "-cp", System.getProperty("java.class.path"), SecretFileHolder::class.java.name, path.toString(), millis.toString())
+            .redirectError(ProcessBuilder.Redirect.INHERIT)
+            .start()
+        assertEquals("held", process.inputReader().readLine(), "the other process holds the file")
+        return process
+    }
+}
+
+/** The other process of [LinuxSecretStoreTest]: holds a turn of the file `args[0]` for `args[1]` ms. */
+object SecretFileHolder {
+    @JvmStatic
+    fun main(args: Array<String>): Unit = runBlocking {
+        SecretFile(Path.of(args[0])).turn {
+            println("held")
+            System.out.flush()
+            delay(args[1].toLong())
+            put("child", "child-token".encodeToByteArray())
+        }
     }
 }
