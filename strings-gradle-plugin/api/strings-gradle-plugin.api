@@ -1,16 +1,16 @@
-public abstract class com/edde746/strings/CheckTranslations : com/edde746/strings/StringsTask {
+public abstract class dev/edde746/strings/CheckTranslations : dev/edde746/strings/StringsTask {
 	public fun <init> ()V
 	public final fun check ()V
 }
 
-public abstract class com/edde746/strings/GenerateInfoPlistStrings : com/edde746/strings/StringsTask {
+public abstract class dev/edde746/strings/GenerateInfoPlistStrings : dev/edde746/strings/StringsTask {
 	public fun <init> ()V
 	public final fun generate ()V
 	public abstract fun getKeys ()Lorg/gradle/api/provider/MapProperty;
 	public abstract fun getOutputDir ()Lorg/gradle/api/file/DirectoryProperty;
 }
 
-public abstract class com/edde746/strings/GenerateStrings : com/edde746/strings/StringsTask {
+public abstract class dev/edde746/strings/GenerateStrings : dev/edde746/strings/StringsTask {
 	public fun <init> ()V
 	public final fun generate ()V
 	public abstract fun getObjectName ()Lorg/gradle/api/provider/Property;
@@ -19,15 +19,15 @@ public abstract class com/edde746/strings/GenerateStrings : com/edde746/strings/
 	public abstract fun getSourcePattern ()Lorg/gradle/api/provider/Property;
 }
 
-public final class com/edde746/strings/Interpolation : java/lang/Enum {
-	public static final field BRACES Lcom/edde746/strings/Interpolation;
-	public static final field DART Lcom/edde746/strings/Interpolation;
+public final class dev/edde746/strings/Interpolation : java/lang/Enum {
+	public static final field BRACES Ldev/edde746/strings/Interpolation;
+	public static final field DART Ldev/edde746/strings/Interpolation;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lcom/edde746/strings/Interpolation;
-	public static fun values ()[Lcom/edde746/strings/Interpolation;
+	public static fun valueOf (Ljava/lang/String;)Ldev/edde746/strings/Interpolation;
+	public static fun values ()[Ldev/edde746/strings/Interpolation;
 }
 
-public abstract class com/edde746/strings/StringsExtension {
+public abstract class dev/edde746/strings/StringsExtension {
 	public fun <init> ()V
 	public abstract fun getBaseLocale ()Lorg/gradle/api/provider/Property;
 	public abstract fun getInfoPlistKeys ()Lorg/gradle/api/provider/MapProperty;
@@ -39,13 +39,13 @@ public abstract class com/edde746/strings/StringsExtension {
 	public abstract fun getSwiftNames ()Lorg/gradle/api/provider/Property;
 }
 
-public final class com/edde746/strings/StringsPlugin : org/gradle/api/Plugin {
+public final class dev/edde746/strings/StringsPlugin : org/gradle/api/Plugin {
 	public fun <init> ()V
 	public synthetic fun apply (Ljava/lang/Object;)V
 	public fun apply (Lorg/gradle/api/Project;)V
 }
 
-public abstract class com/edde746/strings/StringsTask : org/gradle/api/DefaultTask {
+public abstract class dev/edde746/strings/StringsTask : org/gradle/api/DefaultTask {
 	public fun <init> ()V
 	public abstract fun getBaseLocale ()Lorg/gradle/api/provider/Property;
 	public abstract fun getDisplayRoot ()Lorg/gradle/api/file/DirectoryProperty;

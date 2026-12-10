@@ -15,7 +15,7 @@ kotlin {
     jvmToolchain(27)
 
     android {
-        namespace = "com.edde746.trackers"
+        namespace = "dev.edde746.trackers"
         compileSdk = 37
         minSdk = 26
         // The module uses no Android API: an app compiling against any SDK from its minSdk on can take it.

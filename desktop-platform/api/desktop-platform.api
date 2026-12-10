@@ -1,68 +1,68 @@
-public abstract interface class com/edde746/desktop/ArtworkLoader {
+public abstract interface class dev/edde746/desktop/ArtworkLoader {
 	public abstract fun load (Ljava/lang/String;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
-public abstract interface class com/edde746/desktop/DesktopLog {
-	public static final field Companion Lcom/edde746/desktop/DesktopLog$Companion;
-	public abstract fun write (Lcom/edde746/desktop/DesktopLog$Level;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)V
+public abstract interface class dev/edde746/desktop/DesktopLog {
+	public static final field Companion Ldev/edde746/desktop/DesktopLog$Companion;
+	public abstract fun write (Ldev/edde746/desktop/DesktopLog$Level;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)V
 }
 
-public final class com/edde746/desktop/DesktopLog$Companion {
-	public final fun getSystemLogger ()Lcom/edde746/desktop/DesktopLog;
+public final class dev/edde746/desktop/DesktopLog$Companion {
+	public final fun getSystemLogger ()Ldev/edde746/desktop/DesktopLog;
 }
 
-public final class com/edde746/desktop/DesktopLog$Level : java/lang/Enum {
-	public static final field DEBUG Lcom/edde746/desktop/DesktopLog$Level;
-	public static final field ERROR Lcom/edde746/desktop/DesktopLog$Level;
-	public static final field INFO Lcom/edde746/desktop/DesktopLog$Level;
-	public static final field WARN Lcom/edde746/desktop/DesktopLog$Level;
+public final class dev/edde746/desktop/DesktopLog$Level : java/lang/Enum {
+	public static final field DEBUG Ldev/edde746/desktop/DesktopLog$Level;
+	public static final field ERROR Ldev/edde746/desktop/DesktopLog$Level;
+	public static final field INFO Ldev/edde746/desktop/DesktopLog$Level;
+	public static final field WARN Ldev/edde746/desktop/DesktopLog$Level;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lcom/edde746/desktop/DesktopLog$Level;
-	public static fun values ()[Lcom/edde746/desktop/DesktopLog$Level;
+	public static fun valueOf (Ljava/lang/String;)Ldev/edde746/desktop/DesktopLog$Level;
+	public static fun values ()[Ldev/edde746/desktop/DesktopLog$Level;
 }
 
-public final class com/edde746/desktop/DesktopNetwork : java/lang/AutoCloseable {
-	public fun <init> (Lkotlin/jvm/functions/Function1;Lcom/edde746/desktop/DesktopLog;)V
-	public synthetic fun <init> (Lkotlin/jvm/functions/Function1;Lcom/edde746/desktop/DesktopLog;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+public final class dev/edde746/desktop/DesktopNetwork : java/lang/AutoCloseable {
+	public fun <init> (Lkotlin/jvm/functions/Function1;Ldev/edde746/desktop/DesktopLog;)V
+	public synthetic fun <init> (Lkotlin/jvm/functions/Function1;Ldev/edde746/desktop/DesktopLog;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun close ()V
 	public final fun start ()V
 }
 
-public final class com/edde746/desktop/DesktopWindow {
-	public static final field Companion Lcom/edde746/desktop/DesktopWindow$Companion;
+public final class dev/edde746/desktop/DesktopWindow {
+	public static final field Companion Ldev/edde746/desktop/DesktopWindow$Companion;
 	public fun <init> (Ljavax/swing/JFrame;)V
 	public final fun isFullscreen ()Z
 	public final fun setFullscreen (Z)V
 }
 
-public final class com/edde746/desktop/DesktopWindow$Companion {
+public final class dev/edde746/desktop/DesktopWindow$Companion {
 	public final fun getUiScale ()F
 	public final fun portalParent (Ljava/awt/Window;)Ljava/lang/String;
 	public final fun useAppId ()V
-	public final fun useChrome (ZLcom/edde746/desktop/DesktopLog;)V
-	public static synthetic fun useChrome$default (Lcom/edde746/desktop/DesktopWindow$Companion;ZLcom/edde746/desktop/DesktopLog;ILjava/lang/Object;)V
+	public final fun useChrome (ZLdev/edde746/desktop/DesktopLog;)V
+	public static synthetic fun useChrome$default (Ldev/edde746/desktop/DesktopWindow$Companion;ZLdev/edde746/desktop/DesktopLog;ILjava/lang/Object;)V
 }
 
-public abstract interface class com/edde746/desktop/DisplayAwake : java/lang/AutoCloseable {
+public abstract interface class dev/edde746/desktop/DisplayAwake : java/lang/AutoCloseable {
 	public abstract fun close ()V
 	public abstract fun keepAwake (Z)V
 }
 
-public final class com/edde746/desktop/FileDialogs {
+public final class dev/edde746/desktop/FileDialogs {
 	public fun <init> ()V
-	public fun <init> (Lkotlin/jvm/functions/Function1;Lcom/edde746/desktop/DesktopLog;)V
-	public synthetic fun <init> (Lkotlin/jvm/functions/Function1;Lcom/edde746/desktop/DesktopLog;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lkotlin/jvm/functions/Function1;Ldev/edde746/desktop/DesktopLog;)V
+	public synthetic fun <init> (Lkotlin/jvm/functions/Function1;Ldev/edde746/desktop/DesktopLog;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun chooseDirectory (Ljava/awt/Window;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)V
 	public final fun chooseOpenFile (Ljava/awt/Window;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)V
-	public final fun chooseSaveFile (Ljava/awt/Window;Ljava/lang/String;Lcom/edde746/desktop/FileType;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)V
+	public final fun chooseSaveFile (Ljava/awt/Window;Ljava/lang/String;Ldev/edde746/desktop/FileType;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)V
 }
 
-public final class com/edde746/desktop/FileType {
+public final class dev/edde746/desktop/FileType {
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lcom/edde746/desktop/FileType;
-	public static synthetic fun copy$default (Lcom/edde746/desktop/FileType;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/edde746/desktop/FileType;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Ldev/edde746/desktop/FileType;
+	public static synthetic fun copy$default (Ldev/edde746/desktop/FileType;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Ldev/edde746/desktop/FileType;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getDescription ()Ljava/lang/String;
 	public final fun getExtension ()Ljava/lang/String;
@@ -70,111 +70,111 @@ public final class com/edde746/desktop/FileType {
 	public fun toString ()Ljava/lang/String;
 }
 
-public abstract interface class com/edde746/desktop/MediaCommand {
+public abstract interface class dev/edde746/desktop/MediaCommand {
 }
 
-public final class com/edde746/desktop/MediaCommand$Next : com/edde746/desktop/MediaCommand {
-	public static final field INSTANCE Lcom/edde746/desktop/MediaCommand$Next;
+public final class dev/edde746/desktop/MediaCommand$Next : dev/edde746/desktop/MediaCommand {
+	public static final field INSTANCE Ldev/edde746/desktop/MediaCommand$Next;
 	public fun equals (Ljava/lang/Object;)Z
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class com/edde746/desktop/MediaCommand$Pause : com/edde746/desktop/MediaCommand {
-	public static final field INSTANCE Lcom/edde746/desktop/MediaCommand$Pause;
+public final class dev/edde746/desktop/MediaCommand$Pause : dev/edde746/desktop/MediaCommand {
+	public static final field INSTANCE Ldev/edde746/desktop/MediaCommand$Pause;
 	public fun equals (Ljava/lang/Object;)Z
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class com/edde746/desktop/MediaCommand$Play : com/edde746/desktop/MediaCommand {
-	public static final field INSTANCE Lcom/edde746/desktop/MediaCommand$Play;
+public final class dev/edde746/desktop/MediaCommand$Play : dev/edde746/desktop/MediaCommand {
+	public static final field INSTANCE Ldev/edde746/desktop/MediaCommand$Play;
 	public fun equals (Ljava/lang/Object;)Z
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class com/edde746/desktop/MediaCommand$Previous : com/edde746/desktop/MediaCommand {
-	public static final field INSTANCE Lcom/edde746/desktop/MediaCommand$Previous;
+public final class dev/edde746/desktop/MediaCommand$Previous : dev/edde746/desktop/MediaCommand {
+	public static final field INSTANCE Ldev/edde746/desktop/MediaCommand$Previous;
 	public fun equals (Ljava/lang/Object;)Z
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class com/edde746/desktop/MediaCommand$SeekBy : com/edde746/desktop/MediaCommand {
+public final class dev/edde746/desktop/MediaCommand$SeekBy : dev/edde746/desktop/MediaCommand {
 	public fun <init> (D)V
 	public final fun component1 ()D
-	public final fun copy (D)Lcom/edde746/desktop/MediaCommand$SeekBy;
-	public static synthetic fun copy$default (Lcom/edde746/desktop/MediaCommand$SeekBy;DILjava/lang/Object;)Lcom/edde746/desktop/MediaCommand$SeekBy;
+	public final fun copy (D)Ldev/edde746/desktop/MediaCommand$SeekBy;
+	public static synthetic fun copy$default (Ldev/edde746/desktop/MediaCommand$SeekBy;DILjava/lang/Object;)Ldev/edde746/desktop/MediaCommand$SeekBy;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getSeconds ()D
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class com/edde746/desktop/MediaCommand$SeekTo : com/edde746/desktop/MediaCommand {
+public final class dev/edde746/desktop/MediaCommand$SeekTo : dev/edde746/desktop/MediaCommand {
 	public fun <init> (D)V
 	public final fun component1 ()D
-	public final fun copy (D)Lcom/edde746/desktop/MediaCommand$SeekTo;
-	public static synthetic fun copy$default (Lcom/edde746/desktop/MediaCommand$SeekTo;DILjava/lang/Object;)Lcom/edde746/desktop/MediaCommand$SeekTo;
+	public final fun copy (D)Ldev/edde746/desktop/MediaCommand$SeekTo;
+	public static synthetic fun copy$default (Ldev/edde746/desktop/MediaCommand$SeekTo;DILjava/lang/Object;)Ldev/edde746/desktop/MediaCommand$SeekTo;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getSeconds ()D
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class com/edde746/desktop/MediaCommand$SetSpeed : com/edde746/desktop/MediaCommand {
+public final class dev/edde746/desktop/MediaCommand$SetSpeed : dev/edde746/desktop/MediaCommand {
 	public fun <init> (D)V
 	public final fun component1 ()D
-	public final fun copy (D)Lcom/edde746/desktop/MediaCommand$SetSpeed;
-	public static synthetic fun copy$default (Lcom/edde746/desktop/MediaCommand$SetSpeed;DILjava/lang/Object;)Lcom/edde746/desktop/MediaCommand$SetSpeed;
+	public final fun copy (D)Ldev/edde746/desktop/MediaCommand$SetSpeed;
+	public static synthetic fun copy$default (Ldev/edde746/desktop/MediaCommand$SetSpeed;DILjava/lang/Object;)Ldev/edde746/desktop/MediaCommand$SetSpeed;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getSpeed ()D
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class com/edde746/desktop/MediaCommand$Stop : com/edde746/desktop/MediaCommand {
-	public static final field INSTANCE Lcom/edde746/desktop/MediaCommand$Stop;
+public final class dev/edde746/desktop/MediaCommand$Stop : dev/edde746/desktop/MediaCommand {
+	public static final field INSTANCE Ldev/edde746/desktop/MediaCommand$Stop;
 	public fun equals (Ljava/lang/Object;)Z
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class com/edde746/desktop/MediaCommand$TogglePause : com/edde746/desktop/MediaCommand {
-	public static final field INSTANCE Lcom/edde746/desktop/MediaCommand$TogglePause;
+public final class dev/edde746/desktop/MediaCommand$TogglePause : dev/edde746/desktop/MediaCommand {
+	public static final field INSTANCE Ldev/edde746/desktop/MediaCommand$TogglePause;
 	public fun equals (Ljava/lang/Object;)Z
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class com/edde746/desktop/MediaKind : java/lang/Enum {
-	public static final field MUSIC Lcom/edde746/desktop/MediaKind;
-	public static final field VIDEO Lcom/edde746/desktop/MediaKind;
+public final class dev/edde746/desktop/MediaKind : java/lang/Enum {
+	public static final field MUSIC Ldev/edde746/desktop/MediaKind;
+	public static final field VIDEO Ldev/edde746/desktop/MediaKind;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lcom/edde746/desktop/MediaKind;
-	public static fun values ()[Lcom/edde746/desktop/MediaKind;
+	public static fun valueOf (Ljava/lang/String;)Ldev/edde746/desktop/MediaKind;
+	public static fun values ()[Ldev/edde746/desktop/MediaKind;
 }
 
-public abstract interface class com/edde746/desktop/MediaSession : java/lang/AutoCloseable {
-	public static final field Companion Lcom/edde746/desktop/MediaSession$Companion;
+public abstract interface class dev/edde746/desktop/MediaSession : java/lang/AutoCloseable {
+	public static final field Companion Ldev/edde746/desktop/MediaSession$Companion;
 	public abstract fun close ()V
 	public abstract fun hide ()V
-	public abstract fun show (Lcom/edde746/desktop/MediaState;Lkotlin/jvm/functions/Function1;)V
+	public abstract fun show (Ldev/edde746/desktop/MediaState;Lkotlin/jvm/functions/Function1;)V
 }
 
-public final class com/edde746/desktop/MediaSession$Companion {
+public final class dev/edde746/desktop/MediaSession$Companion {
 	public final fun getOnEventThread ()Ljava/util/concurrent/Executor;
 }
 
-public final class com/edde746/desktop/MediaState {
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;DDDLcom/edde746/desktop/PlaybackStatus;ZZZZLkotlin/ranges/ClosedFloatingPointRange;Lcom/edde746/desktop/MediaKind;Ljava/lang/String;Ljava/lang/String;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;DDDLcom/edde746/desktop/PlaybackStatus;ZZZZLkotlin/ranges/ClosedFloatingPointRange;Lcom/edde746/desktop/MediaKind;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+public final class dev/edde746/desktop/MediaState {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;DDDLdev/edde746/desktop/PlaybackStatus;ZZZZLkotlin/ranges/ClosedFloatingPointRange;Ldev/edde746/desktop/MediaKind;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;DDDLdev/edde746/desktop/PlaybackStatus;ZZZZLkotlin/ranges/ClosedFloatingPointRange;Ldev/edde746/desktop/MediaKind;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component10 ()Z
 	public final fun component11 ()Z
 	public final fun component12 ()Lkotlin/ranges/ClosedFloatingPointRange;
-	public final fun component13 ()Lcom/edde746/desktop/MediaKind;
+	public final fun component13 ()Ldev/edde746/desktop/MediaKind;
 	public final fun component14 ()Ljava/lang/String;
 	public final fun component15 ()Ljava/lang/String;
 	public final fun component2 ()Ljava/lang/String;
@@ -182,11 +182,11 @@ public final class com/edde746/desktop/MediaState {
 	public final fun component4 ()D
 	public final fun component5 ()D
 	public final fun component6 ()D
-	public final fun component7 ()Lcom/edde746/desktop/PlaybackStatus;
+	public final fun component7 ()Ldev/edde746/desktop/PlaybackStatus;
 	public final fun component8 ()Z
 	public final fun component9 ()Z
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;DDDLcom/edde746/desktop/PlaybackStatus;ZZZZLkotlin/ranges/ClosedFloatingPointRange;Lcom/edde746/desktop/MediaKind;Ljava/lang/String;Ljava/lang/String;)Lcom/edde746/desktop/MediaState;
-	public static synthetic fun copy$default (Lcom/edde746/desktop/MediaState;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;DDDLcom/edde746/desktop/PlaybackStatus;ZZZZLkotlin/ranges/ClosedFloatingPointRange;Lcom/edde746/desktop/MediaKind;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/edde746/desktop/MediaState;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;DDDLdev/edde746/desktop/PlaybackStatus;ZZZZLkotlin/ranges/ClosedFloatingPointRange;Ldev/edde746/desktop/MediaKind;Ljava/lang/String;Ljava/lang/String;)Ldev/edde746/desktop/MediaState;
+	public static synthetic fun copy$default (Ldev/edde746/desktop/MediaState;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;DDDLdev/edde746/desktop/PlaybackStatus;ZZZZLkotlin/ranges/ClosedFloatingPointRange;Ldev/edde746/desktop/MediaKind;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Ldev/edde746/desktop/MediaState;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAlbum ()Ljava/lang/String;
 	public final fun getArtworkUrl ()Ljava/lang/String;
@@ -195,12 +195,12 @@ public final class com/edde746/desktop/MediaState {
 	public final fun getCanSkipNext ()Z
 	public final fun getCanSkipPrevious ()Z
 	public final fun getDurationSeconds ()D
-	public final fun getKind ()Lcom/edde746/desktop/MediaKind;
+	public final fun getKind ()Ldev/edde746/desktop/MediaKind;
 	public final fun getPlaying ()Z
 	public final fun getPositionSeconds ()D
 	public final fun getRate ()D
 	public final fun getSpeedRange ()Lkotlin/ranges/ClosedFloatingPointRange;
-	public final fun getStatus ()Lcom/edde746/desktop/PlaybackStatus;
+	public final fun getStatus ()Ldev/edde746/desktop/PlaybackStatus;
 	public final fun getSubtitle ()Ljava/lang/String;
 	public final fun getTitle ()Ljava/lang/String;
 	public final fun getTrackKey ()Ljava/lang/String;
@@ -208,75 +208,75 @@ public final class com/edde746/desktop/MediaState {
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class com/edde746/desktop/PlaybackStatus : java/lang/Enum {
-	public static final field BUFFERING Lcom/edde746/desktop/PlaybackStatus;
-	public static final field PAUSED Lcom/edde746/desktop/PlaybackStatus;
-	public static final field PLAYING Lcom/edde746/desktop/PlaybackStatus;
-	public static final field STOPPED Lcom/edde746/desktop/PlaybackStatus;
+public final class dev/edde746/desktop/PlaybackStatus : java/lang/Enum {
+	public static final field BUFFERING Ldev/edde746/desktop/PlaybackStatus;
+	public static final field PAUSED Ldev/edde746/desktop/PlaybackStatus;
+	public static final field PLAYING Ldev/edde746/desktop/PlaybackStatus;
+	public static final field STOPPED Ldev/edde746/desktop/PlaybackStatus;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lcom/edde746/desktop/PlaybackStatus;
-	public static fun values ()[Lcom/edde746/desktop/PlaybackStatus;
+	public static fun valueOf (Ljava/lang/String;)Ldev/edde746/desktop/PlaybackStatus;
+	public static fun values ()[Ldev/edde746/desktop/PlaybackStatus;
 }
 
-public final class com/edde746/desktop/SingleInstance : java/lang/AutoCloseable {
-	public static final field Companion Lcom/edde746/desktop/SingleInstance$Companion;
+public final class dev/edde746/desktop/SingleInstance : java/lang/AutoCloseable {
+	public static final field Companion Ldev/edde746/desktop/SingleInstance$Companion;
 	public fun close ()V
 	public final fun receive (Lkotlin/jvm/functions/Function1;)V
 	public final fun stop ()V
 }
 
-public final class com/edde746/desktop/SingleInstance$Companion {
-	public final fun claim-myKFqkg (Ljava/nio/file/Path;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JLcom/edde746/desktop/DesktopLog;)Lcom/edde746/desktop/SingleInstance;
-	public static synthetic fun claim-myKFqkg$default (Lcom/edde746/desktop/SingleInstance$Companion;Ljava/nio/file/Path;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JLcom/edde746/desktop/DesktopLog;ILjava/lang/Object;)Lcom/edde746/desktop/SingleInstance;
+public final class dev/edde746/desktop/SingleInstance$Companion {
+	public final fun claim-myKFqkg (Ljava/nio/file/Path;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JLdev/edde746/desktop/DesktopLog;)Ldev/edde746/desktop/SingleInstance;
+	public static synthetic fun claim-myKFqkg$default (Ldev/edde746/desktop/SingleInstance$Companion;Ljava/nio/file/Path;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JLdev/edde746/desktop/DesktopLog;ILjava/lang/Object;)Ldev/edde746/desktop/SingleInstance;
 }
 
-public abstract interface class com/edde746/desktop/discord/DiscordMessages {
+public abstract interface class dev/edde746/desktop/discord/DiscordMessages {
 	public abstract fun errorOf (Ljava/lang/String;)Ljava/lang/String;
 	public abstract fun handshake ()Ljava/lang/String;
 	public abstract fun isReady (Ljava/lang/String;)Z
 	public abstract fun setActivity (Ljava/lang/Object;JLjava/lang/String;)Ljava/lang/String;
 }
 
-public abstract interface class com/edde746/desktop/discord/DiscordPipe : java/lang/AutoCloseable {
+public abstract interface class dev/edde746/desktop/discord/DiscordPipe : java/lang/AutoCloseable {
 	public abstract fun close ()V
 	public abstract fun read ([B)I
 	public abstract fun write ([B)V
 }
 
-public final class com/edde746/desktop/discord/DiscordPresence : java/lang/AutoCloseable {
-	public fun <init> (Lcom/edde746/desktop/discord/DiscordMessages;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function2;Lcom/edde746/desktop/DesktopLog;)V
-	public synthetic fun <init> (Lcom/edde746/desktop/discord/DiscordMessages;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function2;Lcom/edde746/desktop/DesktopLog;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+public final class dev/edde746/desktop/discord/DiscordPresence : java/lang/AutoCloseable {
+	public fun <init> (Ldev/edde746/desktop/discord/DiscordMessages;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function2;Ldev/edde746/desktop/DesktopLog;)V
+	public synthetic fun <init> (Ldev/edde746/desktop/discord/DiscordMessages;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function2;Ldev/edde746/desktop/DesktopLog;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun close ()V
 	public final fun publish (Ljava/lang/Object;)V
 }
 
-public final class com/edde746/desktop/linux/Flatpak {
-	public static final field INSTANCE Lcom/edde746/desktop/linux/Flatpak;
+public final class dev/edde746/desktop/linux/Flatpak {
+	public static final field INSTANCE Ldev/edde746/desktop/linux/Flatpak;
 	public final fun getSandboxed ()Z
 }
 
-public final class com/edde746/desktop/linux/LinuxDisplayAwake : com/edde746/desktop/DisplayAwake {
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;Lcom/edde746/desktop/DesktopLog;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Lcom/edde746/desktop/DesktopLog;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+public final class dev/edde746/desktop/linux/LinuxDisplayAwake : dev/edde746/desktop/DisplayAwake {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ldev/edde746/desktop/DesktopLog;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ldev/edde746/desktop/DesktopLog;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun close ()V
 	public fun keepAwake (Z)V
 }
 
-public final class com/edde746/desktop/linux/LinuxLocale {
-	public static final field INSTANCE Lcom/edde746/desktop/linux/LinuxLocale;
+public final class dev/edde746/desktop/linux/LinuxLocale {
+	public static final field INSTANCE Ldev/edde746/desktop/linux/LinuxLocale;
 	public final fun preferredLanguages (Ljava/util/Map;Ljava/util/Locale;)Ljava/util/List;
-	public static synthetic fun preferredLanguages$default (Lcom/edde746/desktop/linux/LinuxLocale;Ljava/util/Map;Ljava/util/Locale;ILjava/lang/Object;)Ljava/util/List;
+	public static synthetic fun preferredLanguages$default (Ldev/edde746/desktop/linux/LinuxLocale;Ljava/util/Map;Ljava/util/Locale;ILjava/lang/Object;)Ljava/util/List;
 }
 
-public final class com/edde746/desktop/linux/LinuxMediaControls : com/edde746/desktop/MediaSession {
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;Lcom/edde746/desktop/ArtworkLoader;Lkotlin/jvm/functions/Function0;Ljava/util/concurrent/Executor;Lcom/edde746/desktop/DesktopLog;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Lcom/edde746/desktop/ArtworkLoader;Lkotlin/jvm/functions/Function0;Ljava/util/concurrent/Executor;Lcom/edde746/desktop/DesktopLog;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+public final class dev/edde746/desktop/linux/LinuxMediaControls : dev/edde746/desktop/MediaSession {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ldev/edde746/desktop/ArtworkLoader;Lkotlin/jvm/functions/Function0;Ljava/util/concurrent/Executor;Ldev/edde746/desktop/DesktopLog;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ldev/edde746/desktop/ArtworkLoader;Lkotlin/jvm/functions/Function0;Ljava/util/concurrent/Executor;Ldev/edde746/desktop/DesktopLog;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun close ()V
 	public fun hide ()V
-	public fun show (Lcom/edde746/desktop/MediaState;Lkotlin/jvm/functions/Function1;)V
+	public fun show (Ldev/edde746/desktop/MediaState;Lkotlin/jvm/functions/Function1;)V
 }
 
-public final class com/edde746/desktop/secrets/LibsecretStore : com/edde746/desktop/secrets/SecretStore {
+public final class dev/edde746/desktop/secrets/LibsecretStore : dev/edde746/desktop/secrets/SecretStore {
 	public fun <init> (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
 	public fun delete (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun deleteAll (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -285,9 +285,9 @@ public final class com/edde746/desktop/secrets/LibsecretStore : com/edde746/desk
 	public fun put (Ljava/lang/String;[BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
-public final class com/edde746/desktop/secrets/LinuxSecretStore : com/edde746/desktop/secrets/SecretStore {
-	public fun <init> (Lcom/edde746/desktop/secrets/SecretStore;Ljava/nio/file/Path;Lcom/edde746/desktop/DesktopLog;)V
-	public synthetic fun <init> (Lcom/edde746/desktop/secrets/SecretStore;Ljava/nio/file/Path;Lcom/edde746/desktop/DesktopLog;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+public final class dev/edde746/desktop/secrets/LinuxSecretStore : dev/edde746/desktop/secrets/SecretStore {
+	public fun <init> (Ldev/edde746/desktop/secrets/SecretStore;Ljava/nio/file/Path;Ldev/edde746/desktop/DesktopLog;)V
+	public synthetic fun <init> (Ldev/edde746/desktop/secrets/SecretStore;Ljava/nio/file/Path;Ldev/edde746/desktop/DesktopLog;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun delete (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun deleteAll (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun get (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -295,12 +295,12 @@ public final class com/edde746/desktop/secrets/LinuxSecretStore : com/edde746/de
 	public fun put (Ljava/lang/String;[BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
-public final class com/edde746/desktop/secrets/SecretServiceUnavailableException : java/lang/IllegalStateException {
+public final class dev/edde746/desktop/secrets/SecretServiceUnavailableException : java/lang/IllegalStateException {
 	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 }
 
-public abstract interface class com/edde746/desktop/secrets/SecretStore {
+public abstract interface class dev/edde746/desktop/secrets/SecretStore {
 	public abstract fun delete (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun deleteAll (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun get (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -308,11 +308,11 @@ public abstract interface class com/edde746/desktop/secrets/SecretStore {
 	public abstract fun put (Ljava/lang/String;[BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
-public final class com/edde746/desktop/secrets/SecretStore$DefaultImpls {
-	public static fun getUnprotectedFile (Lcom/edde746/desktop/secrets/SecretStore;)Ljava/nio/file/Path;
+public final class dev/edde746/desktop/secrets/SecretStore$DefaultImpls {
+	public static fun getUnprotectedFile (Ldev/edde746/desktop/secrets/SecretStore;)Ljava/nio/file/Path;
 }
 
-public final class com/edde746/desktop/secrets/WindowsCredentialStore : com/edde746/desktop/secrets/SecretStore {
+public final class dev/edde746/desktop/secrets/WindowsCredentialStore : dev/edde746/desktop/secrets/SecretStore {
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun delete (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -322,35 +322,35 @@ public final class com/edde746/desktop/secrets/WindowsCredentialStore : com/edde
 	public fun put (Ljava/lang/String;[BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
-public final class com/edde746/desktop/windows/WindowsDisplayAwake : com/edde746/desktop/DisplayAwake {
+public final class dev/edde746/desktop/windows/WindowsDisplayAwake : dev/edde746/desktop/DisplayAwake {
 	public fun <init> ()V
 	public fun close ()V
 	public fun keepAwake (Z)V
 }
 
-public final class com/edde746/desktop/windows/WindowsDisplayChanges : java/lang/AutoCloseable {
-	public fun <init> (Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Lcom/edde746/desktop/DesktopLog;)V
-	public synthetic fun <init> (Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Lcom/edde746/desktop/DesktopLog;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+public final class dev/edde746/desktop/windows/WindowsDisplayChanges : java/lang/AutoCloseable {
+	public fun <init> (Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Ldev/edde746/desktop/DesktopLog;)V
+	public synthetic fun <init> (Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Ldev/edde746/desktop/DesktopLog;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun close ()V
 }
 
-public final class com/edde746/desktop/windows/WindowsKnownFolders {
-	public static final field INSTANCE Lcom/edde746/desktop/windows/WindowsKnownFolders;
+public final class dev/edde746/desktop/windows/WindowsKnownFolders {
+	public static final field INSTANCE Ldev/edde746/desktop/windows/WindowsKnownFolders;
 	public final fun documents ()Ljava/nio/file/Path;
 	public final fun videos ()Ljava/nio/file/Path;
 }
 
-public final class com/edde746/desktop/windows/WindowsLocale {
-	public static final field INSTANCE Lcom/edde746/desktop/windows/WindowsLocale;
+public final class dev/edde746/desktop/windows/WindowsLocale {
+	public static final field INSTANCE Ldev/edde746/desktop/windows/WindowsLocale;
 	public final fun preferredLanguages ()Ljava/util/List;
 	public final fun region ()Ljava/lang/String;
 }
 
-public final class com/edde746/desktop/windows/WindowsMediaControls : com/edde746/desktop/MediaSession {
-	public fun <init> (Lcom/edde746/desktop/ArtworkLoader;Lkotlin/jvm/functions/Function0;Ljava/util/concurrent/Executor;Lcom/edde746/desktop/DesktopLog;)V
-	public synthetic fun <init> (Lcom/edde746/desktop/ArtworkLoader;Lkotlin/jvm/functions/Function0;Ljava/util/concurrent/Executor;Lcom/edde746/desktop/DesktopLog;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+public final class dev/edde746/desktop/windows/WindowsMediaControls : dev/edde746/desktop/MediaSession {
+	public fun <init> (Ldev/edde746/desktop/ArtworkLoader;Lkotlin/jvm/functions/Function0;Ljava/util/concurrent/Executor;Ldev/edde746/desktop/DesktopLog;)V
+	public synthetic fun <init> (Ldev/edde746/desktop/ArtworkLoader;Lkotlin/jvm/functions/Function0;Ljava/util/concurrent/Executor;Ldev/edde746/desktop/DesktopLog;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun close ()V
 	public fun hide ()V
-	public fun show (Lcom/edde746/desktop/MediaState;Lkotlin/jvm/functions/Function1;)V
+	public fun show (Ldev/edde746/desktop/MediaState;Lkotlin/jvm/functions/Function1;)V
 }
 
