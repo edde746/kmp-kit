@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
  * while it can go that way; at its top or bottom they move focus on, as from any control. Place it on the block only
  * while its content is taller than its room, before the block's scroll.
  */
-fun Modifier.remoteScroll(scroll: ScrollState, scope: CoroutineScope, shape: Shape): Modifier =
+public fun Modifier.remoteScroll(scroll: ScrollState, scope: CoroutineScope, shape: Shape): Modifier =
     focusGrowth(shape, ring = true, grows = false)
         .onKeyEvent { event ->
             if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
@@ -49,11 +49,11 @@ fun Modifier.remoteScroll(scroll: ScrollState, scope: CoroutineScope, shape: Sha
  * while it fits its room) focus moves on. Place it before the column's scroll.
  */
 @Composable
-fun Modifier.scrollPastControls(scroll: ScrollState): Modifier = scrollPastControls(scroll) { scroll.viewportSize }
+public fun Modifier.scrollPastControls(scroll: ScrollState): Modifier = scrollPastControls(scroll) { scroll.viewportSize }
 
 /** [scrollPastControls] for a lazy column: place it on the column itself. */
 @Composable
-fun Modifier.scrollPastControls(list: LazyListState): Modifier = scrollPastControls(list) { list.layoutInfo.viewportSize.height }
+public fun Modifier.scrollPastControls(list: LazyListState): Modifier = scrollPastControls(list) { list.layoutInfo.viewportSize.height }
 
 @Composable
 private fun Modifier.scrollPastControls(scroll: ScrollableState, viewport: () -> Int): Modifier {

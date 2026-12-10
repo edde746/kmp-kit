@@ -10,11 +10,15 @@ plugins {
 }
 
 kotlin {
+    explicitApi()
     jvmToolchain(27)
 
     android {
         namespace = "com.edde746.focus"
+        // Compose UI and Foundation 1.12, which this library's API exposes, require compileSdk 37 of their consumers
+        // (their AARs' minCompileSdk); the library itself asks for nothing newer.
         compileSdk = 37
+        aarMetadata { minCompileSdk = 37 }
         minSdk = 26
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
     }
