@@ -29,7 +29,8 @@ public class TraktLists internal constructor(private val gate: TraktPublicGate) 
      * its movies and shows, or only those of its [TrackerCatalog.type], in the list's order.
      */
     override suspend fun page(catalog: TrackerCatalog, cursor: String?): TrackerCatalogPage {
-        if (catalog.kind != TrackerCatalog.Kind.PUBLIC_LIST || catalog.id.toLongOrNull() == null) {
+        val id = catalog.id.toLongOrNull()?.takeIf { it > 0 }
+        if (catalog.kind != TrackerCatalog.Kind.PUBLIC_LIST || id == null) {
             throw TrackerException.Unsupported(service, "${catalog.kind} row")
         }
         val page = cursor?.toIntOrNull()?.coerceAtLeast(1) ?: 1
@@ -38,7 +39,7 @@ public class TraktLists internal constructor(private val gate: TraktPublicGate) 
             CatalogType.SERIES -> "show"
             null -> "movie,show"
         }
-        val response = gate.get("/lists/${catalog.id}/items/$types?${TraktCatalog.EXTENDED}&page=$page&limit=${TraktCatalog.WATCHLIST_LIMIT}")
+        val response = gate.get("/lists/$id/items/$types?${TraktCatalog.EXTENDED}&page=$page&limit=${TraktCatalog.WATCHLIST_LIMIT}")
         return TraktCatalog.paged(response, page) { TraktCatalog.watchlistEntry(it) }
     }
 

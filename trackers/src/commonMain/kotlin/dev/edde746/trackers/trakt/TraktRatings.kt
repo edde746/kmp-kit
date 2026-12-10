@@ -27,7 +27,9 @@ internal class TraktRatings(private val api: TraktApi) : TrackerRatingsSource {
 
     override suspend fun ratings(title: RatingTitle): List<TitleRating> {
         val kind = if (title.movie) "movie" else "show"
-        val id = title.trakt?.toString() ?: title.traktSlug?.takeIf { it.isNotBlank() }?.encodeURLPathPart() ?: title.ids.imdbId
+        // A slug is one path segment: encoded, and never a dot segment that would climb out of `/{kind}s/`.
+        val slug = title.traktSlug?.takeIf { it.isNotBlank() && it.trim('.').isNotEmpty() }?.encodeURLPathPart()
+        val id = title.trakt?.takeIf { it > 0 }?.toString() ?: slug ?: title.ids.imdbId
             ?: lookup(title, kind) ?: return emptyList()
         val answer = getOrNull("/${kind}s/$id/ratings")?.jsonObject() ?: return emptyList()
         return listOfNotNull(parse(answer))

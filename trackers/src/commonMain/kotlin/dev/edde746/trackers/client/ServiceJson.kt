@@ -1,6 +1,7 @@
 package dev.edde746.trackers.client
 
 import dev.edde746.trackers.ExternalIds
+import dev.edde746.trackers.catalog.CatalogItems
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -57,8 +58,8 @@ internal fun JsonObjectBuilder.putIfNotNull(key: String, value: Number?) {
     if (value != null) put(key, value)
 }
 
-/** [ExternalIds.imdb] when it isn't blank: what a request may carry. */
-internal val ExternalIds.imdbId: String? get() = imdb?.takeIf { it.isNotBlank() }
+/** [ExternalIds.imdb] when it is an IMDb title id: the only form a request carries or a row is named by. */
+internal val ExternalIds.imdbId: String? get() = CatalogItems.imdb(imdb)
 
 /** `{"imdb": …, "tmdb": …, "tvdb": …}` with the ids [ids] has: the id block Trakt takes. */
 internal fun ExternalIds.toJson(): JsonObject = buildJsonObject {
