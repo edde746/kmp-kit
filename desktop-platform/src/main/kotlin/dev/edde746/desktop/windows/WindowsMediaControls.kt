@@ -79,12 +79,12 @@ public class WindowsMediaControls(
      * a playback that starts before the window is up gets them from its next update.
      */
     override fun show(state: MediaState, onCommand: (MediaCommand) -> Unit) {
-        val playback = commands.attach(onCommand) ?: return
+        val show = commands.attach(onCommand) ?: return
         val hwnd = window()
         post {
-            if (!commands.shows(playback)) return@post // a hide or close came since
+            if (!commands.publishes(show)) return@post // a hide, a close or a later show came since
             if (controls == null && hwnd != 0L) attach(hwnd)
-            apply(state, playback)
+            apply(state, show.playback)
         }
     }
 

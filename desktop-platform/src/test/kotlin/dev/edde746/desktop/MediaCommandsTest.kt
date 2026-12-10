@@ -26,7 +26,7 @@ class MediaCommandsTest {
         val ran = LinkedBlockingQueue<Pair<String, String>>()
         commands.attach { ran += "first" to Thread.currentThread().name }
         val shown = commands.attach { ran += "second $it" to Thread.currentThread().name }!!
-        commands.deliver(MediaCommand.Pause, shown)
+        commands.deliver(MediaCommand.Pause, shown.playback)
         assertEquals("second Pause" to "app-ui", ran.poll(5, TimeUnit.SECONDS))
     }
 
@@ -40,8 +40,8 @@ class MediaCommandsTest {
             release.await()
             ran += it
         }
-        commands.deliver(MediaCommand.Play, shown!!)
-        commands.deliver(MediaCommand.Next, shown)
+        commands.deliver(MediaCommand.Play, shown!!.playback)
+        commands.deliver(MediaCommand.Next, shown.playback)
         assertTrue(entered.await(5, TimeUnit.SECONDS))
         // hide() from another thread while the handler runs the first command: it doesn't wait for it, and the second,
         // queued on the dispatcher, never reaches the handler.
@@ -66,7 +66,7 @@ class MediaCommandsTest {
                 }.get(5, TimeUnit.SECONDS)
                 done += "handled $it"
             }
-            commands.deliver(MediaCommand.Stop, shown!!)
+            commands.deliver(MediaCommand.Stop, shown!!.playback)
             assertEquals("handled Stop", done.poll(10, TimeUnit.SECONDS))
         } finally {
             player.shutdownNow()
@@ -80,8 +80,8 @@ class MediaCommandsTest {
             ran += it
             commands.detach()
         }
-        commands.deliver(MediaCommand.Stop, shown!!)
-        commands.deliver(MediaCommand.Play, shown)
+        commands.deliver(MediaCommand.Stop, shown!!.playback)
+        commands.deliver(MediaCommand.Play, shown.playback)
         assertEquals(MediaCommand.Stop, ran.poll(5, TimeUnit.SECONDS))
         assertNull(ran.poll(300, TimeUnit.MILLISECONDS))
     }
@@ -92,7 +92,7 @@ class MediaCommandsTest {
         val manual = MediaCommands({ queued += it }, { _, _, _, _ -> }, "test")
         val ran = mutableListOf<String>()
         val shown = manual.attach { ran += "old $it" }!!
-        manual.deliver(MediaCommand.Stop, shown)
+        manual.deliver(MediaCommand.Stop, shown.playback)
         manual.detach()
         manual.attach { ran += "new $it" }
         while (queued.isNotEmpty()) queued.removeFirst().run()
@@ -108,11 +108,11 @@ class MediaCommandsTest {
         manual.detach()
         // The OS's controls still show the hidden playback: the native hide hasn't run. One command comes before the
         // next show, one after it attached but before its controls are published.
-        manual.deliver(MediaCommand.Stop, old)
+        manual.deliver(MediaCommand.Stop, old.playback)
         val next = manual.attach { ran += "new $it" }!!
-        manual.deliver(MediaCommand.Next, old)
+        manual.deliver(MediaCommand.Next, old.playback)
         // The next show's controls are up.
-        manual.deliver(MediaCommand.Pause, next)
+        manual.deliver(MediaCommand.Pause, next.playback)
         while (queued.isNotEmpty()) queued.removeFirst().run()
         assertEquals(listOf("new Pause"), ran)
     }
@@ -127,9 +127,9 @@ class MediaCommandsTest {
             manual.close()
             if (showFirst) {
                 assertNull(manual.attach { ran += "after close $it" }, "a show after close attaches nothing")
-                manual.deliver(MediaCommand.Pause, shown)
+                manual.deliver(MediaCommand.Pause, shown.playback)
             } else {
-                manual.deliver(MediaCommand.Pause, shown)
+                manual.deliver(MediaCommand.Pause, shown.playback)
                 assertNull(manual.attach { ran += "after close $it" }, "a show after close attaches nothing")
             }
             while (queued.isNotEmpty()) queued.removeFirst().run()
@@ -143,7 +143,7 @@ class MediaCommandsTest {
         val showThenHide = MediaCommands({ it.run() }, { _, _, _, _ -> }, "test")
         val shown = showThenHide.attach { }!!
         val hidden = showThenHide.detach()
-        assertFalse(showThenHide.shows(shown), "a show's work posted after the hide that overtook it")
+        assertFalse(showThenHide.publishes(shown), "a show's work posted after the hide that overtook it")
         assertTrue(showThenHide.hides(hidden))
 
         val hideThenShow = MediaCommands({ it.run() }, { _, _, _, _ -> }, "test")
@@ -151,11 +151,23 @@ class MediaCommandsTest {
         val token = hideThenShow.detach()
         val next = hideThenShow.attach { }!!
         assertFalse(hideThenShow.hides(token), "a hide's work posted after the show that overtook it")
-        assertTrue(hideThenShow.shows(next))
+        assertTrue(hideThenShow.publishes(next))
 
         hideThenShow.close()
-        assertFalse(hideThenShow.shows(next), "a show's work queued before close")
+        assertFalse(hideThenShow.publishes(next), "a show's work queued before close")
         assertFalse(hideThenShow.hides(token))
+    }
+
+    /** Two refreshes of one playback whose work reaches the session's thread out of order: the older one is dropped. */
+    @Test
+    fun anOlderRefreshPostedAfterANewerOneIsDropped() {
+        val session = MediaCommands({ it.run() }, { _, _, _, _ -> }, "test")
+        val older = session.attach { }!!
+        val newer = session.attach { }!!
+        assertTrue(session.publishes(newer))
+        assertFalse(session.publishes(older), "the older refresh, delayed past the newer one")
+        val latest = session.attach { }!!
+        assertTrue(session.publishes(latest), "a refresh after them still comes through")
     }
 
     @Test
@@ -177,7 +189,7 @@ class MediaCommandsTest {
         val manual = MediaCommands({ queued += it }, { _, _, _, _ -> }, "test")
         val ran = mutableListOf<String>()
         val shown = manual.attach { ran += "first $it" }!!
-        manual.deliver(MediaCommand.Pause, shown)
+        manual.deliver(MediaCommand.Pause, shown.playback)
         manual.attach { ran += "refreshed $it" }
         while (queued.isNotEmpty()) queued.removeFirst().run()
         assertEquals(listOf("refreshed Pause"), ran)
@@ -190,8 +202,8 @@ class MediaCommandsTest {
             if (it == MediaCommand.Play) throw AssertionError("the app's handler")
             ran += it
         }
-        commands.deliver(MediaCommand.Play, shown!!)
-        commands.deliver(MediaCommand.Pause, shown)
+        commands.deliver(MediaCommand.Play, shown!!.playback)
+        commands.deliver(MediaCommand.Pause, shown.playback)
         assertEquals(MediaCommand.Pause, ran.poll(5, TimeUnit.SECONDS))
         assertEquals("the app's handler", logged.poll(5, TimeUnit.SECONDS)?.message)
     }
