@@ -26,6 +26,8 @@ import kotlinx.serialization.json.put
 internal class AnilistTracker(private val api: AnilistApi) : AnimeListTracker() {
     override val service: TrackerService get() = TrackerService.ANILIST
 
+    override val log: Log get() = api.log
+
     override fun animeId(anime: AnimeIds?): Int? = anime?.anilist
 
     /**
@@ -68,7 +70,7 @@ internal class AnilistTracker(private val api: AnilistApi) : AnimeListTracker() 
             if (rewatchCount != null) put("repeat", rewatchCount)
         }
         api.query(if (rewatchCount == null) SAVE_PROGRESS else SAVE_PROGRESS_AND_REPEAT, variables)
-        Log.d(TAG) { "anilist: list entry $animeId at $progress, $status" }
+        log.d { "anilist: list entry $animeId at $progress, $status" }
     }
 
     override suspend fun saveScore(animeId: Int, score: Int) {
@@ -88,8 +90,6 @@ internal class AnilistTracker(private val api: AnilistApi) : AnimeListTracker() 
     }
 
     private companion object {
-        const val TAG = "trackers"
-
         val SNAPSHOT = """
             query(${'$'}mediaId: Int) {
               Media(id: ${'$'}mediaId, type: ANIME) {

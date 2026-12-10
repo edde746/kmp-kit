@@ -1,8 +1,7 @@
 package com.edde746.trackers.client
 
-import com.edde746.trackers.Log
-import com.edde746.trackers.client.readBody
 import com.edde746.trackers.ApiFailureCategory
+import com.edde746.trackers.Log
 import com.edde746.trackers.TrackerCredentials
 import com.edde746.trackers.TrackerException
 import com.edde746.trackers.TrackerService
@@ -43,20 +42,23 @@ import kotlinx.serialization.json.JsonObject
  * [TrackerException.Api]. An accepted answer whose body the call can't read ([Response.json]) is
  * [TrackerException.Api] with [ApiFailureCategory.UNREADABLE], never an empty answer.
  *
- * Every body is read as it streams in, at most [maxBodyBytes] of it (the provider's caller sets it: an app reading
- * whole lists needs far more than a server refreshing tokens); a longer one fails as [TrackerException.Network].
+ * Every body is read as it streams in, at most [maxBodyBytes] of it (the app sets it: an app reading whole lists needs
+ * far more than a server refreshing tokens); a longer one fails as [TrackerException.Network].
+ *
+ * Requests go through the app's [http] client as it is configured; a request that must not follow redirects goes
+ * through a client of its own on the same engine, closed when it is answered, so the library never keeps a client.
+ * Every request names the app as [userAgent], where there is one (Simkl and MDBList ask apps to).
  *
  * Logs carry the service, method, path and status only: never a query string, header or body.
  */
 internal class TrackerHttp(
     private val http: HttpClient,
     val service: TrackerService,
-    private val timeSource: TimeSource = TimeSource.Monotonic,
+    val timeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic,
     private val maxBodyBytes: Long,
+    private val userAgent: String? = null,
+    val log: Log = Log(com.edde746.trackers.TrackerLogger.NONE),
 ) {
-    /** [http] leaving redirects unfollowed (the same engine and plugins), made on first use. */
-    private val unredirected: HttpClient by lazy { http.config { followRedirects = false } }
-
     /** What a 401 on an authenticated request means for the service's tokens. */
     enum class Unauthorized {
         /** Refresh the token once for every caller at a time, then retry once (Trakt, Simkl, MDBList, MyAnimeList). */
@@ -73,7 +75,7 @@ internal class TrackerHttp(
     }
 
     /** One answer to [request] (method and path, for the log) from [service]. */
-    class Response(val service: TrackerService, val request: String, val status: Int, val headers: Headers, val text: String) {
+    class Response(val service: TrackerService, val request: String, val status: Int, val headers: Headers, val text: String, private val log: Log) {
         /** The body as JSON. @throws TrackerException.Api ([ApiFailureCategory.UNREADABLE]) when it is empty or isn't JSON. */
         fun json(): JsonElement = parsed() ?: throw unreadable("JSON")
 
@@ -100,7 +102,7 @@ internal class TrackerHttp(
         }
 
         private fun logUnreadable(expected: String) {
-            Log.w(TAG) { "${service.id} $request: the HTTP $status answer isn't $expected" }
+            log.w { "${service.id} $request: the HTTP $status answer isn't $expected" }
         }
 
         private fun parsed(): JsonElement? = if (text.isBlank()) null else try {
@@ -113,10 +115,10 @@ internal class TrackerHttp(
     }
 
     /**
-     * One request outside an account's credentials (sign-in, refresh, revoke, the username lookup right after
-     * sign-in with [bearer], public data): whatever the service answers.
+     * One request outside an account's credentials (sign-in, refresh, revoke, the account lookup right after sign-in
+     * with [bearer], public data): whatever the service answers. With [followRedirects] off, a redirect is the answer.
      *
-     * @throws TrackerException.Network when it times out or never gets an answer.
+     * @throws TrackerException.Network when it times out ([RequestTimeout] its cause) or never gets an answer.
      */
     suspend fun send(
         method: HttpMethod,
@@ -125,12 +127,12 @@ internal class TrackerHttp(
         body: Body? = null,
         timeout: Duration = REQUEST_TIMEOUT,
         bearer: String? = null,
-    ): Response = exchange(method, url, headers, body, bearer, timeout, http)
+        followRedirects: Boolean = true,
+    ): Response = exchange(method, url, headers, body, bearer, timeout, followRedirects)
 
     /**
      * One request as the account behind [credentials], with the 401 rule of [unauthorized]. Answers a status in
-     * [accept]; anything else throws. With [followRedirects] off, a redirect is the answer (its `Location` is what
-     * Simkl's `/redirect` tells).
+     * [accept]; anything else throws.
      *
      * @throws TrackerException.Auth the session is dead or couldn't be refreshed.
      * @throws TrackerException.RateLimited HTTP 429.
@@ -147,19 +149,17 @@ internal class TrackerHttp(
         body: Body? = null,
         accept: (Int) -> Boolean = { isOk(it) },
         timeout: Duration = REQUEST_TIMEOUT,
-        followRedirects: Boolean = true,
     ): Response {
-        val client = if (followRedirects) http else unredirected
         val token = credentials.accessToken()
-        var response = exchange(method, url, headers, body, token, timeout, client)
+        var response = exchange(method, url, headers, body, token, timeout, followRedirects = true)
         if (response.status == 401) {
             when (unauthorized) {
                 Unauthorized.REFRESH -> {
                     val refreshed = credentials.refreshAfterUnauthorized(token)
-                    response = exchange(method, url, headers, body, refreshed, timeout, client)
+                    response = exchange(method, url, headers, body, refreshed, timeout, followRedirects = true)
                 }
                 Unauthorized.INVALIDATE -> {
-                    Log.w(TAG) { "${service.id}: session refused (401), signing the account out" }
+                    log.w { "${service.id}: session refused (401), signing the account out" }
                     credentials.invalidate(token)
                     throw TrackerException.Auth(service, "session refused", 401, permanent = true)
                 }
@@ -184,40 +184,59 @@ internal class TrackerHttp(
         body: Body?,
         bearer: String?,
         timeout: Duration,
-        client: HttpClient,
+        followRedirects: Boolean,
     ): Response {
+        require(method in METHODS) { "unsupported HTTP method ${method.value}" }
         val started = timeSource.markNow()
         val response = try {
-            withTimeoutOrNull(timeout) {
-                val answer = client.prepareRequest(url) {
-                    this.method = method
-                    expectSuccess = false
-                    header(HttpHeaders.Accept, ContentType.Application.Json.toString())
-                    for ((name, value) in headers) header(name, value)
-                    if (bearer != null) header(HttpHeaders.Authorization, "Bearer $bearer")
-                    when (body) {
-                        is Body.Json -> setBody(TextContent(body.element.toString(), ContentType.Application.Json))
-                        // A bare `application/x-www-form-urlencoded`: MDBList's OAuth endpoints answer 400 to Ktor's
-                        // form content type, which adds `; charset=UTF-8`.
-                        is Body.Form -> setBody(
-                            TextContent(Parameters.build { body.fields.forEach { (k, v) -> append(k, v) } }.formUrlEncode(), ContentType.Application.FormUrlEncoded),
-                        )
-                        null -> Unit
-                    }
-                }
-                answer.execute { Response(service, "${method.value} ${pathOf(url)}", it.status.value, it.headers, text(it, method, url)) }
-            } ?: throw TrackerException.Network(service, RequestTimeout(timeout))
+            if (followRedirects) {
+                request(http, method, url, headers, body, bearer, timeout)
+            } else {
+                // The app's client keeps its own redirect rule; this request's client shares its engine (not closed with it).
+                HttpClient(http.engine) { this.followRedirects = false }.use { request(it, method, url, headers, body, bearer, timeout) }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: TrackerException) {
             throw e
         } catch (e: Exception) {
-            Log.d(TAG) { "${service.id} ${method.value} ${pathOf(url)} failed: ${e::class.simpleName}" }
+            log.d { "${service.id} ${method.value} ${pathOf(url)} failed: ${e::class.simpleName}" }
             throw TrackerException.Network(service, e)
         }
-        Log.d(TAG) { "${service.id} ${method.value} ${pathOf(url)} -> ${response.status} (${started.elapsedNow().inWholeMilliseconds} ms)" }
+        log.d { "${service.id} ${method.value} ${pathOf(url)} -> ${response.status} (${started.elapsedNow().inWholeMilliseconds} ms)" }
         return response
     }
+
+    private suspend fun request(
+        client: HttpClient,
+        method: HttpMethod,
+        url: String,
+        headers: Map<String, String>,
+        body: Body?,
+        bearer: String?,
+        timeout: Duration,
+    ): Response = withTimeoutOrNull(timeout) {
+        // A JSON body goes as the caller's `Content-Type` when it names one, else as application/json.
+        val contentType = headers.entries.firstOrNull { it.key.equals(HttpHeaders.ContentType, ignoreCase = true) }?.value
+        val answer = client.prepareRequest(url) {
+            this.method = method
+            expectSuccess = false
+            header(HttpHeaders.Accept, ContentType.Application.Json.toString())
+            if (userAgent != null) header(HttpHeaders.UserAgent, userAgent)
+            for ((name, value) in headers) if (!name.equals(HttpHeaders.ContentType, ignoreCase = true)) header(name, value)
+            if (bearer != null) header(HttpHeaders.Authorization, "Bearer $bearer")
+            when (body) {
+                is Body.Json -> setBody(TextContent(body.element.toString(), contentType?.let(ContentType::parse) ?: ContentType.Application.Json))
+                // A bare `application/x-www-form-urlencoded`: MDBList's OAuth endpoints answer 400 to Ktor's
+                // form content type, which adds `; charset=UTF-8`.
+                is Body.Form -> setBody(
+                    TextContent(Parameters.build { body.fields.forEach { (k, v) -> append(k, v) } }.formUrlEncode(), ContentType.Application.FormUrlEncoded),
+                )
+                null -> Unit
+            }
+        }
+        answer.execute { Response(service, "${method.value} ${pathOf(url)}", it.status.value, it.headers, text(it, method, url), log) }
+    } ?: throw TrackerException.Network(service, RequestTimeout(timeout))
 
     /** [answer]'s body, read as it streams in; past [maxBodyBytes] a failure naming the request and the cap. */
     private suspend fun text(answer: HttpResponse, method: HttpMethod, url: String): String {
@@ -226,15 +245,17 @@ internal class TrackerHttp(
         return body.readString()
     }
 
-    private class RequestTimeout(timeout: Duration) : Exception("no answer within $timeout")
+    /** The cause of a [TrackerException.Network] for a request that got no answer within its timeout. */
+    class RequestTimeout(timeout: Duration) : Exception("no answer within $timeout")
 
     companion object {
-        private const val TAG = "trackers"
-
         val REQUEST_TIMEOUT: Duration = 20.seconds
         val AUTH_TIMEOUT: Duration = 15.seconds
         val REFRESH_TIMEOUT: Duration = 15.seconds
         val REVOKE_TIMEOUT: Duration = 10.seconds
+
+        /** The methods the trackers' APIs take. */
+        private val METHODS = setOf(HttpMethod.Get, HttpMethod.Post, HttpMethod.Put, HttpMethod.Patch, HttpMethod.Delete)
 
         private val lenient = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -251,7 +272,7 @@ internal class TrackerHttp(
         const val MAX_RETRY_AFTER_SECONDS = 25L * 60 * 60
 
         /** The path of [url] without its query: what logs may show. */
-        private fun pathOf(url: String): String = url.substringBefore('?').substringAfter("://").let { rest ->
+        fun pathOf(url: String): String = url.substringBefore('?').substringAfter("://").let { rest ->
             rest.indexOf('/').let { if (it < 0) "/" else rest.substring(it) }
         }
     }

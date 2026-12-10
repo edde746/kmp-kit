@@ -3,6 +3,8 @@ package com.edde746.trackers.trakt
 import com.edde746.trackers.TrackerException
 import com.edde746.trackers.TrackerService
 import com.edde746.trackers.client.TrackerHttp
+import com.edde746.trackers.client.imdbId
+import io.ktor.http.encodeURLPathPart
 import com.edde746.trackers.client.flexibleDouble
 import com.edde746.trackers.client.flexibleLong
 import com.edde746.trackers.client.obj
@@ -16,15 +18,17 @@ import kotlinx.serialization.json.JsonElement
 
 /**
  * Trakt's community score for a title (docs.trakt.tv, "Get movie ratings" / "Get show ratings": the average rating
- * from 0 to 10 and its votes), shown as Trakt shows it, a percentage. `/movies/{id}/ratings` takes an IMDb id; a
- * title with only a TMDB or TVDB id is first looked up (`/search/{tmdb|tvdb}/{id}`, "ID Lookup") for its Trakt id.
+ * from 0 to 10 and its votes), shown as Trakt shows it, a percentage. `/{movies|shows}/{id}/ratings` takes a Trakt id,
+ * slug or IMDb id; a title known only by its TMDB (or a show's TVDB) id is first looked up (`/search/{tmdb|tvdb}/{id}`,
+ * "ID Lookup") for its Trakt id.
  */
 internal class TraktRatings(private val api: TraktApi) : TrackerRatingsSource {
     override val service: TrackerService get() = TrackerService.TRAKT
 
     override suspend fun ratings(title: RatingTitle): List<TitleRating> {
         val kind = if (title.movie) "movie" else "show"
-        val id = title.ids.imdb ?: lookup(title, kind) ?: return emptyList()
+        val id = title.trakt?.toString() ?: title.traktSlug?.takeIf { it.isNotBlank() }?.encodeURLPathPart() ?: title.ids.imdbId
+            ?: lookup(title, kind) ?: return emptyList()
         val answer = getOrNull("/${kind}s/$id/ratings")?.jsonObject() ?: return emptyList()
         return listOfNotNull(parse(answer))
     }

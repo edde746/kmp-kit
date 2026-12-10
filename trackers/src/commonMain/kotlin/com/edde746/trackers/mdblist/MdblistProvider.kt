@@ -3,6 +3,7 @@ package com.edde746.trackers.mdblist
 import com.edde746.trackers.DeviceCodeGrant
 import com.edde746.trackers.DevicePoll
 import com.edde746.trackers.ExternalIds
+import com.edde746.trackers.SignedInAccount
 import com.edde746.trackers.TokenRefresher
 import com.edde746.trackers.Tracker
 import com.edde746.trackers.TrackerCredentials
@@ -10,16 +11,17 @@ import com.edde746.trackers.TrackerException
 import com.edde746.trackers.TrackerProvider
 import com.edde746.trackers.TrackerService
 import com.edde746.trackers.TrackerSession
+import com.edde746.trackers.TrackerSetup
 import com.edde746.trackers.TrackerSignIn
 import com.edde746.trackers.catalog.TrackerCatalogProvider
 import com.edde746.trackers.catalog.TrackerCatalogSource
 import com.edde746.trackers.client.TokenAnswers
 import com.edde746.trackers.client.TrackerHttp
+import com.edde746.trackers.client.imdbId
 import com.edde746.trackers.client.obj
 import com.edde746.trackers.client.string
 import com.edde746.trackers.ratings.TrackerRatingsProvider
 import com.edde746.trackers.ratings.TrackerRatingsSource
-import io.ktor.client.HttpClient
 import io.ktor.http.HttpMethod
 import kotlin.time.Clock
 import kotlinx.serialization.json.JsonObject
@@ -31,21 +33,23 @@ import kotlinx.serialization.json.put
  * history, ratings, and the watchlist and the user's lists as catalog rows.
  *
  * Access tokens last 30 days and renew through the refresh grant (api.mdblist.com/docs/authentication/). The OAuth
- * routes need their trailing slash.
+ * routes need their trailing slash. MDBList asks apps to name themselves in their `User-Agent`
+ * ([TrackerSetup.userAgent]).
  *
  * @param clientId the app's MDBList "Device Code" registration.
  */
-class MdblistProvider internal constructor(
+public class MdblistProvider internal constructor(
     private val http: TrackerHttp,
     private val clientId: String,
     private val nowEpochSeconds: () -> Long,
 ) : TrackerProvider, TrackerCatalogProvider, TrackerRatingsProvider {
-    constructor(http: HttpClient, clientId: String, maxBodyBytes: Long) :
-        this(TrackerHttp(http, TrackerService.MDBLIST, maxBodyBytes = maxBodyBytes), clientId, { Clock.System.now().epochSeconds })
+    public constructor(setup: TrackerSetup, clientId: String) :
+        this(setup.http(TrackerService.MDBLIST), clientId, { Clock.System.now().epochSeconds })
 
     override val service: TrackerService get() = TrackerService.MDBLIST
 
     override val signIn: TrackerSignIn.DeviceCode = object : TrackerSignIn.DeviceCode {
+        /** MDBList's device page fills its form from `?user_code=`. */
         override suspend fun requestCode(): DeviceCodeGrant {
             val response = http.send(
                 HttpMethod.Post,
@@ -53,7 +57,7 @@ class MdblistProvider internal constructor(
                 body = TrackerHttp.Body.Form(listOf("client_id" to clientId, "scope" to SCOPE)),
                 timeout = TrackerHttp.AUTH_TIMEOUT,
             )
-            return TokenAnswers.deviceCodeGrant(service, response, VERIFICATION_URL, DEFAULT_EXPIRES_IN)
+            return TokenAnswers.deviceCodeGrant(service, response, VERIFICATION_URL, DEFAULT_EXPIRES_IN, prefill = true)
         }
 
         /**
@@ -71,20 +75,20 @@ class MdblistProvider internal constructor(
                     timeout = TrackerHttp.AUTH_TIMEOUT,
                 )
             } catch (e: TrackerException.Network) {
-                return DevicePoll.Pending
+                return DevicePoll.SlowDown()
             }
-            return TokenAnswers.devicePoll(service, response, expiredCodes = setOf("expired_token", "device_not_found"))
+            return TokenAnswers.devicePoll(http, response, expiredCodes = setOf("expired_token", "device_not_found"))
         }
 
         override suspend fun session(token: JsonObject): TrackerSession {
-            val session = try {
-                TokenAnswers.session(service, token, nowEpochSeconds(), refreshable = true)
-            } catch (e: TrackerException.Auth) {
-                throw TrackerException.SignIn(service, e.message.orEmpty())
-            }
-            val username = TokenAnswers.username(http, "$API/user", session.accessToken) { user -> user.obj?.get("username").string }
-            return session.copy(username = username)
+            val session = TokenAnswers.signInSession(service, token, nowEpochSeconds())
+            return session.copy(username = account(session)?.username)
         }
+
+        /** `GET /user`: the username; no account id. */
+        override suspend fun account(session: TrackerSession): SignedInAccount? =
+            TokenAnswers.username(http, "$API/user", session.accessToken) { user -> user.obj?.get("username").string }
+                ?.let { SignedInAccount(it, id = null) }
     }
 
     /** A public client: the refresh carries the client id only. */
@@ -97,7 +101,7 @@ class MdblistProvider internal constructor(
             body = TrackerHttp.Body.Form(listOf("grant_type" to "refresh_token", "refresh_token" to refreshToken, "client_id" to clientId)),
             timeout = TrackerHttp.REFRESH_TIMEOUT,
         )
-        if (response.status != 200) throw TokenAnswers.refreshFailure(service, response.status)
+        if (response.status != 200) throw TokenAnswers.refreshFailure(http, response.status)
         TokenAnswers.session(service, response.fields(), nowEpochSeconds(), refreshable = true, username = session.username)
     }
 
@@ -109,7 +113,7 @@ class MdblistProvider internal constructor(
 
     // The grant ends with its refresh token: MDBList answers 200 to revoking an access token but goes on accepting it
     // until it expires (seen 2026-10-07), while a revoked refresh token no longer refreshes.
-    override suspend fun revoke(session: TrackerSession) = TokenAnswers.revokeQuietly(service) {
+    override suspend fun revoke(session: TrackerSession): Unit = TokenAnswers.revokeQuietly(http) {
         http.send(
             HttpMethod.Post,
             "$API/oauth/revoke_token/",
@@ -132,9 +136,11 @@ class MdblistProvider internal constructor(
 
 /**
  * The account's authenticated MDBList calls. The token rides the `Authorization` header, never the `?apikey=` query
- * form, so credentials never enter a URL. the scrobble endpoints answer 201, the sync endpoints 200.
+ * form, so credentials never enter a URL. The scrobble endpoints answer 201, the sync endpoints 200.
  */
 internal class MdblistApi(private val http: TrackerHttp, private val credentials: TrackerCredentials) {
+    val log get() = http.log
+
     suspend fun get(path: String): TrackerHttp.Response =
         http.authorized(credentials, TrackerHttp.Unauthorized.REFRESH, HttpMethod.Get, MdblistProvider.API + path, accept = { isOk(it) })
 
@@ -148,6 +154,6 @@ internal class MdblistApi(private val http: TrackerHttp, private val credentials
 
 /** MDBList's id block for an item: IMDb and TMDB, never TVDB; `null` without either. */
 internal fun mdblistIds(external: ExternalIds): JsonObject? = buildJsonObject {
-    external.imdb?.let { put("imdb", it) }
+    external.imdbId?.let { put("imdb", it) }
     external.tmdb?.let { put("tmdb", it) }
 }.takeIf { it.isNotEmpty() }

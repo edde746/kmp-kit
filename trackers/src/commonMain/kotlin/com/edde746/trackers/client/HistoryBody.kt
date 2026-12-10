@@ -31,7 +31,7 @@ internal fun historyBody(
     // Show ids → season → episode number → the episode's item, in first-seen order.
     val shows = LinkedHashMap<JsonObject, LinkedHashMap<Int, LinkedHashMap<Int, JsonObject>>>()
     for ((context, watchedAt) in items) {
-        val itemIds = ids(context) ?: continue
+        val itemIds = ids(context)?.takeIf { it.isNotEmpty() } ?: continue
         val date = watchedAt?.takeIf { dated }?.toString()
         if (context.isMovie) {
             movies.getOrPut(itemIds) {

@@ -5,6 +5,7 @@ import com.edde746.trackers.ExternalIds
 import com.edde746.trackers.TrackerException
 import com.edde746.trackers.TrackerService
 import com.edde746.trackers.catalog.CatalogItem
+import com.edde746.trackers.catalog.CatalogType
 import com.edde746.trackers.catalog.CatalogItems
 import com.edde746.trackers.catalog.TrackerCatalog
 import com.edde746.trackers.catalog.TrackerCatalogPage
@@ -70,18 +71,18 @@ internal class SimklCatalog(private val api: SimklApi) : TrackerCatalogSource, T
     private fun bucket(target: WatchlistTarget): String = if (target.isMovie) "movies" else "shows"
 
     override suspend fun catalogs(): List<TrackerCatalog> = listOf(
-        TrackerCatalog(service, "plantowatch.movie", TrackerCatalog.Kind.PLAN_TO_WATCH, TrackerCatalog.MOVIE),
-        TrackerCatalog(service, "plantowatch.series", TrackerCatalog.Kind.PLAN_TO_WATCH, TrackerCatalog.SERIES),
+        TrackerCatalog(service, "plantowatch.movie", TrackerCatalog.Kind.PLAN_TO_WATCH, CatalogType.MOVIE),
+        TrackerCatalog(service, "plantowatch.series", TrackerCatalog.Kind.PLAN_TO_WATCH, CatalogType.SERIES),
     )
 
     override suspend fun page(catalog: TrackerCatalog, cursor: String?): TrackerCatalogPage {
         if (catalog.kind != TrackerCatalog.Kind.PLAN_TO_WATCH) throw TrackerException.Unsupported(service, "${catalog.kind} row")
-        val items = if (catalog.type == TrackerCatalog.MOVIE) {
-            entries("movies").mapNotNull { preview(it["movie"].obj, TrackerCatalog.MOVIE) }
+        val items = if (catalog.type == CatalogType.MOVIE) {
+            entries("movies").mapNotNull { preview(it["movie"].obj, CatalogType.MOVIE) }
         } else {
-            entries("shows").mapNotNull { preview(it["show"].obj, TrackerCatalog.SERIES) } +
+            entries("shows").mapNotNull { preview(it["show"].obj, CatalogType.SERIES) } +
                 entries("anime").mapNotNull { entry ->
-                    preview(entry["show"].obj, if (entry["anime_type"].string == "movie") TrackerCatalog.MOVIE else TrackerCatalog.SERIES)
+                    preview(entry["show"].obj, if (entry["anime_type"].string == "movie") CatalogType.MOVIE else CatalogType.SERIES)
                 }
         }
         return TrackerCatalogPage(items, next = null)
@@ -92,10 +93,10 @@ internal class SimklCatalog(private val api: SimklApi) : TrackerCatalogSource, T
 
     private companion object {
         /** A Simkl media object; ids are strings except `simkl` (api.simkl.org/conventions/standard-media-objects). */
-        fun preview(media: JsonObject?, type: String): CatalogItem? {
+        fun preview(media: JsonObject?, type: CatalogType): CatalogItem? {
             if (media == null) return null
             val ids = media["ids"].obj ?: return null
-            val external = ExternalIds(imdb = ids["imdb"].string, tmdb = CatalogItems.id(ids["tmdb"].flexibleLong))
+            val external = ExternalIds(imdb = CatalogItems.imdb(ids["imdb"].string), tmdb = CatalogItems.id(ids["tmdb"].flexibleLong))
             val anime = AnimeIds(
                 kitsu = CatalogItems.id(ids["kitsu"].flexibleLong),
                 mal = CatalogItems.id(ids["mal"].flexibleLong),

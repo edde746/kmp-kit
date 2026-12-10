@@ -4,7 +4,9 @@ import com.edde746.trackers.TrackerException
 import com.edde746.trackers.TrackerService
 import com.edde746.trackers.client.flexibleDouble
 import com.edde746.trackers.client.flexibleLong
+import com.edde746.trackers.client.imdbId
 import com.edde746.trackers.client.obj
+import io.ktor.http.encodeURLParameter
 import com.edde746.trackers.ratings.RatingSource
 import com.edde746.trackers.ratings.RatingTitle
 import com.edde746.trackers.ratings.TitleRating
@@ -39,7 +41,7 @@ internal class SimklRatings(private val api: SimklApi) : TrackerRatingsSource {
             val ids = title.ids
             val anime = title.anime
             val params = buildList {
-                ids.imdb?.let { add("imdb" to it) }
+                ids.imdbId?.let { add("imdb" to it) }
                 ids.tmdb?.let {
                     add("tmdb" to it.toString())
                     // TMDB numbers movies and shows apart.
@@ -52,7 +54,7 @@ internal class SimklRatings(private val api: SimklApi) : TrackerRatingsSource {
                 anime?.anidb?.let { add("anidb" to it.toString()) }
             }
             if (params.isEmpty()) return null
-            return (listOf("to" to "simkl") + params).joinToString("&") { (k, v) -> "$k=$v" }
+            return (listOf("to" to "simkl") + params).joinToString("&") { (k, v) -> "$k=${v.encodeURLParameter()}" }
         }
 
         /**

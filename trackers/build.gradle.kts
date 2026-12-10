@@ -11,12 +11,15 @@ plugins {
 }
 
 kotlin {
+    explicitApi()
     jvmToolchain(27)
 
     android {
         namespace = "com.edde746.trackers"
         compileSdk = 37
         minSdk = 26
+        // The module uses no Android API: an app compiling against any SDK from its minSdk on can take it.
+        aarMetadata { minCompileSdk = 26 }
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
     }
 

@@ -5,6 +5,7 @@ import com.edde746.trackers.TrackerException
 import com.edde746.trackers.TrackerService
 import com.edde746.trackers.catalog.CatalogItem
 import com.edde746.trackers.catalog.CatalogItems
+import com.edde746.trackers.catalog.CatalogType
 import com.edde746.trackers.catalog.TrackerCatalog
 import com.edde746.trackers.catalog.TrackerCatalogPage
 import com.edde746.trackers.catalog.TrackerCatalogSource
@@ -126,7 +127,7 @@ internal class AnilistCatalog(private val api: AnilistApi, private val nowEpochS
             val title = media?.get("title").obj
             val cover = media?.get("coverImage").obj
             return CatalogItem(
-                type = if (media?.get("format").string == "MOVIE") TrackerCatalog.MOVIE else TrackerCatalog.SERIES,
+                type = if (media?.get("format").string == "MOVIE") CatalogType.MOVIE else CatalogType.SERIES,
                 name = title?.get("userPreferred").string ?: title?.get("english").string ?: title?.get("romaji").string.orEmpty(),
                 anime = AnimeIds(anilist = id),
                 poster = cover?.get("extraLarge").string ?: cover?.get("large").string,

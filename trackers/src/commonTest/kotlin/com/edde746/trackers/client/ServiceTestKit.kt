@@ -1,6 +1,8 @@
 package com.edde746.trackers.client
 
+import com.edde746.trackers.Log
 import com.edde746.trackers.TrackerCredentials
+import com.edde746.trackers.TrackerLogger
 import com.edde746.trackers.TrackerException
 import com.edde746.trackers.TrackerService
 import com.edde746.trackers.catalog.CatalogItem
@@ -47,7 +49,8 @@ internal fun json(body: String, status: Int = 200, headers: Map<String, String> 
  * transport failure), and every request is kept in [requests]. The engine runs on the test scheduler, so request
  * timeouts use virtual time.
  */
-internal class ScriptedService(scope: TestScope, private val answer: (Recorded) -> Answer) {
+internal class ScriptedService(scope: TestScope, private val answer: suspend (Recorded) -> Answer) {
+    private val scheduler = scope.testScheduler
     val requests = ArrayList<Recorded>()
 
     val client = HttpClient(
@@ -73,7 +76,8 @@ internal class ScriptedService(scope: TestScope, private val answer: (Recorded) 
         ),
     )
 
-    fun http(service: TrackerService) = TrackerHttp(client, service, maxBodyBytes = MAX_ANSWER_BYTES)
+    fun http(service: TrackerService, userAgent: String? = null, logger: TrackerLogger = TrackerLogger.NONE) =
+        TrackerHttp(client, service, scheduler.timeSource, MAX_ANSWER_BYTES, userAgent, Log(logger))
 
     /** The requests to [path], in order. */
     fun to(path: String): List<Recorded> = requests.filter { it.path == path }
@@ -114,3 +118,12 @@ internal val CatalogItem.idKey: String?
     get() = ids.imdb ?: ids.tmdb?.let { "tmdb:$it" } ?: anime?.let { a ->
         a.kitsu?.let { "kitsu:$it" } ?: a.mal?.let { "mal:$it" } ?: a.anilist?.let { "anilist:$it" } ?: a.anidb?.let { "anidb:$it" }
     }
+
+/** The lines a library logged, for checking what they leave out. */
+internal class RecordingLogger : TrackerLogger {
+    val lines = ArrayList<String>()
+
+    override fun log(level: TrackerLogger.Level, message: String) {
+        lines += "$level $message"
+    }
+}

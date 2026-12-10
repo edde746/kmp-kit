@@ -19,6 +19,8 @@ import com.edde746.trackers.client.string
 internal class MalTracker(private val api: MalApi) : AnimeListTracker() {
     override val service: TrackerService get() = TrackerService.MYANIMELIST
 
+    override val log: Log get() = api.log
+
     override fun animeId(anime: AnimeIds?): Int? = anime?.mal
 
     /** Episode total and the viewer's list status in one request. */
@@ -30,8 +32,9 @@ internal class MalTracker(private val api: MalApi) : AnimeListTracker() {
             rewatching = list?.get("is_rewatching").flexibleBool,
             completed = list?.get("status").string == "completed",
             rewatchCount = list?.get("num_times_rewatched").flexibleInt ?: 0,
-            // The answer names it `num_episodes_watched`; only the update form says `num_watched_episodes`.
-            progress = list?.get("num_episodes_watched").flexibleInt ?: 0,
+            // MyAnimeList documents `num_episodes_watched` on the answer and `num_watched_episodes` on the update form,
+            // and some answers carry the latter.
+            progress = (list?.get("num_episodes_watched") ?: list?.get("num_watched_episodes")).flexibleInt ?: 0,
         )
     }
 
@@ -50,7 +53,7 @@ internal class MalTracker(private val api: MalApi) : AnimeListTracker() {
             }
         }
         api.put("/anime/$animeId/my_list_status", fields)
-        Log.d(TAG) { "mal: list entry $animeId at $progress" + if (completed) ", completed" else "" }
+        log.d { "mal: list entry $animeId at $progress" + if (completed) ", completed" else "" }
     }
 
     override suspend fun saveScore(animeId: Int, score: Int) {
@@ -60,9 +63,5 @@ internal class MalTracker(private val api: MalApi) : AnimeListTracker() {
     override suspend fun loadScore(animeId: Int): Int? {
         val anime = api.getOrNull("/anime/$animeId?fields=my_list_status")?.json().obj ?: return null
         return anime["my_list_status"].obj?.get("score").flexibleInt?.takeIf { it > 0 }
-    }
-
-    private companion object {
-        const val TAG = "trackers"
     }
 }

@@ -1,6 +1,5 @@
 package com.edde746.trackers.anilist
 
-import com.edde746.trackers.Log
 import com.edde746.trackers.ApiFailureCategory
 import com.edde746.trackers.RelayResult
 import com.edde746.trackers.TokenRefresher
@@ -10,17 +9,19 @@ import com.edde746.trackers.TrackerException
 import com.edde746.trackers.TrackerProvider
 import com.edde746.trackers.TrackerService
 import com.edde746.trackers.TrackerSession
+import com.edde746.trackers.TrackerSetup
 import com.edde746.trackers.TrackerSignIn
 import com.edde746.trackers.catalog.TrackerCatalogProvider
 import com.edde746.trackers.catalog.TrackerCatalogSource
 import com.edde746.trackers.client.TokenAnswers
 import com.edde746.trackers.client.TrackerHttp
 import com.edde746.trackers.client.arr
+import com.edde746.trackers.client.flexibleInt
 import com.edde746.trackers.client.obj
+import com.edde746.trackers.client.objects
 import com.edde746.trackers.client.string
 import com.edde746.trackers.ratings.TrackerRatingsProvider
 import com.edde746.trackers.ratings.TrackerRatingsSource
-import io.ktor.client.HttpClient
 import io.ktor.http.HttpMethod
 import kotlin.time.Clock
 import kotlinx.serialization.json.JsonObject
@@ -35,31 +36,30 @@ import kotlinx.serialization.json.put
  * AniList's tokens last a year and don't refresh: a 401 ends the session and the user signs in again. AniList has no
  * revocation endpoint.
  */
-class AnilistProvider internal constructor(
+public class AnilistProvider internal constructor(
     private val http: TrackerHttp,
     private val nowEpochSeconds: () -> Long,
 ) : TrackerProvider, TrackerCatalogProvider, TrackerRatingsProvider {
-    constructor(http: HttpClient, maxBodyBytes: Long) :
-        this(TrackerHttp(http, TrackerService.ANILIST, maxBodyBytes = maxBodyBytes), { Clock.System.now().epochSeconds })
+    public constructor(setup: TrackerSetup) : this(setup.http(TrackerService.ANILIST), { Clock.System.now().epochSeconds })
 
     override val service: TrackerService get() = TrackerService.ANILIST
 
     override val signIn: TrackerSignIn.Relay = object : TrackerSignIn.Relay {
         override suspend fun session(result: RelayResult): TrackerSession {
             val now = nowEpochSeconds()
-            val session = TrackerSession(
-                accessToken = result.accessToken,
-                expiresAt = now + (result.expiresInSeconds ?: DEFAULT_EXPIRES_IN),
-                createdAt = now,
-            )
             val username = TokenAnswers.username(
                 http,
                 API,
-                session.accessToken,
+                result.accessToken,
                 method = HttpMethod.Post,
                 body = TrackerHttp.Body.Json(buildJsonObject { put("query", "query { Viewer { name } }") }),
             ) { answer -> answer.obj?.get("data").obj?.get("Viewer").obj?.get("name").string }
-            return session.copy(username = username)
+            return TrackerSession(
+                accessToken = result.accessToken,
+                expiresAt = now + (result.expiresInSeconds ?: DEFAULT_EXPIRES_IN),
+                username = username,
+                createdAt = now,
+            )
         }
     }
 
@@ -73,12 +73,11 @@ class AnilistProvider internal constructor(
     override fun ratings(credentials: TrackerCredentials): TrackerRatingsSource = AnilistRatings(AnilistApi(http, credentials))
 
     override suspend fun revoke(session: TrackerSession) {
-        Log.d(TAG) { "anilist: no revocation endpoint, the token is only forgotten" }
+        http.log.d { "anilist: no revocation endpoint, the token is only forgotten" }
     }
 
     internal companion object {
         const val API = "https://graphql.anilist.co"
-        private const val TAG = "trackers"
 
         /** AniList's tokens last a year (the fallback when the relay omits `expiresIn`). */
         private const val DEFAULT_EXPIRES_IN = 365L * 24 * 60 * 60
@@ -86,11 +85,15 @@ class AnilistProvider internal constructor(
 }
 
 /**
- * The account's GraphQL calls. Only a 200 is success, and even a 200 may carry
- * `errors` (docs.anilist.co/guide/graphql/errors), which fail the call as [ApiFailureCategory.GRAPHQL_ERRORS]. A 401
- * signs the account out; a 429 is rate limited with `Retry-After` (docs.anilist.co/guide/rate-limiting).
+ * The account's GraphQL calls. Only a 200 is success, and even a 200 may carry `errors`
+ * (docs.anilist.co/guide/graphql/errors), which fail the call as [ApiFailureCategory.GRAPHQL_ERRORS]. A media AniList
+ * doesn't know answers HTTP 404 with a "Not Found." error, and an answer whose error says 404
+ * (`{"data":null,"errors":[{"status":404}]}`) fails the same way, as `Api` with status 404, which the callers read as
+ * "none". A 401 signs the account out; a 429 is rate limited with `Retry-After` (docs.anilist.co/guide/rate-limiting).
  */
 internal class AnilistApi(private val http: TrackerHttp, private val credentials: TrackerCredentials) {
+    val log get() = http.log
+
     /** The `data` object of [query]'s answer; an answer without one is [ApiFailureCategory.UNREADABLE]. */
     suspend fun query(query: String, variables: JsonObject? = null): JsonObject {
         val body = buildJsonObject {
@@ -106,8 +109,10 @@ internal class AnilistApi(private val http: TrackerHttp, private val credentials
             accept = { it == 200 },
         )
         val answer = response.jsonObject()
-        if (!answer["errors"].arr.isNullOrEmpty()) {
-            throw TrackerException.Api(TrackerService.ANILIST, response.status, ApiFailureCategory.GRAPHQL_ERRORS)
+        val errors = answer["errors"].arr
+        if (!errors.isNullOrEmpty()) {
+            val notFound = errors.objects.any { it["status"].flexibleInt == 404 }
+            throw TrackerException.Api(TrackerService.ANILIST, if (notFound) 404 else response.status, ApiFailureCategory.GRAPHQL_ERRORS)
         }
         return answer["data"].obj ?: throw response.unreadable("an object with data")
     }

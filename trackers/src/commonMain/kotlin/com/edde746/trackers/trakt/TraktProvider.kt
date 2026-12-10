@@ -1,8 +1,8 @@
 package com.edde746.trackers.trakt
 
-import com.edde746.trackers.Log
 import com.edde746.trackers.DeviceCodeGrant
 import com.edde746.trackers.DevicePoll
+import com.edde746.trackers.SignedInAccount
 import com.edde746.trackers.TokenRefresher
 import com.edde746.trackers.Tracker
 import com.edde746.trackers.TrackerCredentials
@@ -10,6 +10,7 @@ import com.edde746.trackers.TrackerException
 import com.edde746.trackers.TrackerProvider
 import com.edde746.trackers.TrackerService
 import com.edde746.trackers.TrackerSession
+import com.edde746.trackers.TrackerSetup
 import com.edde746.trackers.TrackerSignIn
 import com.edde746.trackers.catalog.TrackerCatalogProvider
 import com.edde746.trackers.catalog.TrackerCatalogSource
@@ -20,35 +21,52 @@ import com.edde746.trackers.client.obj
 import com.edde746.trackers.client.string
 import com.edde746.trackers.ratings.TrackerRatingsProvider
 import com.edde746.trackers.ratings.TrackerRatingsSource
-import io.ktor.client.HttpClient
 import io.ktor.http.HttpMethod
 import kotlin.time.Clock
-import kotlin.time.TimeSource
+import kotlin.time.ComparableTimeMark
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
  * Trakt: device-code sign-in direct with Trakt, live scrobble, watched history, ratings, and the
- * watchlist, recommendations and trending as catalog rows.
+ * watchlist, recommendations and trending as catalog rows; without an account, related titles ([related]) and public
+ * lists ([lists]).
  *
  * Trakt's access tokens last 7 days and its refresh tokens are single-use: every refresh returns a new pair
  * (docs.trakt.tv/docs/authentication-oauth), so one holder of the session should refresh it ([refresher]) for every
  * device of the account.
  *
  * @param clientId the app's Trakt registration. Trakt signs users in with the client ID alone: since 2026-10-01 its
- *   apps get no client secret, and the secret is optional and deprecated on every `/oauth` body
- *   (developer.trakt.tv/docs/authentication-oauth).
+ *   apps get no client secret (developer.trakt.tv/docs/authentication-oauth).
+ * @param clientSecret the secret of a registration issued with one, sent on every `/oauth` request; `null` for a
+ *   registration without. Optional and deprecated at Trakt, but a registration that has one may still require it.
  */
-class TraktProvider internal constructor(
+public class TraktProvider internal constructor(
     private val http: TrackerHttp,
     private val clientId: String,
+    private val clientSecret: String?,
     private val nowEpochSeconds: () -> Long,
 ) : TrackerProvider, TrackerCatalogProvider, TrackerRatingsProvider {
-    constructor(http: HttpClient, clientId: String, maxBodyBytes: Long) :
-        this(TrackerHttp(http, TrackerService.TRAKT, maxBodyBytes = maxBodyBytes), clientId, { Clock.System.now().epochSeconds })
+    public constructor(setup: TrackerSetup, clientId: String, clientSecret: String? = null) :
+        this(setup.http(TrackerService.TRAKT), clientId, clientSecret?.takeIf { it.isNotBlank() }, { Clock.System.now().epochSeconds })
 
     override val service: TrackerService get() = TrackerService.TRAKT
+
+    /** Trakt's unauthenticated quota, which [related] and [lists] share. */
+    private val publicGate = TraktPublicGate(http, headers())
+
+    /** Trakt's related titles: public, asked with the app's client id alone, without an account. */
+    public val related: TraktRelated = TraktRelated(publicGate, http.timeSource)
+
+    /** Trakt's public lists: asked with the app's client id alone, without an account. */
+    public val lists: TraktLists = TraktLists(publicGate)
 
     override val signIn: TrackerSignIn.DeviceCode = object : TrackerSignIn.DeviceCode {
         override suspend fun requestCode(): DeviceCodeGrant {
@@ -56,16 +74,15 @@ class TraktProvider internal constructor(
                 HttpMethod.Post,
                 "$API/oauth/device/code",
                 headers(),
-                TrackerHttp.Body.Json(buildJsonObject { put("client_id", clientId) }),
+                TrackerHttp.Body.Json(withClient {}),
                 TrackerHttp.AUTH_TIMEOUT,
             )
+            if (response.status != 200) throw TokenAnswers.deviceCodeRefused(service, response.status)
             val body = response.fields()
             val deviceCode = body["device_code"].string
             val userCode = body["user_code"].string
             val verificationUrl = body["verification_url"].string
-            if (response.status != 200 || deviceCode == null || userCode == null || verificationUrl == null) {
-                throw TrackerException.SignIn(service, "device code request answered HTTP ${response.status}")
-            }
+            if (deviceCode == null || userCode == null || verificationUrl == null) throw TokenAnswers.deviceCodeRefused(service, response.status)
             return DeviceCodeGrant(
                 deviceCode = deviceCode,
                 userCode = userCode,
@@ -85,42 +102,36 @@ class TraktProvider internal constructor(
                     HttpMethod.Post,
                     "$API/oauth/device/token",
                     headers(),
-                    TrackerHttp.Body.Json(
-                        buildJsonObject {
-                            put("code", grant.deviceCode)
-                            put("client_id", clientId)
-                        },
-                    ),
+                    TrackerHttp.Body.Json(withClient { put("code", grant.deviceCode) }),
                     TrackerHttp.AUTH_TIMEOUT,
                 )
             } catch (e: TrackerException.Network) {
-                // Unreachable for a moment: keep polling until the code expires.
-                return DevicePoll.Pending
+                // Unreachable for a moment: poll less often until the code expires (RFC 8628 §3.5).
+                return DevicePoll.SlowDown()
             }
             return when (response.status) {
                 200 -> DevicePoll.Success(response.fields())
                 400 -> DevicePoll.Pending
                 404, 410 -> DevicePoll.Expired
                 409, 418 -> DevicePoll.Denied
-                429 -> DevicePoll.SlowDown
+                429 -> DevicePoll.SlowDown(TrackerHttp.retryAfterSeconds(response.headers)?.seconds)
                 else -> {
-                    Log.w(TAG) { "trakt device poll: unexpected HTTP ${response.status}" }
+                    http.log.w { "trakt device poll: unexpected HTTP ${response.status}" }
                     DevicePoll.Pending
                 }
             }
         }
 
         override suspend fun session(token: JsonObject): TrackerSession {
-            val session = try {
-                TokenAnswers.session(service, token, nowEpochSeconds(), refreshable = true)
-            } catch (e: TrackerException.Auth) {
-                throw TrackerException.SignIn(service, e.message.orEmpty())
-            }
-            val username = TokenAnswers.username(http, "$API/users/settings", session.accessToken, headers()) { settings ->
-                settings.obj?.get("user").obj?.get("username").string
-            }
-            return session.copy(username = username)
+            val session = TokenAnswers.signInSession(service, token, nowEpochSeconds())
+            return session.copy(username = account(session)?.username)
         }
+
+        /** `GET /users/settings`: the username; Trakt gives apps no stable account id there. */
+        override suspend fun account(session: TrackerSession): SignedInAccount? =
+            TokenAnswers.username(http, "$API/users/settings", session.accessToken, headers()) { settings ->
+                settings.obj?.get("user").obj?.get("username").string
+            }?.let { SignedInAccount(it, id = null) }
     }
 
     override val refresher: TokenRefresher = TokenRefresher { session ->
@@ -131,15 +142,14 @@ class TraktProvider internal constructor(
             "$API/oauth/token",
             headers(),
             TrackerHttp.Body.Json(
-                buildJsonObject {
+                withClient {
                     put("refresh_token", refreshToken)
-                    put("client_id", clientId)
                     put("grant_type", "refresh_token")
                 },
             ),
             TrackerHttp.REFRESH_TIMEOUT,
         )
-        if (response.status != 200) throw TokenAnswers.refreshFailure(service, response.status)
+        if (response.status != 200) throw TokenAnswers.refreshFailure(http, response.status)
         TokenAnswers.session(service, response.fields(), nowEpochSeconds(), refreshable = true, username = session.username)
     }
 
@@ -149,24 +159,13 @@ class TraktProvider internal constructor(
 
     override fun ratings(credentials: TrackerCredentials): TrackerRatingsSource = TraktRatings(api(credentials))
 
-    /** Trakt's related titles: public, asked with the app's client id alone, without an account. */
-    fun related(timeSource: TimeSource.WithComparableMarks): TraktRelated = TraktRelated(http, headers(), timeSource)
-
-    /** Trakt's public lists: asked with the app's client id alone, without an account. */
-    fun lists(timeSource: TimeSource.WithComparableMarks): TraktLists = TraktLists(http, headers(), timeSource)
-
     /** docs.trakt.tv/reference/postoauthrevoke. */
-    override suspend fun revoke(session: TrackerSession) = TokenAnswers.revokeQuietly(service) {
+    override suspend fun revoke(session: TrackerSession): Unit = TokenAnswers.revokeQuietly(http) {
         http.send(
             HttpMethod.Post,
             "$API/oauth/revoke",
             headers(),
-            TrackerHttp.Body.Json(
-                buildJsonObject {
-                    put("token", session.accessToken)
-                    put("client_id", clientId)
-                },
-            ),
+            TrackerHttp.Body.Json(withClient { put("token", session.accessToken) }),
             TrackerHttp.REVOKE_TIMEOUT,
         )
     }
@@ -176,9 +175,15 @@ class TraktProvider internal constructor(
     /** The headers every Trakt call needs (docs.trakt.tv/docs/getting-started). */
     private fun headers(): Map<String, String> = mapOf("trakt-api-version" to "2", "trakt-api-key" to clientId)
 
+    /** An `/oauth` body with [fields] and the app's registration (`client_id`, and `client_secret` where it has one). */
+    private fun withClient(fields: JsonObjectBuilder.() -> Unit): JsonObject = buildJsonObject {
+        fields()
+        put("client_id", clientId)
+        if (clientSecret != null) put("client_secret", clientSecret)
+    }
+
     internal companion object {
         const val API = "https://api.trakt.tv"
-        private const val TAG = "trackers"
         private const val DEFAULT_EXPIRES_IN = 600L
         private const val DEFAULT_INTERVAL = 5L
     }
@@ -190,6 +195,8 @@ internal class TraktApi(
     private val credentials: TrackerCredentials,
     private val headers: Map<String, String>,
 ) {
+    val log get() = http.log
+
     suspend fun get(path: String): TrackerHttp.Response =
         http.authorized(credentials, TrackerHttp.Unauthorized.REFRESH, HttpMethod.Get, TraktProvider.API + path, headers)
 
@@ -205,5 +212,38 @@ internal class TraktApi(
          * a conflict carrying the earlier `watched_at` (docs.trakt.tv/reference/postscrobblestop).
          */
         fun isScrobbleOk(status: Int): Boolean = status == 200 || status == 201 || status == 409
+    }
+}
+
+/**
+ * Trakt's unauthenticated calls, asked with the app's client id alone: they share 500 a client id and public address
+ * every 5 minutes (developer.trakt.tv/docs/rate-limiting), so a 429 to any of them holds all of them for its
+ * `Retry-After` (else [HOLD]), failing as [TrackerException.RateLimited] meanwhile; holds only extend. Safe from any
+ * thread.
+ */
+internal class TraktPublicGate(private val http: TrackerHttp, private val headers: Map<String, String>) {
+    private val heldUntil = MutableStateFlow<ComparableTimeMark?>(null)
+
+    val log get() = http.log
+
+    /** A public `GET` of [path]. @throws TrackerException any failure, [TrackerException.RateLimited] while held. */
+    suspend fun get(path: String): TrackerHttp.Response {
+        heldUntil.value?.let { until ->
+            val remaining = -until.elapsedNow()
+            if (remaining.isPositive()) throw TrackerException.RateLimited(TrackerService.TRAKT, (remaining + 999.milliseconds).inWholeSeconds)
+        }
+        val response = http.send(HttpMethod.Get, TraktProvider.API + path, headers)
+        if (response.isSuccess) return response
+        val failure = http.failure(response)
+        if (failure is TrackerException.RateLimited) {
+            val until = http.timeSource.markNow() + (failure.retryAfterSeconds?.seconds ?: HOLD)
+            heldUntil.update { current -> if (current == null || until > current) until else current }
+            log.w { "trakt: public calls rate limited, holding them" }
+        }
+        throw failure
+    }
+
+    companion object {
+        val HOLD: Duration = 60.seconds
     }
 }
