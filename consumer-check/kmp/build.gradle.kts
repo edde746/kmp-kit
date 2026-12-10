@@ -6,6 +6,8 @@ plugins {
 val kitVersion: String by extra
 
 kotlin {
+    // A library's strict API mode: the generated accessors state their visibility and types.
+    explicitApi()
     jvm()
     iosArm64()
     iosSimulatorArm64()

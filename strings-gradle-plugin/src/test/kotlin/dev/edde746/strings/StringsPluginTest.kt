@@ -83,4 +83,19 @@ class StringsPluginTest {
         val failed = runner("generateInfoPlistStrings").buildAndFail()
         assertTrue("Info.plist key \"<key>\" must be ASCII letters, digits, '_', '.' or '-'" in failed.output, failed.output)
     }
+
+    @Test
+    fun infoPlistTextTakesEveryXmlCharacterAndNothingElse() {
+        project("infoPlistKeys = [NSCameraUsageDescription: 'app.purpose']")
+        // U+1F1FA U+1F1F8, each a surrogate pair in the JSON.
+        File(dir, "lang/de.i18n.json").writeText("""{"app": {"purpose": "Hi \ud83c\uddfa\ud83c\uddf8", "title": "Titel"}}""")
+        runner("generateInfoPlistStrings").build()
+        val strings = File(dir, "build/generated/strings/apple/de.lproj/InfoPlist.strings").readText()
+        assertTrue("<string>Hi \uD83C\uDDFA\uD83C\uDDF8</string>" in strings, strings)
+        for ((text, codePoint) in listOf("""lone \ud83c""" to "D83C", """\udde6 reversed \ud83c""" to "DDE6", """bell \u0007""" to "0007", """\uffff""" to "FFFF")) {
+            File(dir, "lang/de.i18n.json").writeText("""{"app": {"purpose": "$text", "title": "Titel"}}""")
+            val failed = runner("generateInfoPlistStrings").buildAndFail()
+            assertTrue("de.i18n.json: app.purpose holds U+$codePoint, which an XML property list can't" in failed.output, failed.output)
+        }
+    }
 }

@@ -213,6 +213,10 @@ class ValidationTest {
             errors(en, objectName = "Locales"),
         )
         assertEquals(
+            listOf("objectName \"String\" is a standard library class the generated code uses (Array, Boolean, Int, IntArray, List, Map, OptIn, String)"),
+            errors(en, objectName = "String"),
+        )
+        assertEquals(
             listOf("i18n/en.i18n.json:1: app: generates class AppStrings, as does objectName (ignoring case); rename one of them"),
             errors(source("en.i18n.json", """{"app": {"title": "x"}}"""), objectName = "APPStrings"),
         )
