@@ -16,19 +16,19 @@ import androidx.compose.ui.unit.dp
  * drawn size alone, the square reaching over the room beside it. A remote moves focus and a pointer is precise: there,
  * as for a control drawn at least that large, nothing changes ([rememberHitTarget]).
  */
-class HitTarget(private val side: Dp) {
+public class HitTarget internal constructor(private val side: Dp) {
     /** The drawn control's size, measured inside [square] for [bounds]. */
     private var drawn = IntSize.Zero
 
     /** Lays out the drawn size in the row, centred on the square. */
-    val bounds: Modifier = Modifier.layout { measurable, constraints ->
+    public val bounds: Modifier = Modifier.layout { measurable, constraints ->
         val square = measurable.measure(constraints)
         val size = drawn
         layout(size.width, size.height) { square.place((size.width - square.width) / 2, (size.height - square.height) / 2) }
     }
 
     /** The square, at least [side] each way, the drawn control centred in it. */
-    val square: Modifier = Modifier.layout { measurable, constraints ->
+    public val square: Modifier = Modifier.layout { measurable, constraints ->
         val control = measurable.measure(constraints)
         drawn = IntSize(control.width, control.height)
         val least = side.roundToPx()
@@ -40,7 +40,7 @@ class HitTarget(private val side: Dp) {
 
 /** This window's [HitTarget] for one control, [side] at least: null unless touch is its input ([PrimaryInput.Touch]). */
 @Composable
-fun rememberHitTarget(side: Dp = 48.dp): HitTarget? {
-    if (LocalPrimaryInput.current != PrimaryInput.Touch) return null
+public fun rememberHitTarget(side: Dp = 48.dp): HitTarget? {
+    if (primaryInput() != PrimaryInput.Touch) return null
     return remember(side) { HitTarget(side) }
 }
