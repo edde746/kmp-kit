@@ -1,5 +1,8 @@
 import com.vanniktech.maven.publish.DeploymentValidation
 import com.vanniktech.maven.publish.MavenPublishBaseExtension
+import org.jetbrains.kotlin.gradle.dsl.KotlinProjectExtension
+import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
+import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform) apply false
@@ -9,19 +12,34 @@ plugins {
     alias(libs.plugins.compose.multiplatform) apply false
     alias(libs.plugins.android.kmp.library) apply false
     alias(libs.plugins.maven.publish) apply false
+    alias(libs.plugins.dokka) apply false
 }
 
 // Every library publishes as dev.edde746:<its folder>:<kit.version>. `./gradlew publishToMavenLocal` installs them in
-// ~/.m2; `./gradlew publishToMavenCentral` uploads, signs and releases them, with the credentials and the signing key
-// in ORG_GRADLE_PROJECT_mavenCentralUsername, ..._mavenCentralPassword, ..._signingInMemoryKey and
-// ..._signingInMemoryKeyPassword (the publish workflow sets them from the repository's secrets). Each library names
-// and describes itself in its own build file.
+// the local Maven repository; `./gradlew publishToMavenCentral` uploads and signs them as one Central Portal
+// deployment and waits until Central has validated it, unpublished: it goes public with the Portal's Publish button.
+// The credentials and the signing key come from ORG_GRADLE_PROJECT_mavenCentralUsername, ..._mavenCentralPassword,
+// ..._signingInMemoryKey and ..._signingInMemoryKeyPassword (the publish workflow sets them from the `release`
+// environment's secrets). Each library names and describes itself in its own build file.
+//
+// The conventions every library shares:
+// - each archive (jars, sources and javadoc jars, AARs, klibs) holds the licence and the notice in
+//   META-INF/licenses/<library>/;
+// - the javadoc jar is Dokka's HTML;
+// - the public ABI is checked against the library's committed dump (api/) by `check`; `./gradlew updateKotlinAbi`
+//   rewrites the dumps after a deliberate API change;
+// - JVM bytecode is compiled against the class library of its target JDK (-Xjdk-release), not the toolchain's.
+val licenceFiles = files("LICENSE", "NOTICE")
+
 subprojects {
     group = "dev.edde746"
     version = providers.gradleProperty("kit.version").get()
+
+    val licences = "META-INF/licenses/${project.name}"
     plugins.withId("com.vanniktech.maven.publish") {
+        apply(plugin = "org.jetbrains.dokka")
         extensions.configure<MavenPublishBaseExtension> {
-            publishToMavenCentral(automaticRelease = true, validateDeployment = DeploymentValidation.PUBLISHED)
+            publishToMavenCentral(automaticRelease = false, validateDeployment = DeploymentValidation.VALIDATED)
             // Central needs every file signed; without a key (publishToMavenLocal, a local build) nothing is.
             if (providers.gradleProperty("signingInMemoryKey").isPresent) {
                 signAllPublications()
@@ -31,7 +49,7 @@ subprojects {
                 inceptionYear = "2026"
                 licenses {
                     license {
-                        name = "GNU General Public License v3.0"
+                        name = "GPL-3.0-only"
                         url = "https://www.gnu.org/licenses/gpl-3.0.txt"
                         distribution = "repo"
                     }
@@ -49,6 +67,27 @@ subprojects {
                     developerConnection = "scm:git:ssh://git@github.com/edde746/kmp-kit.git"
                 }
             }
+        }
+        tasks.withType<AbstractArchiveTask>().configureEach {
+            from(licenceFiles) { into(licences) }
+        }
+    }
+
+    for (kotlin in listOf("org.jetbrains.kotlin.multiplatform", "org.jetbrains.kotlin.jvm")) {
+        pluginManager.withPlugin(kotlin) {
+            extensions.configure<KotlinProjectExtension> {
+                @OptIn(ExperimentalAbiValidation::class)
+                abiValidation {
+                    tasks.named("check") { dependsOn(checkTaskProvider) }
+                }
+            }
+        }
+    }
+
+    // Android's compilations compile against android.jar, which has no JDK release to select.
+    tasks.withType<KotlinJvmCompile>().configureEach {
+        if (!name.contains("Android")) {
+            compilerOptions.freeCompilerArgs.addAll(compilerOptions.jvmTarget.map { listOf("-Xjdk-release=${it.target}") })
         }
     }
 }
