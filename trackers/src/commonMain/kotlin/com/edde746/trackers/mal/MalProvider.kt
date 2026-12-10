@@ -1,6 +1,5 @@
 package com.edde746.trackers.mal
 
-import com.edde746.trackers.Log
 import com.edde746.trackers.RelayResult
 import com.edde746.trackers.TokenRefresher
 import com.edde746.trackers.Tracker
@@ -9,6 +8,7 @@ import com.edde746.trackers.TrackerException
 import com.edde746.trackers.TrackerProvider
 import com.edde746.trackers.TrackerService
 import com.edde746.trackers.TrackerSession
+import com.edde746.trackers.TrackerSetup
 import com.edde746.trackers.TrackerSignIn
 import com.edde746.trackers.catalog.TrackerCatalogProvider
 import com.edde746.trackers.catalog.TrackerCatalogSource
@@ -18,7 +18,6 @@ import com.edde746.trackers.client.obj
 import com.edde746.trackers.client.string
 import com.edde746.trackers.ratings.TrackerRatingsProvider
 import com.edde746.trackers.ratings.TrackerRatingsSource
-import io.ktor.client.HttpClient
 import io.ktor.http.HttpMethod
 import kotlin.time.Clock
 
@@ -32,13 +31,13 @@ import kotlin.time.Clock
  *
  * @param clientId the app's MyAnimeList registration, the same one its OAuth relay uses.
  */
-class MalProvider internal constructor(
+public class MalProvider internal constructor(
     private val http: TrackerHttp,
     private val clientId: String,
     private val nowEpochSeconds: () -> Long,
 ) : TrackerProvider, TrackerCatalogProvider, TrackerRatingsProvider {
-    constructor(http: HttpClient, clientId: String, maxBodyBytes: Long) :
-        this(TrackerHttp(http, TrackerService.MYANIMELIST, maxBodyBytes = maxBodyBytes), clientId, { Clock.System.now().epochSeconds })
+    public constructor(setup: TrackerSetup, clientId: String) :
+        this(setup.http(TrackerService.MYANIMELIST), clientId, { Clock.System.now().epochSeconds })
 
     override val service: TrackerService get() = TrackerService.MYANIMELIST
 
@@ -47,14 +46,14 @@ class MalProvider internal constructor(
             val refreshToken = result.refreshToken?.takeIf { it.isNotEmpty() }
                 ?: throw TrackerException.SignIn(service, "missing refresh token")
             val now = nowEpochSeconds()
-            val session = TrackerSession(
+            val username = TokenAnswers.username(http, "$API/users/@me", result.accessToken) { user -> user.obj?.get("name").string }
+            return TrackerSession(
                 accessToken = result.accessToken,
                 refreshToken = refreshToken,
                 expiresAt = now + (result.expiresInSeconds ?: DEFAULT_EXPIRES_IN),
+                username = username,
                 createdAt = now,
             )
-            val username = TokenAnswers.username(http, "$API/users/@me", session.accessToken) { user -> user.obj?.get("name").string }
-            return session.copy(username = username)
         }
     }
 
@@ -68,7 +67,7 @@ class MalProvider internal constructor(
             body = TrackerHttp.Body.Form(listOf("client_id" to clientId, "grant_type" to "refresh_token", "refresh_token" to refreshToken)),
             timeout = TrackerHttp.REFRESH_TIMEOUT,
         )
-        if (response.status != 200) throw TokenAnswers.refreshFailure(service, response.status)
+        if (response.status != 200) throw TokenAnswers.refreshFailure(http, response.status)
         TokenAnswers.session(service, response.fields(), nowEpochSeconds(), refreshable = true, username = session.username)
     }
 
@@ -79,7 +78,7 @@ class MalProvider internal constructor(
     override fun ratings(credentials: TrackerCredentials): TrackerRatingsSource = MalRatings(api(credentials))
 
     override suspend fun revoke(session: TrackerSession) {
-        Log.d(TAG) { "mal: no revocation endpoint, the tokens are only forgotten" }
+        http.log.d { "mal: no revocation endpoint, the tokens are only forgotten" }
     }
 
     private fun api(credentials: TrackerCredentials) = MalApi(http, credentials)
@@ -87,15 +86,19 @@ class MalProvider internal constructor(
     internal companion object {
         const val API = "https://api.myanimelist.net/v2"
         const val TOKEN_URL = "https://myanimelist.net/v1/oauth2/token"
-        private const val TAG = "trackers"
 
         /** MyAnimeList's access tokens last 31 days (the fallback when the relay omits `expiresIn`). */
         private const val DEFAULT_EXPIRES_IN = 31L * 24 * 60 * 60
     }
 }
 
-/** The account's authenticated MyAnimeList calls: any 2xx is success, a 401 refreshes once. */
+/**
+ * The account's authenticated MyAnimeList calls: any 2xx is success, a 401 refreshes once and retries once; any other
+ * answer throws (a 429 as [TrackerException.RateLimited], though MyAnimeList documents no limit).
+ */
 internal class MalApi(private val http: TrackerHttp, private val credentials: TrackerCredentials) {
+    val log get() = http.log
+
     suspend fun get(pathAndQuery: String): TrackerHttp.Response =
         http.authorized(credentials, TrackerHttp.Unauthorized.REFRESH, HttpMethod.Get, MalProvider.API + pathAndQuery)
 
@@ -109,7 +112,7 @@ internal class MalApi(private val http: TrackerHttp, private val credentials: Tr
     suspend fun delete(path: String): TrackerHttp.Response =
         http.authorized(credentials, TrackerHttp.Unauthorized.REFRESH, HttpMethod.Delete, MalProvider.API + path)
 
-    /** The list-status endpoint takes a form, not JSON. */
+    /** The list-status endpoint takes a form, not JSON; fields left out stay as they are. */
     suspend fun put(path: String, fields: List<Pair<String, String>>): TrackerHttp.Response =
         http.authorized(credentials, TrackerHttp.Unauthorized.REFRESH, HttpMethod.Put, MalProvider.API + path, body = TrackerHttp.Body.Form(fields))
 }

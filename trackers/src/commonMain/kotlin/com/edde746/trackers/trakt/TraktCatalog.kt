@@ -5,6 +5,7 @@ import com.edde746.trackers.TrackerException
 import com.edde746.trackers.TrackerService
 import com.edde746.trackers.catalog.CatalogItem
 import com.edde746.trackers.catalog.CatalogItems
+import com.edde746.trackers.catalog.CatalogType
 import com.edde746.trackers.catalog.TrackerCatalog
 import com.edde746.trackers.catalog.TrackerCatalogPage
 import com.edde746.trackers.catalog.TrackerCatalogSource
@@ -33,10 +34,10 @@ internal class TraktCatalog(private val api: TraktApi) : TrackerCatalogSource, T
     /** docs.trakt.tv/reference/getuserslistspersonal for the lists. */
     override suspend fun catalogs(): List<TrackerCatalog> = listOf(
         TrackerCatalog(service, WATCHLIST, TrackerCatalog.Kind.WATCHLIST, type = null),
-        TrackerCatalog(service, "recommended.movie", TrackerCatalog.Kind.RECOMMENDED, TrackerCatalog.MOVIE),
-        TrackerCatalog(service, "recommended.series", TrackerCatalog.Kind.RECOMMENDED, TrackerCatalog.SERIES),
-        TrackerCatalog(service, "trending.movie", TrackerCatalog.Kind.TRENDING, TrackerCatalog.MOVIE),
-        TrackerCatalog(service, "trending.series", TrackerCatalog.Kind.TRENDING, TrackerCatalog.SERIES),
+        TrackerCatalog(service, "recommended.movie", TrackerCatalog.Kind.RECOMMENDED, CatalogType.MOVIE),
+        TrackerCatalog(service, "recommended.series", TrackerCatalog.Kind.RECOMMENDED, CatalogType.SERIES),
+        TrackerCatalog(service, "trending.movie", TrackerCatalog.Kind.TRENDING, CatalogType.MOVIE),
+        TrackerCatalog(service, "trending.series", TrackerCatalog.Kind.TRENDING, CatalogType.SERIES),
     ) + api.get("/users/me/lists").jsonArray().objects.mapNotNull { list ->
         val id = list["ids"].obj?.get("trakt").flexibleLong ?: return@mapNotNull null
         TrackerCatalog(service, "$LIST_PREFIX$id", TrackerCatalog.Kind.LIST, type = null, name = list["name"].string)
@@ -65,7 +66,7 @@ internal class TraktCatalog(private val api: TraktApi) : TrackerCatalogSource, T
     override suspend fun page(catalog: TrackerCatalog, cursor: String?): TrackerCatalogPage {
         val page = cursor?.toIntOrNull()?.coerceAtLeast(1) ?: 1
         val path = pathOf(catalog.type)
-        val type = catalog.type ?: TrackerCatalog.SERIES
+        val type = catalog.type ?: CatalogType.SERIES
         return when (catalog.kind) {
             // docs.trakt.tv/reference/getsyncwatchlist: `{rank, type, movie|show}` entries in the user's order.
             TrackerCatalog.Kind.WATCHLIST ->
@@ -77,7 +78,7 @@ internal class TraktCatalog(private val api: TraktApi) : TrackerCatalogSource, T
             }
             // `{watchers, movie|show}` entries.
             TrackerCatalog.Kind.TRENDING -> paged(api.get("/$path/trending?$EXTENDED&page=$page&limit=$ROW_LIMIT"), page) { entry ->
-                preview(entry[if (type == TrackerCatalog.MOVIE) "movie" else "show"].obj, type)
+                preview(entry[if (type == CatalogType.MOVIE) "movie" else "show"].obj, type)
             }
             // docs.trakt.tv/reference/getuserslistslistitems: `{rank, type, movie|show}` like the watchlist. The id is
             // the list's number [catalogs] gave it; a row from a collection file names anything.
@@ -107,19 +108,22 @@ internal class TraktCatalog(private val api: TraktApi) : TrackerCatalogSource, T
 
         /** A watchlist or list entry; seasons, episodes and people on it aren't rows. */
         fun watchlistEntry(entry: JsonObject): CatalogItem? = when (entry["type"].string) {
-            "movie" -> preview(entry["movie"].obj, TrackerCatalog.MOVIE)
-            "show" -> preview(entry["show"].obj, TrackerCatalog.SERIES)
+            "movie" -> preview(entry["movie"].obj, CatalogType.MOVIE)
+            "show" -> preview(entry["show"].obj, CatalogType.SERIES)
             else -> null
         }
 
-        fun pathOf(type: String?): String = if (type == TrackerCatalog.MOVIE) "movies" else "shows"
+        fun pathOf(type: CatalogType?): String = if (type == CatalogType.MOVIE) "movies" else "shows"
 
-        /** A Trakt movie or show object with `extended=full,images` as an item; image URLs come protocol-less. */
-        fun preview(media: JsonObject?, type: String): CatalogItem? {
+        /**
+         * A Trakt movie or show object with `extended=full,images` as an item; image URLs come protocol-less. A show
+         * Trakt knows only by its TVDB id is kept with that id.
+         */
+        fun preview(media: JsonObject?, type: CatalogType): CatalogItem? {
             if (media == null) return null
             val ids = media["ids"].obj
             val external = ExternalIds(
-                imdb = ids?.get("imdb").string,
+                imdb = CatalogItems.imdb(ids?.get("imdb").string),
                 tmdb = CatalogItems.id(ids?.get("tmdb").flexibleLong),
                 tvdb = CatalogItems.id(ids?.get("tvdb").flexibleLong),
             )

@@ -57,9 +57,12 @@ internal fun JsonObjectBuilder.putIfNotNull(key: String, value: Number?) {
     if (value != null) put(key, value)
 }
 
+/** [ExternalIds.imdb] when it isn't blank: what a request may carry. */
+internal val ExternalIds.imdbId: String? get() = imdb?.takeIf { it.isNotBlank() }
+
 /** `{"imdb": …, "tmdb": …, "tvdb": …}` with the ids [ids] has: the id block Trakt takes. */
 internal fun ExternalIds.toJson(): JsonObject = buildJsonObject {
-    putIfNotNull("imdb", imdb)
+    putIfNotNull("imdb", imdbId)
     putIfNotNull("tmdb", tmdb)
     putIfNotNull("tvdb", tvdb)
 }

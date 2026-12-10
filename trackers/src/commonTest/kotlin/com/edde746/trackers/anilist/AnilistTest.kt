@@ -2,11 +2,13 @@ package com.edde746.trackers.anilist
 
 import com.edde746.trackers.AnimeIds
 import com.edde746.trackers.ApiFailureCategory
+import com.edde746.trackers.ExternalIds
+import com.edde746.trackers.ratings.RatingTitle
 import com.edde746.trackers.Rating
 import com.edde746.trackers.RatingKind
 import com.edde746.trackers.RatingTarget
 import com.edde746.trackers.RelayResult
-import com.edde746.trackers.TrackerContentType
+import com.edde746.trackers.catalog.CatalogType
 import com.edde746.trackers.TrackerContext
 import com.edde746.trackers.TrackerException
 import com.edde746.trackers.TrackerMediaKind
@@ -48,7 +50,6 @@ class AnilistTest {
         metaId = "anilist:21",
         videoId = "anilist:21:5",
         kind = TrackerMediaKind.EPISODE,
-        contentType = TrackerContentType.ANIME,
         anime = AnimeIds(anilist = 21),
         animeEpisode = 5,
     )
@@ -196,7 +197,7 @@ class AnilistTest {
         }
         val catalog = provider(service).catalog(FakeCredentials(TrackerService.ANILIST))
         val page = catalog.page(catalog.catalogs().first())
-        assertEquals(listOf("anilist:154587" to "series", "anilist:142770" to "movie"), page.items.map { it.idKey to it.type })
+        assertEquals(listOf("anilist:154587" to CatalogType.SERIES, "anilist:142770" to CatalogType.MOVIE), page.items.map { it.idKey to it.type })
         assertEquals("Sousou no Frieren", page.items[0].name)
         assertEquals(2022, page.items[1].year)
         assertEquals("2", page.next)
@@ -233,5 +234,15 @@ class AnilistTest {
         status = "CURRENT"
         watchlist.removeFromWatchlist(target)
         assertTrue("DeleteMediaListEntry" !in service.requests.last().query)
+    }
+
+    /** AniList may answer a media it doesn't know with HTTP 200, `data: null` and an error whose status is 404. */
+    @Test
+    fun aNotFoundErrorInAnOkAnswerIsNoScore() = runTest {
+        val service = ScriptedService(this) { json("""{"data":null,"errors":[{"message":"Not Found.","status":404}]}""") }
+        assertEquals(emptyList(), provider(service).ratings(FakeCredentials(TrackerService.ANILIST)).ratings(RatingTitle(false, ExternalIds(), AnimeIds(anilist = 1))))
+        val other = ScriptedService(this) { json("""{"data":null,"errors":[{"message":"Invalid token","status":400}]}""") }
+        val failure = assertFailsWith<TrackerException.Api> { provider(other).ratings(FakeCredentials(TrackerService.ANILIST)).ratings(RatingTitle(false, ExternalIds(), AnimeIds(anilist = 1))) }
+        assertEquals(ApiFailureCategory.GRAPHQL_ERRORS, failure.category)
     }
 }

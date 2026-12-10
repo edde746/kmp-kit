@@ -2,6 +2,7 @@ package com.edde746.trackers.mdblist
 
 import com.edde746.trackers.TrackerException
 import com.edde746.trackers.TrackerService
+import com.edde746.trackers.client.imdbId
 import com.edde746.trackers.client.flexibleDouble
 import com.edde746.trackers.client.flexibleLong
 import com.edde746.trackers.client.objects
@@ -36,7 +37,7 @@ internal class MdblistRatings(private val api: MdblistApi) : TrackerRatingsSourc
             val type = if (title.movie) "movie" else "show"
             val ids = title.ids
             return when {
-                ids.imdb != null -> "/imdb/$type/${ids.imdb}"
+                ids.imdbId != null -> "/imdb/$type/${ids.imdbId}"
                 ids.tmdb != null -> "/tmdb/$type/${ids.tmdb}"
                 ids.tvdb != null && !title.movie -> "/tvdb/show/${ids.tvdb}"
                 title.anime?.mal != null -> "/mal/any/${title.anime.mal}"

@@ -42,6 +42,9 @@ internal data class AnimeListSnapshot(
 internal abstract class AnimeListTracker : SeriesProgress, Rating {
     override val needsAnimeIds: Boolean get() = true
 
+    /** Where the tracker logs. */
+    protected abstract val log: Log
+
     /** The service's id for the entry, from the anime ids. */
     protected abstract fun animeId(anime: AnimeIds?): Int?
 
@@ -77,7 +80,7 @@ internal abstract class AnimeListTracker : SeriesProgress, Rating {
         val total = if (context.isMovie) null else snapshot?.episodeCount
         val watched = if (total != null && progress > total) total else progress
         if (snapshot != null && (!snapshot.completed || snapshot.rewatching) && watched < snapshot.progress) {
-            Log.d(TAG) { "${service.id}: list entry $id stays at ${snapshot.progress}, ahead of $watched" }
+            log.d { "${service.id}: list entry $id stays at ${snapshot.progress}, ahead of $watched" }
             return
         }
         val completed = context.isMovie || (total != null && progress >= total)
@@ -113,9 +116,5 @@ internal abstract class AnimeListTracker : SeriesProgress, Rating {
     private fun ratingId(target: RatingTarget): Int {
         if (target.kind == RatingKind.EPISODE) throw TrackerException.Unsupported(service, "episode rating")
         return animeId(target.anime) ?: throw TrackerException.Unsupported(service, "rating without an anime id")
-    }
-
-    private companion object {
-        const val TAG = "trackers"
     }
 }

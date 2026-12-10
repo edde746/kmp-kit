@@ -5,6 +5,7 @@ import com.edde746.trackers.TrackerException
 import com.edde746.trackers.TrackerService
 import com.edde746.trackers.catalog.CatalogItem
 import com.edde746.trackers.catalog.CatalogItems
+import com.edde746.trackers.catalog.CatalogType
 import com.edde746.trackers.catalog.TrackerCatalog
 import com.edde746.trackers.catalog.TrackerCatalogPage
 import com.edde746.trackers.catalog.TrackerCatalogSource
@@ -74,7 +75,7 @@ internal class MalCatalog(private val api: MalApi) : TrackerCatalogSource, Track
             val id = CatalogItems.id(node?.get("id").flexibleLong) ?: return null
             val picture = node?.get("main_picture").obj
             return CatalogItem(
-                type = if (node?.get("media_type").string == "movie") TrackerCatalog.MOVIE else TrackerCatalog.SERIES,
+                type = if (node?.get("media_type").string == "movie") CatalogType.MOVIE else CatalogType.SERIES,
                 name = node?.get("title").string.orEmpty(),
                 anime = AnimeIds(mal = id),
                 poster = picture?.get("large").string ?: picture?.get("medium").string,

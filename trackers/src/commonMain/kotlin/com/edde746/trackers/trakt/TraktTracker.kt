@@ -1,6 +1,6 @@
 package com.edde746.trackers.trakt
 
-import com.edde746.trackers.Log
+import com.edde746.trackers.rowIdentity
 import com.edde746.trackers.EpisodeHistory
 import com.edde746.trackers.HistoryItem
 import com.edde746.trackers.Rating
@@ -70,8 +70,8 @@ internal class TraktTracker(private val api: TraktApi) : RealtimeScrobble, Episo
         val ids = { context: TrackerContext -> context.ids.takeUnless { it.isEmpty }?.toJson() }
         val body = historyBody(items, dated = watched, ids = ids) ?: return emptyList()
         val rejected = notFound(api.post(if (watched) "/sync/history" else "/sync/history/remove", body).fields(), items, ids)
-        Log.d(TAG) { "trakt: marked ${if (watched) "watched" else "unwatched"} ${items.joinToString { it.context.videoId }}" }
-        if (rejected.isNotEmpty()) Log.w(TAG) { "trakt: not found ${rejected.joinToString { it.context.videoId }}" }
+        api.log.d { "trakt: marked ${if (watched) "watched" else "unwatched"} ${items.joinToString { it.context.videoId }}" }
+        if (rejected.isNotEmpty()) api.log.w { "trakt: not found ${rejected.joinToString { it.context.videoId }}" }
         return rejected
     }
 
@@ -90,7 +90,7 @@ internal class TraktTracker(private val api: TraktApi) : RealtimeScrobble, Episo
             }
             ScrobbleState.STOP -> api.post("/scrobble/stop", body, { TraktApi.isScrobbleOk(it) })
         }
-        Log.d(TAG) { "trakt: scrobble ${state.name.lowercase()} ${context.videoId}" }
+        api.log.d { "trakt: scrobble ${state.name.lowercase()} ${context.videoId}" }
     }
 
     override suspend fun reconcileWatchedAfterStop(context: TrackerContext, progressPercent: Double) {
@@ -152,8 +152,6 @@ internal class TraktTracker(private val api: TraktApi) : RealtimeScrobble, Episo
     }
 
     private companion object {
-        const val TAG = "trackers"
-
         /** Trakt counts a stop as a play from this progress up. */
         const val SCROBBLE_WATCHED_PERCENT = 80.0
 

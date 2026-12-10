@@ -5,6 +5,7 @@ import com.edde746.trackers.TrackerException
 import com.edde746.trackers.TrackerService
 import com.edde746.trackers.catalog.CatalogItem
 import com.edde746.trackers.catalog.CatalogItems
+import com.edde746.trackers.catalog.CatalogType
 import com.edde746.trackers.catalog.TrackerCatalog
 import com.edde746.trackers.catalog.TrackerCatalogPage
 import com.edde746.trackers.catalog.TrackerCatalogSource
@@ -84,7 +85,7 @@ internal class MdblistCatalog(private val api: MdblistApi) : TrackerCatalogSourc
         val offset = cursor?.toIntOrNull()?.coerceAtLeast(0) ?: 0
         val response = api.get("$path?limit=$PAGE_SIZE&offset=$offset&append_to_response=poster")
         val body = response.jsonObject()
-        val rows = body["movies"].objects.map { it to TrackerCatalog.MOVIE } + body["shows"].objects.map { it to TrackerCatalog.SERIES }
+        val rows = body["movies"].objects.map { it to CatalogType.MOVIE } + body["shows"].objects.map { it to CatalogType.SERIES }
         val items = rows.mapNotNull { (entry, type) -> if (catalog.type == null || catalog.type == type) preview(entry, type) else null }
         return TrackerCatalogPage(items, next = if (hasMore(response, body, rows.size)) (offset + PAGE_SIZE).toString() else null)
     }
@@ -101,10 +102,10 @@ internal class MdblistCatalog(private val api: MdblistApi) : TrackerCatalogSourc
                 ?: (rows >= PAGE_SIZE)
 
         /** A list item; `id` is the TMDB id when `ids` doesn't say. */
-        fun preview(entry: JsonObject, type: String): CatalogItem? {
+        fun preview(entry: JsonObject, type: CatalogType): CatalogItem? {
             val ids = entry["ids"].obj
             val external = ExternalIds(
-                imdb = ids?.get("imdb").string ?: entry["imdb_id"].string,
+                imdb = CatalogItems.imdb(ids?.get("imdb").string ?: entry["imdb_id"].string),
                 tmdb = CatalogItems.id(ids?.get("tmdb").flexibleLong ?: entry["id"].flexibleLong),
             )
             if (external.isEmpty) return null

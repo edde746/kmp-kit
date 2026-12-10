@@ -1,6 +1,6 @@
 package com.edde746.trackers.simkl
 
-import com.edde746.trackers.Log
+import com.edde746.trackers.rowIdentity
 import com.edde746.trackers.EpisodeHistory
 import com.edde746.trackers.HistoryItem
 import com.edde746.trackers.Rating
@@ -81,8 +81,8 @@ internal class SimklTracker(private val api: SimklApi) : RealtimeScrobble, Episo
         val ids = { context: TrackerContext -> simklIds(context.ids, if (context.isMovie) context.anime else null) }
         val body = historyBody(items, dated = watched, show = { put("use_tvdb_anime_seasons", true) }, ids = ids) ?: return emptyList()
         val rejected = notFound(api.post(if (watched) "/sync/history" else "/sync/history/remove", body).fields(), items, ids)
-        Log.d(TAG) { "simkl: marked ${if (watched) "watched" else "unwatched"} ${items.joinToString { it.context.videoId }}" }
-        if (rejected.isNotEmpty()) Log.w(TAG) { "simkl: not found ${rejected.joinToString { it.context.videoId }}" }
+        api.log.d { "simkl: marked ${if (watched) "watched" else "unwatched"} ${items.joinToString { it.context.videoId }}" }
+        if (rejected.isNotEmpty()) api.log.w { "simkl: not found ${rejected.joinToString { it.context.videoId }}" }
         return rejected
     }
 
@@ -96,7 +96,7 @@ internal class SimklTracker(private val api: SimklApi) : RealtimeScrobble, Episo
         val body = scrobbleBody(context, progressPercent) ?: return
         // Only stop documents a 409: the item was already marked watched within the last hour.
         api.post("/scrobble/$action", body) { status -> if (state == ScrobbleState.STOP) isStopOk(status) else TrackerHttp.isOk(status) }
-        Log.d(TAG) { "simkl: scrobble $action ${context.videoId}" }
+        api.log.d { "simkl: scrobble $action ${context.videoId}" }
     }
 
     override suspend fun reconcileWatchedAfterStop(context: TrackerContext, progressPercent: Double) {
@@ -177,8 +177,6 @@ internal class SimklTracker(private val api: SimklApi) : RealtimeScrobble, Episo
     }
 
     private companion object {
-        const val TAG = "trackers"
-
         /** Simkl counts a stop as a watch from this progress up. */
         const val SCROBBLE_WATCHED_PERCENT = 80.0
         const val ALL_SCORES = "1,2,3,4,5,6,7,8,9,10"

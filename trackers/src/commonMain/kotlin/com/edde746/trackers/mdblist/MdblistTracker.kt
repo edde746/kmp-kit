@@ -1,6 +1,6 @@
 package com.edde746.trackers.mdblist
 
-import com.edde746.trackers.Log
+import com.edde746.trackers.rowIdentity
 import com.edde746.trackers.EpisodeHistory
 import com.edde746.trackers.HistoryItem
 import com.edde746.trackers.Rating
@@ -68,7 +68,7 @@ internal class MdblistTracker(private val api: MdblistApi) : RealtimeScrobble, E
     override suspend fun writeHistory(items: List<HistoryItem>, watched: Boolean): List<HistoryItem> {
         val body = historyBody(items, dated = watched) { context -> mdblistIds(context.ids) } ?: return emptyList()
         api.post(if (watched) "/sync/watched" else "/sync/watched/remove", body)
-        Log.d(TAG) { "mdblist: marked ${if (watched) "watched" else "unwatched"} ${items.joinToString { it.context.videoId }}" }
+        api.log.d { "mdblist: marked ${if (watched) "watched" else "unwatched"} ${items.joinToString { it.context.videoId }}" }
         return emptyList()
     }
 
@@ -82,7 +82,7 @@ internal class MdblistTracker(private val api: MdblistApi) : RealtimeScrobble, E
             ScrobbleState.STOP -> "stop"
         }
         api.post("/scrobble/$action", body)
-        Log.d(TAG) { "mdblist: scrobble ${state.name.lowercase()} ${context.videoId}" }
+        api.log.d { "mdblist: scrobble ${state.name.lowercase()} ${context.videoId}" }
     }
 
     override suspend fun reconcileWatchedAfterStop(context: TrackerContext, progressPercent: Double) {
@@ -137,8 +137,6 @@ internal class MdblistTracker(private val api: MdblistApi) : RealtimeScrobble, E
     }
 
     private companion object {
-        const val TAG = "trackers"
-
         /** MDBList counts a stop as a watch from this progress up. */
         const val SCROBBLE_WATCHED_PERCENT = 80.0
     }

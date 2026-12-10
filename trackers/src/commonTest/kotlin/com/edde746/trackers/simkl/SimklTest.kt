@@ -12,9 +12,10 @@ import com.edde746.trackers.RatingKind
 import com.edde746.trackers.RatingTarget
 import com.edde746.trackers.RealtimeScrobble
 import com.edde746.trackers.ScrobbleState
+import com.edde746.trackers.SendResult
 import com.edde746.trackers.ServiceChannel
 import com.edde746.trackers.TrackerApp
-import com.edde746.trackers.TrackerContentType
+import com.edde746.trackers.catalog.CatalogType
 import com.edde746.trackers.TrackerContext
 import com.edde746.trackers.TrackerException
 import com.edde746.trackers.TrackerMediaKind
@@ -36,6 +37,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlin.time.Duration
 import kotlin.time.Instant
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.jsonObject
@@ -55,7 +57,8 @@ import kotlinx.serialization.json.jsonObject
 class SimklTest {
     private val now = 1_790_000_000L
 
-    private fun provider(service: ScriptedService) = SimklProvider(service.http(TrackerService.SIMKL), "client-id", APP) { now }
+    private fun provider(service: ScriptedService) =
+        SimklProvider(service.http(TrackerService.SIMKL), "client-id", legacyClientId = null, APP, Duration.ZERO) { now }
 
     private val grant = DeviceCodeGrant("device-code-1", "BDWP-HQPK", "https://simkl.com/pin", null, 900, 5)
 
@@ -63,7 +66,6 @@ class SimklTest {
         metaId = "tt0944947",
         videoId = "tt0944947:1:2",
         kind = TrackerMediaKind.EPISODE,
-        contentType = TrackerContentType.SERIES,
         ids = ExternalIds(imdb = "tt0944947", tmdb = 1399),
         season = 1,
         episode = 2,
@@ -74,7 +76,6 @@ class SimklTest {
         metaId = "tmdb:1429",
         videoId = "tmdb:1429:3:13",
         kind = TrackerMediaKind.EPISODE,
-        contentType = TrackerContentType.ANIME,
         ids = ExternalIds(tmdb = 1429, tvdb = 267440),
         anime = AnimeIds(simkl = 931899),
         season = 3,
@@ -86,7 +87,6 @@ class SimklTest {
         metaId = "tt1375666",
         videoId = "tt1375666",
         kind = TrackerMediaKind.MOVIE,
-        contentType = TrackerContentType.MOVIE,
         ids = ExternalIds(imdb = "tt1375666"),
     )
 
@@ -265,9 +265,9 @@ class SimklTest {
     @Test
     fun aRejectedTokenRefreshesAndEachLimitSignalSaysWhenToComeBack() = runTest {
         val service = ScriptedService(this) { request ->
-            if (request.headers["Authorization"] == "Bearer access-1") Answer(401) else json("{}", 201)
+            if (request.headers["Authorization"] == "Bearer simkl_at_1") Answer(401) else json("{}", 201)
         }
-        val credentials = FakeCredentials(TrackerService.SIMKL)
+        val credentials = FakeCredentials(TrackerService.SIMKL, token = "simkl_at_1", refreshed = "simkl_at_2")
         provider(service).tracker(credentials).markWatched(movie)
         assertEquals(1, credentials.refreshes)
         assertEquals(2, service.requests.size)
@@ -298,11 +298,11 @@ class SimklTest {
         val channel = ServiceChannel(backgroundScope, TrackerService.SIMKL)
         channel.submit(ScrobbleState.STOP, tracker.writeSpacing) {
             tracker.scrobble(movie, ScrobbleState.STOP, 75.0)
-            true
+            SendResult.SENT
         }
         channel.submit(null, tracker.writeSpacing) {
             tracker.reconcileWatchedAfterStop(movie, 75.0)
-            true
+            SendResult.SENT
         }.await()
         assertEquals(listOf("/scrobble/stop", "/sync/history"), service.requests.map { it.path })
         assertTrue(sentAt[1] - sentAt[0] >= 1_000, "${sentAt[1] - sentAt[0]} ms apart")
@@ -350,7 +350,10 @@ class SimklTest {
         val catalog = provider(service).catalog(FakeCredentials(TrackerService.SIMKL))
         val series = catalog.catalogs().single { it.id == "plantowatch.series" }
         val page = catalog.page(series)
-        assertEquals(listOf("tt11280740" to "series", "mal:52991" to "series", "tmdb:916224" to "movie"), page.items.map { it.idKey to it.type })
+        assertEquals(
+            listOf("tt11280740" to CatalogType.SERIES, "mal:52991" to CatalogType.SERIES, "tmdb:916224" to CatalogType.MOVIE),
+            page.items.map { it.idKey to it.type },
+        )
         assertEquals("https://simkl.in/posters/16/1616a_m.webp", page.items[0].poster)
         assertEquals(null, page.next)
     }
@@ -393,14 +396,14 @@ class SimklTest {
     fun titleScoresResolveWithTheTokenAndReadTheCachedRecordWithout() = runTest {
         val service = ScriptedService(this) { request ->
             when {
-                request.path == "/redirect" && request.headers["Authorization"] == "Bearer access-1" ->
+                request.path == "/redirect" && request.headers["Authorization"] == "Bearer simkl_at_1" ->
                     json("""{"error":"user_token_failed","code":401}""", 401)
                 request.path == "/redirect" -> Answer(301, headers = mapOf("Location" to "https://simkl.com/movies/53536/the-shawshank-redemption"))
                 request.path == "/movies/53536" -> json("""{"title":"The Shawshank Redemption","ids":{"simkl":53536},"ratings":{"simkl":{"rating":8.9,"votes":13542},"imdb":{"rating":9.3,"votes":3207270}}}""")
                 else -> error("unexpected $request")
             }
         }
-        val credentials = FakeCredentials(TrackerService.SIMKL)
+        val credentials = FakeCredentials(TrackerService.SIMKL, token = "simkl_at_1", refreshed = "simkl_at_2")
         val scores = provider(service).ratings(credentials).ratings(RatingTitle(movie = true, ids = ExternalIds(imdb = "tt0111161", tmdb = 278)))
 
         val s = TrackerService.SIMKL
@@ -408,7 +411,7 @@ class SimklTest {
         assertEquals(listOf("/redirect", "/redirect", "/movies/53536"), service.requests.map { it.path })
         assertEquals(1, credentials.refreshes)
         val redirect = service.requests[1]
-        assertEquals("Bearer access-2", redirect.headers["Authorization"])
+        assertEquals("Bearer simkl_at_2", redirect.headers["Authorization"])
         assertEquals(listOf("simkl", "tt0111161", "278", "movie"), listOf("to", "imdb", "tmdb", "type").map { redirect.url.parameters[it] })
         val record = service.requests[2]
         assertEquals(null, record.headers["Authorization"])

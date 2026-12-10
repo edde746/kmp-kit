@@ -6,7 +6,7 @@ import com.edde746.trackers.RatingKind
 import com.edde746.trackers.RatingTarget
 import com.edde746.trackers.RelayResult
 import com.edde746.trackers.SeriesProgress
-import com.edde746.trackers.TrackerContentType
+import com.edde746.trackers.catalog.CatalogType
 import com.edde746.trackers.TrackerContext
 import com.edde746.trackers.TrackerException
 import com.edde746.trackers.TrackerMediaKind
@@ -44,7 +44,6 @@ class MalTest {
         metaId = "kitsu:11",
         videoId = "kitsu:11:$progress",
         kind = TrackerMediaKind.EPISODE,
-        contentType = TrackerContentType.ANIME,
         anime = AnimeIds(mal = 21, kitsu = 11),
         animeEpisode = progress,
     )
@@ -130,6 +129,12 @@ class MalTest {
             mapOf("num_watched_episodes" to "8", "status" to "watching"),
             entry("""{"status":"watching","num_episodes_watched":8,"is_rewatching":false}""").watch(episode(8)),
         )
+    }
+
+    /** Some list statuses carry the update form's name for the progress. */
+    @Test
+    fun eitherNameOfTheProgressIsRead() = runTest {
+        assertNull(entry("""{"status":"watching","num_watched_episodes":8,"is_rewatching":false}""").watch(episode(3)))
     }
 
     @Test
@@ -245,7 +250,7 @@ class MalTest {
         }
         val catalog = provider(service).catalog(FakeCredentials(TrackerService.MYANIMELIST))
         val page = catalog.page(catalog.catalogs().first())
-        assertEquals(listOf("mal:52991" to "series", "mal:50594" to "movie"), page.items.map { it.idKey to it.type })
+        assertEquals(listOf("mal:52991" to CatalogType.SERIES, "mal:50594" to CatalogType.MOVIE), page.items.map { it.idKey to it.type })
         assertEquals("https://cdn.myanimelist.net/images/anime/1015/138006l.jpg", page.items[0].poster)
         assertEquals(2023, page.items[0].year)
         assertEquals("100", page.next)

@@ -12,7 +12,7 @@ import com.edde746.trackers.RatingKind
 import com.edde746.trackers.RatingTarget
 import com.edde746.trackers.RealtimeScrobble
 import com.edde746.trackers.ScrobbleState
-import com.edde746.trackers.TrackerContentType
+import com.edde746.trackers.catalog.CatalogType
 import com.edde746.trackers.TrackerContext
 import com.edde746.trackers.TrackerException
 import com.edde746.trackers.TrackerMediaKind
@@ -50,13 +50,12 @@ import kotlinx.serialization.json.jsonObject
 class TraktTest {
     private val now = 1_790_000_000L
 
-    private fun provider(service: ScriptedService) = TraktProvider(service.http(TrackerService.TRAKT), "client-id") { now }
+    private fun provider(service: ScriptedService) = TraktProvider(service.http(TrackerService.TRAKT), "client-id", clientSecret = null) { now }
 
     private val movie = TrackerContext(
         metaId = "tt0111161",
         videoId = "tt0111161",
         kind = TrackerMediaKind.MOVIE,
-        contentType = TrackerContentType.MOVIE,
         ids = ExternalIds(imdb = "tt0111161", tmdb = 278),
     )
 
@@ -64,7 +63,6 @@ class TraktTest {
         metaId = "tt0903747",
         videoId = "tt0903747:1:2",
         kind = TrackerMediaKind.EPISODE,
-        contentType = TrackerContentType.SERIES,
         ids = ExternalIds(imdb = "tt0903747", tvdb = 81189),
         season = 1,
         episode = 2,
@@ -115,9 +113,9 @@ class TraktTest {
             val service = ScriptedService(this) { Answer(status) }
             assertEquals(expected, provider(service).signIn.probe(grant), "HTTP $status")
         }
-        // Unreachable for a moment: keep polling.
+        // Unreachable for a moment: keep polling, less often (RFC 8628 §3.5).
         val offline = ScriptedService(this) { throw IOException("offline") }
-        assertEquals(DevicePoll.Pending, provider(offline).signIn.probe(grant))
+        assertIs<DevicePoll.SlowDown>(provider(offline).signIn.probe(grant))
     }
 
     @Test
@@ -372,7 +370,7 @@ class TraktTest {
         val watchlist = catalog.catalogs().first { it.kind == TrackerCatalog.Kind.WATCHLIST }
         val page = catalog.page(watchlist, "2")
 
-        assertEquals(listOf("tt1104001" to "movie", "tmdb:126308" to "series"), page.items.map { it.idKey to it.type })
+        assertEquals(listOf("tt1104001" to CatalogType.MOVIE, "tmdb:126308" to CatalogType.SERIES), page.items.map { it.idKey to it.type })
         assertEquals("https://walter-r2.trakt.tv/images/movies/000/000/001/posters/medium/a.jpg.webp", page.items[0].poster)
         assertEquals(2010, page.items[0].year)
         assertEquals("3", page.next)

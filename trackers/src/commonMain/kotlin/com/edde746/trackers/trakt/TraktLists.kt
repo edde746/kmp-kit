@@ -2,20 +2,13 @@ package com.edde746.trackers.trakt
 
 import com.edde746.trackers.TrackerException
 import com.edde746.trackers.TrackerService
-import com.edde746.trackers.catalog.CatalogItems
+import com.edde746.trackers.catalog.CatalogType
 import com.edde746.trackers.catalog.TrackerCatalog
 import com.edde746.trackers.catalog.TrackerCatalogPage
 import com.edde746.trackers.catalog.TrackerCatalogSource
-import com.edde746.trackers.client.TrackerHttp
 import com.edde746.trackers.client.flexibleLong
 import com.edde746.trackers.client.obj
 import com.edde746.trackers.client.string
-import io.ktor.http.HttpMethod
-import kotlin.coroutines.cancellation.CancellationException
-import kotlin.time.ComparableTimeMark
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeSource
 
 /**
  * Trakt's public lists, read without a Trakt account: asked with the app's client id alone, as [TraktRelated] is
@@ -23,19 +16,11 @@ import kotlin.time.TimeSource
  * numeric Trakt id ([publicList] finds it from a list's URL). It has no rows of its own ([catalogs] is empty): the
  * app names the lists it shows.
  *
- * Trakt's unauthenticated calls share 500 a client id and public address every 5 minutes: a 429 holds every call back
- * for its `Retry-After` (else [HOLD]), failing as [TrackerException.RateLimited] meanwhile. Confined to one thread, as
- * its caller is.
+ * A 429 here or in [TraktRelated] holds both (they share Trakt's unauthenticated quota), failing as
+ * [TrackerException.RateLimited] meanwhile. One instance per provider ([TraktProvider.lists]); safe from any thread.
  */
-class TraktLists internal constructor(
-    private val http: TrackerHttp,
-    private val headers: Map<String, String>,
-    private val timeSource: TimeSource.WithComparableMarks,
-) : TrackerCatalogSource {
+public class TraktLists internal constructor(private val gate: TraktPublicGate) : TrackerCatalogSource {
     override val service: TrackerService get() = TrackerService.TRAKT
-
-    /** No call goes out before this, after a 429. */
-    private var heldUntil: ComparableTimeMark? = null
 
     override suspend fun catalogs(): List<TrackerCatalog> = emptyList()
 
@@ -49,11 +34,11 @@ class TraktLists internal constructor(
         }
         val page = cursor?.toIntOrNull()?.coerceAtLeast(1) ?: 1
         val types = when (catalog.type) {
-            TrackerCatalog.MOVIE -> "movie"
-            TrackerCatalog.SERIES -> "show"
-            else -> "movie,show"
+            CatalogType.MOVIE -> "movie"
+            CatalogType.SERIES -> "show"
+            null -> "movie,show"
         }
-        val response = get("/lists/${catalog.id}/items/$types?${TraktCatalog.EXTENDED}&page=$page&limit=${TraktCatalog.WATCHLIST_LIMIT}")
+        val response = gate.get("/lists/${catalog.id}/items/$types?${TraktCatalog.EXTENDED}&page=$page&limit=${TraktCatalog.WATCHLIST_LIMIT}")
         return TraktCatalog.paged(response, page) { TraktCatalog.watchlistEntry(it) }
     }
 
@@ -66,28 +51,13 @@ class TraktLists internal constructor(
      */
     override suspend fun publicList(input: String): TrackerCatalog? {
         val path = listPath(input) ?: return null
-        val list = get("/lists/$path").jsonObject()
-        val id = list["ids"].obj?.get("trakt").flexibleLong ?: path.toLongOrNull() ?: throw TrackerException.Api(service, 200)
+        val response = gate.get("/lists/$path")
+        val list = response.jsonObject()
+        val id = list["ids"].obj?.get("trakt").flexibleLong ?: path.toLongOrNull() ?: throw response.unreadable("a list with its id")
         return TrackerCatalog(service, id.toString(), TrackerCatalog.Kind.PUBLIC_LIST, type = null, name = list["name"].string)
     }
 
-    private suspend fun get(path: String): TrackerHttp.Response {
-        heldUntil?.let { if (it.hasNotPassedNow()) throw TrackerException.RateLimited(service, -it.elapsedNow().inWholeSeconds) }
-        try {
-            val response = http.send(HttpMethod.Get, TraktProvider.API + path, headers)
-            if (!response.isSuccess) throw http.failure(response)
-            return response
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: TrackerException.RateLimited) {
-            heldUntil = timeSource.markNow() + (e.retryAfterSeconds?.seconds ?: HOLD)
-            throw e
-        }
-    }
-
     internal companion object {
-        val HOLD: Duration = 60.seconds
-
         private val QUERY_ID = Regex("""[?&]id=([^&#/]+)""")
         private val LISTS_URL = Regex("""trakt\.tv/lists/([^/?#]+)""", RegexOption.IGNORE_CASE)
         private val USER_LIST_URL = Regex("""trakt\.tv/users/[^/]+/lists/([^/?#]+)""", RegexOption.IGNORE_CASE)

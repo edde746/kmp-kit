@@ -10,7 +10,7 @@ import com.edde746.trackers.RatingKind
 import com.edde746.trackers.RatingTarget
 import com.edde746.trackers.RealtimeScrobble
 import com.edde746.trackers.ScrobbleState
-import com.edde746.trackers.TrackerContentType
+import com.edde746.trackers.catalog.CatalogType
 import com.edde746.trackers.TrackerContext
 import com.edde746.trackers.TrackerException
 import com.edde746.trackers.TrackerMediaKind
@@ -51,7 +51,6 @@ class MdblistTest {
         metaId = "tt0111161",
         videoId = "tt0111161",
         kind = TrackerMediaKind.MOVIE,
-        contentType = TrackerContentType.MOVIE,
         ids = ExternalIds(imdb = "tt0111161", tmdb = 278, tvdb = 1),
     )
 
@@ -59,7 +58,6 @@ class MdblistTest {
         metaId = "tmdb:1396",
         videoId = "tmdb:1396:1:2",
         kind = TrackerMediaKind.EPISODE,
-        contentType = TrackerContentType.SERIES,
         ids = ExternalIds(tmdb = 1396),
         season = 1,
         episode = 2,
@@ -219,7 +217,7 @@ class MdblistTest {
         assertEquals(listOf(TrackerCatalog.Kind.WATCHLIST, TrackerCatalog.Kind.LIST), rows.map { it.kind })
         assertEquals("Sci-fi", rows[1].name)
         val page = catalog.page(rows[1], "100")
-        assertEquals(listOf("tt2049403" to "movie", "tt20782190" to "series"), page.items.map { it.idKey to it.type })
+        assertEquals(listOf("tt2049403" to CatalogType.MOVIE, "tt20782190" to CatalogType.SERIES), page.items.map { it.idKey to it.type })
         assertEquals(2024, page.items[0].year)
         assertNull(page.next)
         // A list row the app stored and passes back names any id: only a list's number goes into the path.
