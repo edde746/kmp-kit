@@ -121,17 +121,15 @@ class ValidationTest {
     }
 
     @Test
-    fun keysMustBeSwiftFriendly() {
-        // The Apple apps read every key under its own name: a group's key as much as a string's; a longer name that
-        // merely starts with one (copyLink) is fine.
+    fun aKeySwiftReadsUnderAnotherNameMayNotMeetThatName() {
+        // `copy` is read as `copyText` in Swift (an NSObject member name); `switch` as `switchText` (a Swift keyword).
+        // Without such a neighbour (`description`) the key is fine.
         assertEquals(
             listOf(
-                "i18n/en.i18n.json:1: account.copy: key must not be a Swift keyword or an NSObject member name",
-                "i18n/en.i18n.json:1: switch: key must not be a Swift keyword or an NSObject member name",
-                "i18n/en.i18n.json:1: description: key must not be a Swift keyword or an NSObject member name",
-                "i18n/en.i18n.json:1: description.default: key must not be a Swift keyword or an NSObject member name",
+                "i18n/en.i18n.json:1: account.copy: Swift reads it as copyText, a key of the same group; rename one of them",
+                "i18n/en.i18n.json:1: switch: Swift reads it as switchText, a key of the same group; rename one of them",
             ),
-            enErrors("""{"account": {"copy": "a", "copyLink": "b"}, "switch": "c", "description": {"default": "d"}, "switchProfile": "e"}"""),
+            enErrors("""{"account": {"copy": "a", "copyText": "b", "description": "c"}, "switch": {"x": "d"}, "switchText": "e"}"""),
         )
     }
 

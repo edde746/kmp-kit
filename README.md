@@ -38,6 +38,9 @@ strings {
 }
 ```
 
+A key that is a Swift keyword or an `NSObject` member name (`copy`, `description`, `repeat`) keeps its name in Kotlin
+and is read as `<key>Text` in Swift (`@ObjCName("copyText")`); its group may not also hold a `<key>Text` key.
+
 ## Build
 
 `./gradlew build` builds every library and runs its tests; the Apple targets need macOS with Xcode. JDK 25 and 27 are

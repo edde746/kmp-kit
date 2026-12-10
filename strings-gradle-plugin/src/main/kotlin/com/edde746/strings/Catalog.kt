@@ -47,15 +47,33 @@ internal const val COUNT = "n"
 internal const val SOURCE_SUFFIX = ".i18n.json"
 
 /**
+ * Swift's name for the accessor of [key] when the key itself would make a poor one: Swift keywords (backticks) and
+ * `NSObject` member names, which the Objective-C export renames (`description_`) or Swift resolves to `NSObject`'s own
+ * member (`copy()`). The generated accessor keeps [key] as its Kotlin name and carries `@ObjCName("<key>Text")`.
+ */
+internal fun swiftName(key: String): String? = if (key in SWIFT_RESERVED) "${key}Text" else null
+
+private val SWIFT_RESERVED = setOf(
+    // Swift keywords that a lower-case key could be.
+    "associatedtype", "await", "case", "catch", "class", "default", "defer", "deinit", "do", "else", "enum", "extension",
+    "fallthrough", "false", "fileprivate", "for", "func", "guard", "if", "import", "in", "init", "inout", "internal", "is",
+    "let", "nil", "open", "operator", "precedencegroup", "private", "protocol", "public", "repeat", "rethrows", "return",
+    "self", "static", "struct", "subscript", "super", "switch", "throw", "throws", "true", "try", "typealias", "var",
+    "where", "while",
+    // NSObject's members.
+    "alloc", "autorelease", "copy", "dealloc", "debugDescription", "description", "hash", "isProxy", "mutableCopy", "new",
+    "release", "retain", "retainCount", "superclass", "zone",
+)
+
+/**
  * Parses and validates string sources in slang's layout:
  * - nested objects are groups; `${name}` is a parameter; other `$` characters are literal text;
  * - an object is a plural when it has any of the keys `zero`, `one`, `two`, `few`, `many`, or only `other`. An object
  *   holding `other` beside non-category keys is a group;
  * - keys and parameter names match [IDENTIFIER] and aren't Kotlin keywords, so they are Kotlin names as they stand and
  *   can't shadow the generated code's own references (the accessor object, `Locales`, `PluralCategory`, all upper case);
- * - keys aren't Swift keywords or `NSObject` member names either: Swift reads the accessors through Kotlin/Native's
- *   Objective-C export, where a key is the accessor's Swift name (`copy` would resolve to `NSObject.copy()`, `switch`
- *   needs backticks);
+ * - a key that would be a poor Swift name ([swiftName]: a Swift keyword or an `NSObject` member name) is read as
+ *   `<key>Text` in Swift, so its group may not also hold a `<key>Text`;
  * - the base locale (English, say) defines every key and the shape. Other locales may omit keys and may leave strings
  *   empty (slang's `fallback_strategy: base_locale_empty_string`); both fall back to the base. They may not add keys,
  *   or change a key's shape or its parameters;
@@ -75,22 +93,6 @@ internal object CatalogReader {
 
     /** Top-level keys that would clash with members of the generated accessor object. */
     private val RESERVED_TOP_LEVEL = setOf("locale")
-
-    /**
-     * Keys that make poor Swift names: Swift keywords (backticks) and `NSObject` member names, which the Objective-C
-     * export renames (`description_`) or Swift resolves to `NSObject`'s own member (`copy()`).
-     */
-    private val SWIFT_RESERVED = setOf(
-        // Swift keywords that a lower-case key could be.
-        "associatedtype", "await", "case", "catch", "class", "default", "defer", "deinit", "do", "else", "enum", "extension",
-        "fallthrough", "false", "fileprivate", "for", "func", "guard", "if", "import", "in", "init", "inout", "internal", "is",
-        "let", "nil", "open", "operator", "precedencegroup", "private", "protocol", "public", "repeat", "rethrows", "return",
-        "self", "static", "struct", "subscript", "super", "switch", "throw", "throws", "true", "try", "typealias", "var",
-        "where", "while",
-        // NSObject's members.
-        "alloc", "autorelease", "copy", "dealloc", "debugDescription", "description", "hash", "isProxy", "mutableCopy", "new",
-        "release", "retain", "retainCount", "superclass", "zone",
-    )
 
     /** Reads [sources] with [base] as the base locale; a non-empty [locales] names the tags to read, the rest are skipped. */
     fun read(sources: List<StringsSource>, base: String, locales: List<String> = emptyList()): Catalog {
@@ -176,8 +178,8 @@ internal object CatalogReader {
                 when {
                     !IDENTIFIER.matches(key) || key in KEYWORDS ->
                         errors += "$file:${value.line}: $keyPath: key must match ${IDENTIFIER.pattern} and not be a Kotlin keyword"
-                    key in SWIFT_RESERVED ->
-                        errors += "$file:${value.line}: $keyPath: key must not be a Swift keyword or an NSObject member name"
+                    swiftName(key)?.let { it in json.members } == true ->
+                        errors += "$file:${value.line}: $keyPath: Swift reads it as ${swiftName(key)}, a key of the same group; rename one of them"
                     path.isEmpty() && key in RESERVED_TOP_LEVEL ->
                         errors += "$file:${value.line}: $keyPath: reserved at the top level (the accessor object's own $key)"
                 }
