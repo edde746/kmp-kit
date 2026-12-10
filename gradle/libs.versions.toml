@@ -11,6 +11,8 @@ cryptography = "0.6.0"
 
 # Each library adds its own versions under its marker (keeps parallel drafts apart).
 # -- desktop-platform --
+# MPRIS, the screen saver inhibition and the file chooser portal over the D-Bus session bus.
+dbus-java = "5.2.2"
 # -- trackers --
 # -- compose-focus --
 # -- strings-gradle-plugin --
@@ -29,6 +31,7 @@ compose-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "compose-mu
 compose-ui-test = { module = "org.jetbrains.compose.ui:ui-test", version.ref = "compose-multiplatform" }
 
 # -- desktop-platform --
+dbus-java-core = { module = "com.github.hypfvieh:dbus-java-core", version.ref = "dbus-java" }
 # -- trackers --
 # -- compose-focus --
 # -- strings-gradle-plugin --
