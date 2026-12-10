@@ -4,6 +4,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
+import java.io.IOException
 import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.Path
@@ -16,6 +17,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class LinuxSecretStoreTest {
@@ -123,6 +125,33 @@ class LinuxSecretStoreTest {
         assertContentEquals(newer, store.get("profile.1.server"), "written after the clearing")
         assertContentEquals(token, store.get("profile.2.server"), "another prefix is untouched")
         assertEquals(setOf("profile.1.server", "profile.2.server"), service.entries.keys)
+    }
+
+    @Test
+    fun aFailingSecretServiceIsNotMistakenForAMissingOne() = runBlocking {
+        val locked = object : SecretStore {
+            override suspend fun get(key: String): ByteArray? = error("libsecret lookup failed: locked")
+            override suspend fun put(key: String, value: ByteArray) = error("libsecret store failed: locked")
+            override suspend fun delete(key: String) = error("libsecret clear failed: locked")
+            override suspend fun deleteAll(prefix: String) = error("libsecret search failed: locked")
+        }
+        val store = LinuxSecretStore(locked, path, log = { _, _, _, _ -> })
+        assertFailsWith<IllegalStateException> { store.put("session", token) }
+        assertFailsWith<IllegalStateException> { store.get("session") }
+        assertFalse(Files.exists(path), "nothing in the file")
+        assertNull(store.unprotectedFile)
+    }
+
+    @Test
+    fun aFileThatCannotBeWrittenFailsTheWrite() = runBlocking {
+        val store = store(Service(available = false))
+        Files.setPosixFilePermissions(folder, setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_EXECUTE))
+        try {
+            assertFailsWith<IOException> { store.put("session", token) }
+        } finally {
+            Files.setPosixFilePermissions(folder, setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE, PosixFilePermission.OWNER_EXECUTE))
+        }
+        assertNull(store.get("session"))
     }
 
     @Test

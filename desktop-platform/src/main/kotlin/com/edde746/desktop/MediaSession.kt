@@ -169,23 +169,29 @@ internal const val MAX_ARTWORK_BYTES = 8 shl 20
 internal const val ARTWORK_DEADLINE_MILLIS = 20_000L
 
 /**
- * The artwork at [url] through this loader, within [ARTWORK_DEADLINE_MILLIS] and [MAX_ARTWORK_BYTES]; null otherwise,
- * when there is none, or when it failed (logged by its type alone: a message could hold the URL).
+ * The artwork at [url] through this loader, within [deadlineMillis] and [maxBytes]; null otherwise, when there is none,
+ * or when it failed (logged by its type alone: a message could hold the URL).
  */
-internal suspend fun ArtworkLoader.loadBounded(url: String, log: DesktopLog, tag: String): ByteArray? {
+internal suspend fun ArtworkLoader.loadBounded(
+    url: String,
+    log: DesktopLog,
+    tag: String,
+    maxBytes: Int = MAX_ARTWORK_BYTES,
+    deadlineMillis: Long = ARTWORK_DEADLINE_MILLIS,
+): ByteArray? {
     var answered = false
     val bytes = try {
-        withTimeoutOrNull(ARTWORK_DEADLINE_MILLIS) { load(url, MAX_ARTWORK_BYTES).also { answered = true } }
+        withTimeoutOrNull(deadlineMillis) { load(url, maxBytes).also { answered = true } }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         log.w(tag) { "artwork didn't load: ${e.javaClass.simpleName}" }
         return null
     }
-    if (!answered) log.w(tag) { "artwork didn't load within $ARTWORK_DEADLINE_MILLIS ms" }
+    if (!answered) log.w(tag) { "artwork didn't load within $deadlineMillis ms" }
     if (bytes == null) return null
-    if (bytes.size > MAX_ARTWORK_BYTES) {
-        log.w(tag) { "artwork over $MAX_ARTWORK_BYTES bytes: dropped" }
+    if (bytes.size > maxBytes) {
+        log.w(tag) { "artwork over $maxBytes bytes: dropped" }
         return null
     }
     return bytes.takeIf { it.isNotEmpty() }
