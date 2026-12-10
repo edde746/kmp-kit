@@ -3,9 +3,22 @@ package dev.edde746.trackers.client
 import dev.edde746.trackers.TrackerException
 import dev.edde746.trackers.TrackerService
 import dev.edde746.trackers.isTransientTrackerFailure
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockEngineConfig
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.api.createClientPlugin
+import io.ktor.client.plugins.defaultRequest
+import io.ktor.client.request.header
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlin.test.assertNotNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.test.Test
@@ -80,9 +93,48 @@ class TrackerHttpTest {
         val unfollowed = http.send(HttpMethod.Get, "https://api.example.com/from", followRedirects = false)
         assertEquals(302, unfollowed.status)
         assertEquals("https://api.example.com/to", unfollowed.headers["Location"])
-        // The request's own client is closed; the app's client and its engine still work.
+        // The app's client and its engine still work.
         assertEquals(200, http.send(HttpMethod.Get, "https://api.example.com/to").status)
         assertEquals(listOf("/from", "/to", "/from", "/to"), service.requests.map { it.path })
+    }
+
+    /**
+     * The app's client policy (its default request, its plugins) holds for a request that doesn't follow redirects
+     * too, and the engine stays open until the app closes its client.
+     */
+    @Test
+    fun aRequestThatDoesntFollowRedirectsKeepsTheAppsClientConfiguration() = runTest {
+        val seen = mutableListOf<String>()
+        val engine = MockEngine(
+            MockEngineConfig().apply {
+                dispatcher = StandardTestDispatcher(testScheduler)
+                addHandler { request ->
+                    seen += "${request.url.encodedPath} ${request.headers["X-App"]} ${request.headers["X-Plugin"]}"
+                    if (request.url.encodedPath == "/from") {
+                        respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "https://api.example.com/to"))
+                    } else {
+                        respond("{}", HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+                    }
+                }
+            },
+        )
+        val plugin = createClientPlugin("TestPlugin") { onRequest { request, _ -> request.headers.append("X-Plugin", "on") } }
+        val app = HttpClient(engine) {
+            defaultRequest { header("X-App", "app") }
+            install(plugin)
+        }
+        val http = TrackerHttp(app, TrackerService.SIMKL, testScheduler.timeSource, 1_000_000)
+        assertEquals(302, http.send(HttpMethod.Get, "https://api.example.com/from", followRedirects = false).status)
+        assertEquals(302, http.send(HttpMethod.Get, "https://api.example.com/from", followRedirects = false).status)
+        assertEquals(200, http.send(HttpMethod.Get, "https://api.example.com/from").status)
+        assertEquals(listOf("/from app on", "/from app on", "/from app on", "/to app on"), seen)
+        assertTrue(engine.coroutineContext[Job]!!.isActive, "the engine is the app's to close")
+        app.close()
+        // Closed with the app's client: a request fails as one through the app's client does.
+        val viaApp = assertNotNull(runCatching { http.send(HttpMethod.Get, "https://api.example.com/to") }.exceptionOrNull())
+        val unfollowed = assertNotNull(runCatching { http.send(HttpMethod.Get, "https://api.example.com/from", followRedirects = false) }.exceptionOrNull())
+        assertEquals(viaApp::class, unfollowed::class)
+        assertEquals(4, seen.size)
     }
 
     @Test
