@@ -14,7 +14,9 @@ import org.freedesktop.dbus.exceptions.DBusExecutionException
 import org.freedesktop.dbus.interfaces.DBus
 import org.freedesktop.dbus.interfaces.Properties
 import org.freedesktop.dbus.types.Variant
+import org.junit.Assume.assumeTrue
 import java.net.URI
+import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.Executors
@@ -157,6 +159,8 @@ class LinuxMediaControlsTest {
     /** An artwork that can't be cleaned up (its directory already gone) still lets close release the player. */
     @Test
     fun closeReleasesThePlayerWhenItsArtworkIsGone() {
+        // The artwork file is owner-only (POSIX permissions), as MprisArtworkTest assumes too; the others here need none.
+        assumeTrue("POSIX permissions", "posix" in FileSystems.getDefault().supportedFileAttributeViews())
         artworkBytes = byteArrayOf(1, 2, 3)
         showAndWait(state(artworkUrl = "https://example.com/cover.jpg"))
         eventually("the artwork is published") { metadata()["mpris:artUrl"] != null }

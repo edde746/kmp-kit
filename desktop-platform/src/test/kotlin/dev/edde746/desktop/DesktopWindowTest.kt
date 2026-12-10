@@ -1,6 +1,7 @@
 package dev.edde746.desktop
 
 import dev.edde746.desktop.linux.xftDpi
+import java.lang.management.ManagementFactory
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -23,9 +24,19 @@ class DesktopWindowTest {
 
     @Test
     fun theFlagsTheJvmLacksAreNamed() {
-        // The test JVM exports sun.awt (as an app's flags do), and this JDK has no sun.awt.windows to export.
-        assertEquals(emptyList(), DesktopWindow.missingFlags(windows = false, x11 = false))
-        assertEquals(listOf("--add-exports=java.desktop/sun.awt.windows=ALL-UNNAMED"), DesktopWindow.missingFlags(windows = true, x11 = false))
+        // The test task passes each OS's own flags (build.gradle.kts), so what's missing depends on the runner's OS:
+        // the expectation is every flag this JVM wasn't started with.
+        val given = ManagementFactory.getRuntimeMXBean().inputArguments.toSet()
+        fun lacking(vararg flags: String) = flags.filterNot { it in given }
+        assertEquals(lacking("--add-exports=java.desktop/sun.awt=ALL-UNNAMED"), DesktopWindow.missingFlags(windows = false, x11 = false))
+        assertEquals(
+            lacking("--add-exports=java.desktop/sun.awt=ALL-UNNAMED", "--add-exports=java.desktop/sun.awt.windows=ALL-UNNAMED"),
+            DesktopWindow.missingFlags(windows = true, x11 = false),
+        )
+        assertEquals(
+            lacking("--add-exports=java.desktop/sun.awt=ALL-UNNAMED", "--add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED"),
+            DesktopWindow.missingFlags(windows = false, x11 = true),
+        )
     }
 
     @Test
