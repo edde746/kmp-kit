@@ -14,7 +14,7 @@ dependencies {
 
 - Kotlin 2.4 and Compose Multiplatform 1.12.1 (`compose.runtime`, `compose.foundation` and `compose.ui` are part of
   the library's API).
-- Android: `compileSdk` 37 or newer, as Compose UI 1.12 itself requires; `minSdk` 26.
+- Android: `compileSdk` 37 or newer, as Compose UI 1.12 itself requires; `minSdk` 25.
 - The desktop JVM: Java 17 or newer.
 - GPL-3.0-only, as the rest of kmp-kit: an app that ships it is under the GPL too.
 

@@ -19,7 +19,7 @@ kotlin {
         // (their AARs' minCompileSdk); the library itself asks for nothing newer.
         compileSdk = 37
         aarMetadata { minCompileSdk = 37 }
-        minSdk = 26
+        minSdk = 25
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
     }
     jvm {
