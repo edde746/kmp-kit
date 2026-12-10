@@ -15,7 +15,10 @@ java {
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17
 }
-kotlin { compilerOptions { jvmTarget = JvmTarget.JVM_17 } }
+kotlin {
+    explicitApi()
+    compilerOptions { jvmTarget = JvmTarget.JVM_17 }
+}
 
 gradlePlugin {
     plugins {
@@ -48,6 +51,7 @@ val stringsClasspath = configurations.resolvable("stringsClasspath") {
 }
 
 dependencies {
+    compileOnly(libs.kotlin.gradle.plugin.api)
     testImplementation(kotlin("test"))
     // The codegen tests compile what the generator emits and call it.
     testImplementation(libs.kotlin.compiler.embeddable)
@@ -56,10 +60,6 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
-    // The generated code calls a runtime its consumer writes (LocaleTable, PluralCategory); the tests use a small one.
-    val runtime = layout.projectDirectory.dir("src/test/runtime")
-    inputs.dir(runtime).withPropertyName("stringsRuntime").withPathSensitivity(PathSensitivity.RELATIVE)
-    systemProperty("strings.runtime", runtime.asFile.path)
     val classpath = files(stringsClasspath)
     inputs.files(classpath).withPropertyName("stringsClasspath").withNormalizer(ClasspathNormalizer::class.java)
     jvmArgumentProviders += CommandLineArgumentProvider { listOf("-Dstrings.classpath=${classpath.asPath}") }

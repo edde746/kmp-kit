@@ -7,10 +7,28 @@ import kotlin.test.assertFailsWith
 class ValidationTest {
     private fun source(fileName: String, json: String) = StringsSource("i18n/$fileName", fileName, json.encodeToByteArray())
 
-    private fun errors(vararg sources: StringsSource, base: String = "en", locales: List<String> = emptyList()): List<String> =
-        assertFailsWith<StringsException> {
-            KotlinRenderer("sample.strings", "T", "i18n/*.i18n.json").render(CatalogReader.read(sources.toList(), base, locales))
-        }.message!!.lines()
+    private fun errors(
+        vararg sources: StringsSource,
+        base: String = "en",
+        locales: List<String> = emptyList(),
+        interpolation: Interpolation = Interpolation.BRACES,
+        swiftNames: Boolean = true,
+        packageName: String = "sample.strings",
+        objectName: String = "T",
+    ): List<String> = assertFailsWith<StringsException> {
+        render(*sources, base = base, locales = locales, interpolation = interpolation, swiftNames = swiftNames, packageName = packageName, objectName = objectName)
+    }.message!!.lines()
+
+    private fun render(
+        vararg sources: StringsSource,
+        base: String = "en",
+        locales: List<String> = emptyList(),
+        interpolation: Interpolation = Interpolation.BRACES,
+        swiftNames: Boolean = true,
+        packageName: String = "sample.strings",
+        objectName: String = "T",
+    ): Map<String, String> = KotlinRenderer(packageName, objectName, "i18n/*.i18n.json")
+        .render(CatalogReader.read(sources.toList(), base, locales, interpolation, swiftNames))
 
     private fun enErrors(json: String) = errors(source("en.i18n.json", json))
 
@@ -134,6 +152,84 @@ class ValidationTest {
     }
 
     @Test
+    fun withoutSwiftNamesAKeyAndItsSwiftNameMayMeet() {
+        val files = render(source("en.i18n.json", """{"account": {"copy": "a", "copyText": "b"}}"""), swiftNames = false)
+        assertEquals(false, files.values.any { "@ObjCName" in it })
+    }
+
+    @Test
+    fun linkedTranslationsFail() {
+        assertEquals(
+            listOf(
+                "i18n/en.i18n.json:1: b: linked translation \"@:a…\" isn't supported: write the text out",
+                "i18n/en.i18n.json:1: c: linked translation \"@:{a…\" isn't supported: write the text out",
+            ),
+            enErrors("""{"a": "A", "b": "See @:a", "c": "See @:{a}", "d": "Time 10@: 5"}"""),
+        )
+    }
+
+    @Test
+    fun dartInterpolationReadsDollarNamesAndOnlyBackslashDollar() {
+        val rule = "use ${'$'}{name} or ${'$'}name with a name matching [a-z][A-Za-z0-9_]*, not a Kotlin keyword"
+        assertEquals(
+            listOf(
+                "i18n/en.i18n.json:1: a: malformed parameter \"${'$'}{first name}\": $rule",
+                "i18n/en.i18n.json:1: d: malformed parameter \"${'$'}5\": $rule",
+                "i18n/en.i18n.json:1: e: malformed parameter \"${'$'}Name\": $rule",
+                "i18n/en.i18n.json:1: f: malformed parameter \"${'$'}{n: int}\": $rule",
+                "i18n/en.i18n.json:1: g: malformed parameter \"${'$'}when\": $rule",
+            ),
+            errors(
+                source(
+                    "en.i18n.json",
+                    """{"a": "Hi ${'$'}{first name}", "d": "Costs ${'$'}5", "e": "${'$'}Name", "f": "${'$'}{n: int}", "g": "${'$'}when",""" +
+                        """ "h": "${'$'} and \\${'$'}name stay literal, as does 5${'$'}"}""",
+                ),
+                interpolation = Interpolation.DART,
+            ),
+        )
+        val backslash = "a backslash may only escape ${'$'} (\\${'$'} is a literal ${'$'}); slang reads any other as a Dart string escape"
+        assertEquals(
+            listOf("i18n/en.i18n.json:1: a: $backslash", "i18n/en.i18n.json:1: b: $backslash"),
+            errors(
+                source("en.i18n.json", """{"a": "C:\\Users", "b": "line\\n", "c": "\\${'$'}{x} costs \\${'$'}5"}"""),
+                interpolation = Interpolation.DART,
+            ),
+        )
+    }
+
+    @Test
+    fun packageAndObjectNamesMustBeUsableAndTheirOwn() {
+        val en = source("en.i18n.json", """{"title": "x"}""")
+        assertEquals(
+            listOf(
+                "packageName \"sample.when\": each dot-separated part must match [A-Za-z_][A-Za-z0-9_]* and not be a Kotlin keyword",
+                "objectName \"strings\" must match [A-Z][A-Za-z0-9_]*, a Kotlin class name that no key or parameter can shadow",
+            ),
+            errors(en, packageName = "sample.when", objectName = "strings"),
+        )
+        assertEquals(
+            listOf("objectName \"Locales\" is the name of a generated class (Locales, LocaleTable, PluralCategory)"),
+            errors(en, objectName = "Locales"),
+        )
+        assertEquals(
+            listOf("i18n/en.i18n.json:1: app: generates class AppStrings, as does objectName (ignoring case); rename one of them"),
+            errors(source("en.i18n.json", """{"app": {"title": "x"}}"""), objectName = "APPStrings"),
+        )
+    }
+
+    @Test
+    fun pluralFormsNeedTheLanguagesCldrRules() {
+        val en = source("en.i18n.json", """{"items": {"one": "item", "other": "items"}, "all": {"other": "all"}}""")
+        assertEquals(
+            listOf("i18n/tlh.i18n.json: CLDR 48 has no plural rules for tlh, so its plurals can't choose a form; give them only \"other\""),
+            errors(en, source("tlh.i18n.json", """{"items": {"one": "x", "other": "y"}}""")),
+        )
+        // Plurals with only "other" need no rules.
+        render(en, source("tlh.i18n.json", """{"items": {"other": "y"}, "all": {"other": "z"}}"""))
+    }
+
+    @Test
     fun parametersMustBeWellFormed() {
         assertEquals(
             listOf(
@@ -141,7 +237,8 @@ class ValidationTest {
                 "i18n/en.i18n.json:1: b: malformed parameter \"${'$'}{in}\": use ${'$'}{name} with a name matching [a-z][A-Za-z0-9_]*, not a Kotlin keyword",
                 "i18n/en.i18n.json:1: c: malformed parameter \"${'$'}{open\": use ${'$'}{name} with a name matching [a-z][A-Za-z0-9_]*, not a Kotlin keyword",
             ),
-            enErrors("""{"a": "Hi ${'$'}{first name}", "b": "${'$'}{in}", "c": "x ${'$'}{open", "d": "${'$'} and ${'$'}name stay literal"}"""),
+            // Braces, the default: `$name` and backslashes are text.
+            enErrors("""{"a": "Hi ${'$'}{first name}", "b": "${'$'}{in}", "c": "x ${'$'}{open", "d": "${'$'} and ${'$'}name stay literal \\${'$'}"}"""),
         )
     }
 
@@ -153,7 +250,7 @@ class ValidationTest {
         )
         assertEquals(
             listOf(
-                "i18n/english.i18n.json: file name must be <BCP 47 language tag>.i18n.json (en, de, pt-BR, zh-Hant)",
+                "i18n/english.i18n.json: file name must be <language tag>.i18n.json, with a language tag such as en, pt-BR or zh-Hant (2-3 letters, then subtags of 1-8 letters or digits)",
                 "i18n/pt_br.i18n.json: locale pt-BR is already defined by i18n/pt-BR.i18n.json",
             ),
             errors(en, source("english.i18n.json", "{}"), source("pt-BR.i18n.json", "{}"), source("pt_br.i18n.json", "{}")),
@@ -182,8 +279,12 @@ class ValidationTest {
     @Test
     fun groupsThatWouldShareAClassName() {
         assertEquals(
-            listOf("i18n/en.i18n.json:1: aB.c: generates class ABCStrings, as does a.bC; rename one of them"),
-            enErrors("""{"a": {"bC": {"x": "1"}}, "aB": {"c": {"x": "2"}}}"""),
+            listOf(
+                "i18n/en.i18n.json:1: aB.c: generates class ABCStrings, as does a.bC (ignoring case); rename one of them",
+                // Class files that differ only in case are one file on macOS and Windows.
+                "i18n/en.i18n.json:1: ab: generates class AbStrings, as does aB (ignoring case); rename one of them",
+            ),
+            enErrors("""{"a": {"bC": {"x": "1"}}, "aB": {"c": {"x": "2"}}, "ab": {"y": "3"}}"""),
         )
     }
 
