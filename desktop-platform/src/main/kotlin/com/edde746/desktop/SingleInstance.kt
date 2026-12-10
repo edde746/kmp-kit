@@ -140,10 +140,11 @@ class SingleInstance private constructor(
          * running one starts, and an app shutting down takes no links. It doesn't once the running app has the link,
          * since that app may take it however late it answers: it waits for the answer instead.
          *
+         * @param appName the app's name as the user knows it, which a failure's message names.
          * @param linkScheme the scheme of the links the app takes (`example:`), compared without regard to case.
          * @throws IOException when another app holds [directory] but hasn't answered within [patience].
          */
-        fun claim(directory: Path, link: String?, linkScheme: String, patience: Duration = 20.seconds): SingleInstance? {
+        fun claim(directory: Path, link: String?, appName: String, linkScheme: String, patience: Duration = 20.seconds): SingleInstance? {
             Files.createDirectories(directory)
             val deadline = TimeSource.Monotonic.markNow() + patience
             var failure: IOException? = null
@@ -162,7 +163,7 @@ class SingleInstance private constructor(
                 } catch (e: IOException) {
                     failure = e
                 }
-                if (failure is Unanswered || deadline.hasPassedNow()) throw IOException("An app is running on $directory but didn't answer within $patience", failure)
+                if (failure is Unanswered || deadline.hasPassedNow()) throw IOException("$appName is running on $directory but didn't answer within $patience", failure)
                 Thread.sleep(100)
             }
         }

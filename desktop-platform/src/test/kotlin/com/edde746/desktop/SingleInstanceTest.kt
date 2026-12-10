@@ -32,7 +32,7 @@ class SingleInstanceTest {
     fun closeEverything() = opened.asReversed().forEach { it.close() }
 
     private fun claim(link: String?, patience: Duration = 20.seconds): SingleInstance? =
-        SingleInstance.claim(directory, link, linkScheme = "example:", patience = patience)
+        SingleInstance.claim(directory, link, appName = "Example", linkScheme = "example:", patience = patience)
 
     private fun app(link: String? = null): SingleInstance = assertNotNull(claim(link)).also { opened += it }
 
@@ -100,11 +100,12 @@ class SingleInstanceTest {
     }
 
     @Test
-    fun aStartFailsLoudlyWhenTheAppHoldingTheDirectoryNeverAnswers() {
+    fun aStartFailsLoudlyNamingTheAppWhenTheAppHoldingTheDirectoryNeverAnswers() {
         leftPortFile()
         // An app that locked the directory and hung before it listened.
         FileChannel.open(directory.resolve("instance.lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE).also { opened += it }.lock()
-        assertFailsWith<IOException> { claim("example:///board", patience = 500.milliseconds) }
+        val failure = assertFailsWith<IOException> { claim("example:///board", patience = 500.milliseconds) }
+        assertEquals("Example is running on $directory", failure.message?.substringBefore(" but "))
     }
 
     @Test
