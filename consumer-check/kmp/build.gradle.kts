@@ -6,7 +6,6 @@ plugins {
 val kitVersion: String by extra
 
 kotlin {
-    jvmToolchain(17)
     jvm()
     iosArm64()
     iosSimulatorArm64()
@@ -22,7 +21,7 @@ kotlin {
 
 strings {
     sourceDir.set(layout.projectDirectory.dir("i18n"))
-    packageName.set("consumer.kmp.strings")
+    packageName.set("com.example.strings")
     objectName.set("T")
     baseLocale.set("en")
 }

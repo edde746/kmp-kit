@@ -5,28 +5,72 @@ Kotlin libraries for media apps on Android, the desktop JVM and Apple platforms,
 | Library | Coordinates | What it is |
 |---|---|---|
 | `desktop-platform/` | `dev.edde746:desktop-platform:0.1.0` | Windows and Linux system services for JVM desktop apps, over the JDK's FFM API and D-Bus: media controls (SMTC, MPRIS), secret stores, keeping the display awake, display changes, single instance, Discord IPC and presence, file dialogs |
-| `trackers/` | `dev.edde746:trackers:0.1.0` | Trakt, Simkl, MyAnimeList, AniList and MDBList API clients for Kotlin Multiplatform (Android, JVM, iOS, macOS, tvOS) |
-| `compose-focus/` | `dev.edde746:compose-focus:0.1.0` | D-pad, remote and keyboard focus for Compose Multiplatform on Android and the desktop JVM |
-| `strings-gradle-plugin/` | plugin `dev.edde746.strings`, version `0.1.0` | Gradle plugin that generates Kotlin string accessors with CLDR plurals from `<locale>.i18n.json` files |
+| `trackers/` | `dev.edde746:trackers:0.1.0` | Trakt, Simkl, MyAnimeList, AniList and MDBList API clients for Kotlin Multiplatform (Android, JVM, iOS, macOS, tvOS); setup in [trackers/README.md](trackers/README.md) |
+| `compose-focus/` | `dev.edde746:compose-focus:0.1.0` | D-pad, remote and keyboard focus for Compose Multiplatform on Android and the desktop JVM; setup in [compose-focus/README.md](compose-focus/README.md) |
+| `strings-gradle-plugin/` | plugin `dev.edde746.strings` `0.1.0` (`dev.edde746:strings-gradle-plugin:0.1.0`) | Gradle plugin that generates Kotlin string accessors, with CLDR plural rules, from `<locale>.i18n.json` files ([below](#strings)) |
 
 The coordinates resolve from Maven Central once `0.1.0` is released.
 
-## Use
+## Requirements
+
+- **Kotlin 2.4.x.** The multiplatform libraries' metadata and Apple klibs are Kotlin 2.4's, and a klib binds its
+  consumers to its Kotlin: a consumer builds with the Kotlin Gradle plugin 2.4.x. An Android project on AGP's built-in
+  Kotlin puts `org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21` on its build classpath, or AGP's older Kotlin rejects
+  the libraries (`binary version 2.4.0, expected …`).
+- **Repositories:** `mavenCentral()` and `google()`. Compose Multiplatform and AndroidX, which `compose-focus` and the
+  Android variants depend on, are partly on Google's Maven repository.
+- **Apple:** arm64 only: `iosArm64`, `iosSimulatorArm64`, `macosArm64`, `tvosArm64`, `tvosSimulatorArm64`. No x64
+  simulators or Macs.
+- **Android:** `minSdk` 26. Each AAR states the `compileSdk` it needs: `trackers` 26 or newer, `compose-focus` 37 or
+  newer (Compose UI 1.12's own requirement).
+- **JVM:** 17 or newer for `trackers` and `compose-focus`. `desktop-platform` needs JDK 25 and an app run with
+  `--enable-native-access=ALL-UNNAMED`. On Linux the media controls (MPRIS), the screen saver inhibition and the file
+  chooser portal need dbus-java 5.2: depend on the library's `linux` feature, which brings `dbus-java-core` and
+  `dbus-java-transport-native-unixsocket` (the POM lists both as optional):
+  `implementation("dev.edde746:desktop-platform:0.1.0") { capabilities { requireCapability("dev.edde746:desktop-platform-linux") } }`.
+  A Windows-only build depends on it plainly and ships without dbus-java; the Linux classes' constructors name what is
+  missing.
+- **Maven or other non-Gradle JVM builds** don't read Gradle's module metadata, so they name the JVM artifact of a
+  multiplatform library themselves: `dev.edde746:trackers-jvm`, `dev.edde746:compose-focus-jvm`.
+- **Compose Multiplatform 1.12.1** for `compose-focus`, whose API includes Compose's types.
+- **The strings plugin:** Gradle 9.0 or newer, on JDK 17 or newer.
+- **GPL-3.0-only**, as below: an app that ships a library is under the GPL too.
 
 ```kotlin
+// settings.gradle.kts
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+// build.gradle.kts
 dependencies {
     implementation("dev.edde746:trackers:0.1.0")
 }
 ```
 
-`desktop-platform` needs JDK 25 and an app run with `--enable-native-access=ALL-UNNAMED`. On Linux the app adds
-`com.github.hypfvieh:dbus-java-core` and `com.github.hypfvieh:dbus-java-transport-native-unixsocket` to its runtime for
-the media controls, the screen saver inhibition and the file chooser portal; a Windows build ships without them.
+## Strings
 
-The strings plugin, with `mavenCentral()` among the plugin repositories in `settings.gradle.kts`:
+The plugin reads a folder of `<locale>.i18n.json` files, in slang's layout, and generates an object with an accessor
+per string. It is on Maven Central, so `mavenCentral()` goes among the plugin repositories:
 
 ```kotlin
+// settings.gradle.kts
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        google()
+        mavenCentral()
+    }
+}
+```
+
+```kotlin
+// build.gradle.kts of a Kotlin Multiplatform, Kotlin JVM or Android module
 plugins {
+    kotlin("multiplatform") version "2.4.21"
     id("dev.edde746.strings") version "0.1.0"
 }
 
@@ -38,22 +82,111 @@ strings {
 }
 ```
 
-A key that is a Swift keyword or an `NSObject` member name (`copy`, `description`, `repeat`) keeps its name in Kotlin
-and is read as `<key>Text` in Swift (`@ObjCName("copyText")`); its group may not also hold a `<key>Text` key.
+`i18n/en.i18n.json`, the base:
+
+```json
+{
+  "player": {
+    "play": "Play",
+    "position": "${position} of ${duration}"
+  },
+  "files": { "one": "${n} file", "other": "${n} files" }
+}
+```
+
+`i18n/pl.i18n.json`:
+
+```json
+{
+  "player": {
+    "play": "Odtwórz",
+    "position": "${position} z ${duration}"
+  },
+  "files": { "one": "${n} plik", "few": "${n} pliki", "many": "${n} plików", "other": "${n} pliku" }
+}
+```
+
+```kotlin
+import com.example.strings.T
+
+T.locale = "pl-PL"
+T.player.play                     // "Odtwórz"
+T.player.position("1:00", "2:00") // "1:00 z 2:00"
+T.files(5)                        // "5 plików"
+T.files(22)                       // "22 pliki"
+```
+
+`consumer-check/kmp` builds this example.
+
+- `generateStrings` writes the accessors and the runtime they call (`LocaleTable.kt`: the locale lookup and
+  `PluralCategory`) into `build/generated/strings/kotlin`, with nothing but the standard library. The plugin adds that
+  folder to the sources itself: to `commonMain` with Kotlin Multiplatform, to `main` with Kotlin JVM, to every variant
+  of an Android app or library through AGP's variant API (AGP 9's built-in Kotlin). Compiling runs the generator.
+- Each string comes from the most specific locale file that has it, following CLDR's parent locales (`pt-AO` reads
+  `pt-PT`, then `pt`; Traditional Chinese never falls back to `zh`), and else from the base locale; an empty string
+  counts as missing. A language with only regional files (`fr-CA`) serves all of its regions.
+- Plurals take the count first (`n: Int`) and choose a form by the CLDR 48 integer plural rules of the language the
+  chosen text is written in. A locale whose plurals have forms besides `other` needs a language CLDR has rules for.
+- `Locales` (internal, in the same package) offers `available` (the locale files, the base first), `resolve(tag)` (the
+  file a tag reads first) and `hasStrings(tag)`, for a language picker. The package is the module's own: the runtime
+  is internal to it.
+- File names are language tags: a 2-3 letter language, then subtags of 1-8 letters or digits, `-` or `_` between
+  them (`en`, `pt-BR`, `zh_Hant`). Keys and parameters are Kotlin names (`[a-z][A-Za-z0-9_]*`, no keywords);
+  `objectName` is a class name (`[A-Z][A-Za-z0-9_]*`); every generated class needs a name of its own, ignoring case.
+
+Settings beyond the four above:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `locales` | every file | The locales to read, by tag (`listOf("en", "de")`); each must have its file. |
+| `interpolation` | `Interpolation.BRACES` | `BRACES`: `${name}` is a parameter and everything else is text. `DART`, slang's default: `$name` is one too, `\$` is a literal `$`, any other backslash fails. Slang's linked translations (`@:key`) always fail. |
+| `swiftNames` | on with an Apple target | A key that is a Swift keyword or an `NSObject` member (`copy`, `description`, `default`) keeps its Kotlin name and is read as `<key>Text` in Swift (`@ObjCName("copyText")`); its group may not also hold `<key>Text`. |
+| `infoPlistKeys` | none | Info.plist key → string path (`"NSLocalNetworkUsageDescription" to "app.localNetworkUsage"`), for `generateInfoPlistStrings`. |
+
+`generateInfoPlistStrings` writes `build/generated/strings/apple/<locale>.lproj/InfoPlist.strings` for those keys,
+falling back to the base locale. Nothing adds them to an app: the Apple app's project lists the `.lproj` folders among
+its bundle's resources (an Xcode build phase that copies them, or an XcodeGen `sources` entry with
+`buildPhase: resources`), and its Info.plist holds the base text as each key's value.
+
+`checkTranslations` fails, listing them per locale, on the base strings a translation lacks. Nothing runs it unless a
+build asks: `./gradlew checkTranslations`, or `tasks.named("check") { dependsOn("checkTranslations") }`.
 
 ## Build
 
-`./gradlew build` builds every library and runs its tests; the Apple targets need macOS with Xcode. JDK 25 and 27 are
-the toolchains; Gradle downloads them when the machine lacks them. `./gradlew publishToMavenLocal` installs the
-libraries in `~/.m2` without signing them.
+`./gradlew build` builds every library and runs its tests, and checks each library's public ABI against its committed
+dump in `<library>/api/`; the Apple targets need macOS with Xcode. JDK 25 and 27 are the toolchains; Gradle downloads
+them when the machine lacks them. After a deliberate API change, `./gradlew updateKotlinAbi` rewrites the dumps.
+
+`./gradlew publishToMavenLocal -Dmaven.repo.local=<folder>` stages the libraries, unsigned, in a Maven repository;
+`./gradlew -p consumer-check build -PkitRepo=<folder>` then builds a JVM app, a multiplatform library (with the Apple
+targets on macOS) and an Android app against the staged artifacts and the strings plugin, and runs their checks. CI
+does both for every push and pull request, and runs `desktop-platform`'s tests on Linux and Windows.
 
 ## Releases
 
-All libraries share one version, `kit.version` in `gradle.properties`. To release, set `kit.version`, commit it to
-`main` and push the tag `v<version>` (for `0.2.0`: `git tag v0.2.0 && git push origin v0.2.0`). The publish workflow
-checks the tag against `kit.version`, runs the tests and publishes every library to Maven Central, signed. A version
-on Maven Central can't be removed or replaced.
+All libraries share one version, `kit.version` in `gradle.properties`. To release, set `kit.version`, merge it to
+`main`, wait for its `ci` run to pass and push the tag `v<version>` on that commit (for `0.2.0`:
+`git tag v0.2.0 && git push origin v0.2.0`). The publish workflow checks that the tag is `v<kit.version>`, that the
+commit is on `main` and that `ci` passed for it on `main`; then, once a reviewer approves the `release` environment, it
+stages the libraries, builds the consumer check against them and uploads one signed deployment to Maven Central.
+Central validates it and holds it: it goes public with Publish on central.sonatype.com, after a look at its files. A
+version on Maven Central can't be removed or replaced.
+
+The repository's settings this relies on:
+
+- **Environment `release`** (Settings → Environments): required reviewers (the maintainers), deployments from tags
+  matching `v*` only, and the secrets `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `SIGNING_KEY` and
+  `SIGNING_KEY_PASSWORD` as environment secrets. No repository-level copies of them.
+- **Tag ruleset** on `refs/tags/v*`: restrict creation, update and deletion to the maintainers (bypass list), so no
+  one else can make or move a release tag.
+- **Branch ruleset** on `main`: pull requests required, with the `ci` jobs `build`, `desktop-linux` and
+  `desktop-windows` as required status checks, and no force pushes or deletion.
+- **Actions** (Settings → Actions → General): the `GITHUB_TOKEN` read-only by default; the workflows ask for what they
+  need.
 
 ## Licence
 
-GPL-3.0 ([LICENSE](LICENSE)).
+GPL-3.0-only ([LICENSE](LICENSE), [NOTICE](NOTICE)). Every published archive carries both in
+`META-INF/licenses/<library>/`. The strings plugin also contains Unicode CLDR data under the Unicode License V3
+(`META-INF/licenses/strings-gradle-plugin/LICENSE-Unicode`), from which the plural rules and parent locales in the code
+it generates come.

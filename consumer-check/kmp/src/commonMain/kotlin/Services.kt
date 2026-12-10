@@ -1,7 +1,7 @@
 package consumer.kmp
 
 import com.edde746.trackers.TrackerService
-import consumer.kmp.strings.T
+import com.example.strings.T
 
-/** The tracker services' count, as a plural of the strings: trackers' klibs and the generated code link together. */
-fun services(): String = T.files(TrackerService.entries.size)
+/** A tracker service's id, beside a plural of the strings: trackers' klibs and the generated code link together. */
+fun services(): String = TrackerService.TRAKT.id + T.files(2)

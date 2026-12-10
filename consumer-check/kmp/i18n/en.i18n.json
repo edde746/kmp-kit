@@ -1,5 +1,8 @@
 {
-  "title": "Consumer",
+  "player": {
+    "play": "Play",
+    "position": "${position} of ${duration}"
+  },
   "files": { "one": "${n} file", "other": "${n} files" },
   "copy": "Copy"
 }
