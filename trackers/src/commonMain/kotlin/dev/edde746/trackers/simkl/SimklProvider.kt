@@ -58,9 +58,11 @@ import kotlinx.serialization.json.put
  * (AUTH V2 tokens start with `simkl_at_`, [isV2AccessToken]). They keep working until Simkl retires V1; [isLegacy]
  * tells the app to offer a new sign-in.
  *
- * Simkl's refusals hold every request of this provider (all its accounts) until their wait is over, and its writes go
- * one at a time, [writeSpacing] apart: Simkl takes one POST a second and extends a block on every overage
- * (api.simkl.org/resources/rate-limits).
+ * Simkl's refusals hold every request of this provider to the API host (all its accounts, sign-in, token refresh and
+ * revoke included) until their wait is over, and its writes go one at a time, [writeSpacing] apart: Simkl takes one
+ * POST a second and extends a block on every overage (api.simkl.org/resources/rate-limits). A held device-code poll
+ * answers [DevicePoll.SlowDown] with the hold's wait; a held revoke is skipped. The data host ([publicData]) is a CDN
+ * outside those limits.
  *
  * @param clientId the app's Simkl V2 registration (public by design, api.simkl.org/guides/migrating-v1-to-v2).
  * @param legacyClientId the app's V1 registration, for sessions from before AUTH V2; `null` when it has none.
@@ -88,33 +90,44 @@ public class SimklProvider internal constructor(
     override val service: TrackerService get() = TrackerService.SIMKL
 
     override val signIn: TrackerSignIn.DeviceCode = object : TrackerSignIn.DeviceCode {
-        /** api.simkl.org/api-reference/oauth2-device, step 1. Simkl's pin page ignores `?user_code=`: no prefill. */
+        /**
+         * api.simkl.org/api-reference/oauth2-device, step 1. Simkl's pin page ignores `?user_code=`: no prefill.
+         *
+         * @throws TrackerException.RateLimited while Simkl's refusal holds requests.
+         */
         override suspend fun requestCode(): DeviceCodeGrant {
-            val response = http.send(
-                HttpMethod.Post,
-                "$API/oauth2/device",
-                body = TrackerHttp.Body.Form(listOf("client_id" to clientId, "scope" to SCOPE)),
-                timeout = TrackerHttp.AUTH_TIMEOUT,
-            )
+            val response = gate.send {
+                http.send(
+                    HttpMethod.Post,
+                    "$API/oauth2/device",
+                    body = TrackerHttp.Body.Form(listOf("client_id" to clientId, "scope" to SCOPE)),
+                    timeout = TrackerHttp.AUTH_TIMEOUT,
+                )
+            }
             return TokenAnswers.deviceCodeGrant(service, response, VERIFICATION_URL, DEFAULT_EXPIRES_IN, prefill = false)
         }
 
         /**
          * RFC 8628 errors in a 400 body. Simkl records no denial (a declined code stays `authorization_pending` until
-         * it expires), and `invalid_client` means the registration isn't a V2 one: polling can't fix that.
+         * it expires), and `invalid_client` means the registration isn't a V2 one: polling can't fix that. A held or
+         * refused poll waits out the hold.
          */
         override suspend fun probe(grant: DeviceCodeGrant): DevicePoll {
             val response = try {
-                http.send(
-                    HttpMethod.Post,
-                    "$API/oauth2/token",
-                    body = TrackerHttp.Body.Form(
-                        listOf("grant_type" to TokenAnswers.DEVICE_CODE_GRANT, "client_id" to clientId, "device_code" to grant.deviceCode),
-                    ),
-                    timeout = TrackerHttp.AUTH_TIMEOUT,
-                )
+                gate.send {
+                    http.send(
+                        HttpMethod.Post,
+                        "$API/oauth2/token",
+                        body = TrackerHttp.Body.Form(
+                            listOf("grant_type" to TokenAnswers.DEVICE_CODE_GRANT, "client_id" to clientId, "device_code" to grant.deviceCode),
+                        ),
+                        timeout = TrackerHttp.AUTH_TIMEOUT,
+                    )
+                }
             } catch (e: TrackerException.Network) {
                 return DevicePoll.SlowDown()
+            } catch (e: TrackerException.RateLimited) {
+                return DevicePoll.SlowDown(e.retryAfterSeconds?.seconds)
             }
             if (response.status == 401 || response.fields()["error"].string == "invalid_client") {
                 throw TrackerException.SignIn(service, "client not enabled for OAuth 2.0 (HTTP ${response.status})")
@@ -128,7 +141,7 @@ public class SimklProvider internal constructor(
             val scope = token["scope"].string
             if (scope != null && WRITE_SCOPE !in scope.split(' ')) throw TrackerException.SignIn(service, "read-only grant")
             val session = TokenAnswers.signInSession(service, token, nowEpochSeconds())
-            val username = TokenAnswers.username(http, url(session.accessToken, "/users/settings"), session.accessToken, headers(session.accessToken)) {
+            val username = TokenAnswers.username(http, url(session.accessToken, "/users/settings"), session.accessToken, headers(session.accessToken), through = gate::send) {
                 it.obj?.get("user").obj?.get("name").string
             }
             return session.copy(username = username)
@@ -136,7 +149,7 @@ public class SimklProvider internal constructor(
 
         /** `GET /users/settings`: the display name and the account's id. */
         override suspend fun account(session: TrackerSession): SignedInAccount? =
-            TokenAnswers.lookup(http, url(session.accessToken, "/users/settings"), session.accessToken, headers(session.accessToken)) { settings ->
+            TokenAnswers.lookup(http, url(session.accessToken, "/users/settings"), session.accessToken, headers(session.accessToken), through = gate::send) { settings ->
                 val name = settings.obj?.get("user").obj?.get("name").string?.takeIf { it.isNotBlank() }
                 val id = (settings.obj?.get("account").obj?.get("id") as? JsonPrimitive)?.content
                 SignedInAccount(name, id)
@@ -147,12 +160,14 @@ public class SimklProvider internal constructor(
     override val refresher: TokenRefresher = TokenRefresher { session ->
         val refreshToken = session.refreshToken?.takeIf { it.isNotEmpty() }
             ?: throw TrackerException.Auth(service, "missing refresh token", permanent = true)
-        val response = http.send(
-            HttpMethod.Post,
-            "$API/oauth2/token",
-            body = TrackerHttp.Body.Form(listOf("grant_type" to "refresh_token", "client_id" to clientId, "refresh_token" to refreshToken)),
-            timeout = TrackerHttp.REFRESH_TIMEOUT,
-        )
+        val response = gate.send {
+            http.send(
+                HttpMethod.Post,
+                "$API/oauth2/token",
+                body = TrackerHttp.Body.Form(listOf("grant_type" to "refresh_token", "client_id" to clientId, "refresh_token" to refreshToken)),
+                timeout = TrackerHttp.REFRESH_TIMEOUT,
+            )
+        }
         if (response.status != 200) throw TokenAnswers.refreshFailure(http, response.status)
         TokenAnswers.session(
             service,
@@ -177,12 +192,14 @@ public class SimklProvider internal constructor(
     override suspend fun revoke(session: TrackerSession) {
         if (!isV2AccessToken(session.accessToken)) return
         TokenAnswers.revokeQuietly(http) {
-            http.send(
-                HttpMethod.Post,
-                "$API/oauth2/revoke",
-                body = TrackerHttp.Body.Form(listOf("client_id" to clientId, "token" to (session.refreshToken ?: session.accessToken))),
-                timeout = TrackerHttp.REVOKE_TIMEOUT,
-            )
+            gate.send {
+                http.send(
+                    HttpMethod.Post,
+                    "$API/oauth2/revoke",
+                    body = TrackerHttp.Body.Form(listOf("client_id" to clientId, "token" to (session.refreshToken ?: session.accessToken))),
+                    timeout = TrackerHttp.REVOKE_TIMEOUT,
+                )
+            }
         }
     }
 
@@ -252,18 +269,28 @@ internal class SimklGate(private val http: TrackerHttp, private val writeSpacing
         if (remaining.isPositive()) throw TrackerException.RateLimited(TrackerService.SIMKL, ceilSeconds(remaining))
     }
 
-    /** Holds requests and throws when [response] is one of Simkl's refusals; anything else passes. */
-    fun throwIfRefused(response: TrackerHttp.Response) {
-        val error = response.fields()["error"].string
-        val (label, hold) = when {
-            response.status == 429 -> when (error) {
+    /**
+     * Sends one API-host [request] under the hold: while one holds, it fails with [TrackerException.RateLimited]
+     * unsent, checked right before sending (after any token lookup); a refusal in its answer installs a hold and
+     * fails it the same way. [request] must send without suspending first.
+     */
+    suspend fun send(request: suspend () -> TrackerHttp.Response): TrackerHttp.Response {
+        throwIfHeld()
+        return request().also(::throwIfRefused)
+    }
+
+    /** Holds requests and throws when [response] is one of Simkl's refusals; anything else passes unread. */
+    private fun throwIfRefused(response: TrackerHttp.Response) {
+        // The status says whether it can be a refusal; only then is the body read for which one.
+        val (label, hold) = when (response.status) {
+            429 -> when (response.fields()["error"].string) {
                 "rate_limit" -> "per-second rate limit" to BURST_HOLD
                 "user_limit_exceeded" -> "daily user quota" to (retryAfter(response) ?: DAILY_QUOTA_HOLD)
                 "app_limit_exceeded" -> "daily app quota" to (retryAfter(response) ?: DAILY_QUOTA_HOLD)
                 else -> "rate limit" to (retryAfter(response) ?: UNKNOWN_LIMIT_HOLD)
             }
-            response.status == 412 -> "throttle block" to THROTTLE_BLOCK_HOLD
-            response.status == 400 && error == "RATE_LIMIT" -> "per-user write lock" to WRITE_LOCK_HOLD
+            412 -> "throttle block" to THROTTLE_BLOCK_HOLD
+            400 -> if (response.fields()["error"].string == "RATE_LIMIT") "per-user write lock" to WRITE_LOCK_HOLD else return
             else -> return
         }
         val until = http.timeSource.markNow() + hold
@@ -328,10 +355,8 @@ internal class SimklApi(
      * Cloudflare's edge, which an `Authorization` header bypasses (api.simkl.org/conventions/headers).
      */
     suspend fun record(path: String): TrackerHttp.Response {
-        gate.throwIfHeld()
         val clientId = clientIdFor(null)
-        val response = http.send(HttpMethod.Get, url(clientId, app, path), mapOf(SimklProvider.API_KEY_HEADER to clientId))
-        gate.throwIfRefused(response)
+        val response = gate.send { http.send(HttpMethod.Get, url(clientId, app, path), mapOf(SimklProvider.API_KEY_HEADER to clientId)) }
         if (!TrackerHttp.isOk(response.status)) throw http.failure(response)
         return response
     }
@@ -362,7 +387,6 @@ internal class SimklApi(
             response = send(method, path, query, body, fresh, followRedirects)
             if (response.status == 401) unauthorized(fresh)
         }
-        gate.throwIfRefused(response)
         if (accept(response.status)) return response
         throw http.failure(response)
     }
@@ -376,14 +400,16 @@ internal class SimklApi(
         followRedirects: Boolean,
     ): TrackerHttp.Response {
         val clientId = clientIdFor(token)
-        return http.send(
-            method,
-            url(clientId, app, path, query),
-            mapOf(SimklProvider.API_KEY_HEADER to clientId),
-            body,
-            bearer = token,
-            followRedirects = followRedirects,
-        )
+        return gate.send {
+            http.send(
+                method,
+                url(clientId, app, path, query),
+                mapOf(SimklProvider.API_KEY_HEADER to clientId),
+                body,
+                bearer = token,
+                followRedirects = followRedirects,
+            )
+        }
     }
 
     private suspend fun unauthorized(token: String): Nothing {

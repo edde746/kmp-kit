@@ -114,8 +114,9 @@ internal object TokenAnswers {
         TrackerException.SignIn(service, "device code request answered HTTP $status")
 
     /**
-     * Looks up something about the account right after sign-in ([read] from the answer of [url]). Best effort: any
-     * failure, or an answer [read] finds nothing in, is `null` and the sign-in goes on.
+     * Looks up something about the account right after sign-in ([read] from the answer of [url]), sent [through] the
+     * service's limits. Best effort: any failure (a held request too), or an answer [read] finds nothing in, is `null`
+     * and the sign-in goes on.
      */
     suspend fun <T : Any> lookup(
         http: TrackerHttp,
@@ -124,9 +125,10 @@ internal object TokenAnswers {
         headers: Map<String, String> = emptyMap(),
         method: HttpMethod = HttpMethod.Get,
         body: TrackerHttp.Body? = null,
+        through: suspend (suspend () -> TrackerHttp.Response) -> TrackerHttp.Response = { it() },
         read: (JsonElement) -> T?,
     ): T? = try {
-        val response = http.send(method, url, headers, body, TrackerHttp.AUTH_TIMEOUT, bearer = accessToken)
+        val response = through { http.send(method, url, headers, body, TrackerHttp.AUTH_TIMEOUT, bearer = accessToken) }
         if (response.isSuccess) read(response.json()) else {
             http.log.d { "${http.service.id}: account lookup answered HTTP ${response.status}" }
             null
@@ -146,8 +148,9 @@ internal object TokenAnswers {
         headers: Map<String, String> = emptyMap(),
         method: HttpMethod = HttpMethod.Get,
         body: TrackerHttp.Body? = null,
+        through: suspend (suspend () -> TrackerHttp.Response) -> TrackerHttp.Response = { it() },
         read: (JsonElement) -> String?,
-    ): String? = lookup(http, url, accessToken, headers, method, body) { read(it)?.takeIf(String::isNotBlank) }
+    ): String? = lookup(http, url, accessToken, headers, method, body, through) { read(it)?.takeIf(String::isNotBlank) }
 
     /** The token endpoint's verdict on a refused refresh: 400/401/403 is a dead grant; anything else may pass. */
     fun refreshFailure(http: TrackerHttp, status: Int): TrackerException.Auth {
