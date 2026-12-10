@@ -25,8 +25,12 @@ The coordinates resolve from Maven Central once `0.1.0` is released.
 - **Android:** `minSdk` 25. Each AAR states the `compileSdk` it needs:
   `trackers` 25 or newer, `compose-focus` 37 or newer (Compose UI 1.12's own requirement).
 - **JVM:** 17 or newer for `trackers` and `compose-focus`. `desktop-platform` needs JDK 25 and an app run with
-  `--enable-native-access=ALL-UNNAMED`. On Linux the media controls (MPRIS), the screen saver inhibition and the file
-  chooser portal need dbus-java 5.2: depend on the library's `linux` feature, which brings `dbus-java-core` and
+  `--enable-native-access=ALL-UNNAMED`. `DesktopWindow`, and `FileDialogs`' portal dialogs in a Flatpak, reach AWT's
+  native windows and need `--add-exports=java.desktop/sun.awt=ALL-UNNAMED` too, plus
+  `--add-exports=java.desktop/sun.awt.windows=ALL-UNNAMED` on Windows and `--add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED`
+  on Linux; without them those calls fail with an `IllegalStateException` naming the missing flag. On Linux the media
+  controls (MPRIS), the screen saver inhibition and the file chooser portal need dbus-java 5.2: depend on the library's
+  `linux` feature, which brings `dbus-java-core` and
   `dbus-java-transport-native-unixsocket` (the POM lists both as optional):
   `implementation("dev.edde746:desktop-platform:0.1.0") { capabilities { requireCapability("dev.edde746:desktop-platform-linux") } }`.
   A Windows-only build depends on it plainly and ships without dbus-java; the Linux classes' constructors name what is

@@ -26,8 +26,10 @@ import javax.swing.JFrame
  * manager's, and which a `ComposeWindow`'s placement reports); a window maximized as it went fullscreen is maximized
  * again as it leaves, where the window manager would restore its floating size.
  *
- * Reaching the native window on Windows takes `--add-exports` of `java.desktop/sun.awt` and
- * `java.desktop/sun.awt.windows`.
+ * Reaching the native windows takes JVM flags: `--add-exports=java.desktop/sun.awt=ALL-UNNAMED` everywhere,
+ * `--add-exports=java.desktop/sun.awt.windows=ALL-UNNAMED` on Windows and
+ * `--add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED` under X11. A call that needs one the JVM wasn't started with
+ * fails with an [IllegalStateException] naming it.
  */
 public class DesktopWindow(private val window: JFrame) {
     private var savedStyle = 0L
@@ -52,6 +54,7 @@ public class DesktopWindow(private val window: JFrame) {
     }
 
     private fun setWin32Fullscreen(fullscreen: Boolean) {
+        requireFlags()
         val frame = Peers.hwnd(window)
         if (fullscreen) {
             savedStyle = Win32Window.style(frame)
@@ -101,6 +104,7 @@ public class DesktopWindow(private val window: JFrame) {
             val id = System.getProperty("awt.app.id") ?: return
             // AWT names the class as its toolkit starts, which isX11 has done: after that.
             if (!isX11) return
+            requireFlags()
             Class.forName("sun.awt.X11.XToolkit").getDeclaredField("awtAppClassName").apply { isAccessible = true }.set(null, id)
         }
 
@@ -110,13 +114,15 @@ public class DesktopWindow(private val window: JFrame) {
          * as its native window is made, before it first shows: on Windows DWM's dark or light frame; under X11 the hints
          * window managers draw their decorations from, KWin's colour scheme for the window (`_KDE_NET_WM_COLOR_SCHEME`,
          * Breeze Dark's or Breeze Light's) and GTK's variant (`_GTK_THEME_VARIANT`, Mutter's). A Wayland window keeps the
-         * compositor's own. Call on the AWT event thread, first before the first window. A window that refuses it is
-         * reported to [log] and shows with the OS's chrome. Reaching the native windows takes `--add-exports` of
-         * `java.desktop/sun.awt` and `java.desktop/sun.awt.windows` on Windows, `--add-opens` of
-         * `java.desktop/sun.awt.X11` under X11.
+         * compositor's own. Call on the AWT event thread, first before the first window. Without the JVM flags it
+         * needs, it fails with an [IllegalStateException] naming them, and changes nothing. A window that refuses it,
+         * one already open as one made later, is reported to [log] and shows with the OS's chrome. Reaching the native
+         * windows takes `--add-exports` of `java.desktop/sun.awt` and `java.desktop/sun.awt.windows` on Windows,
+         * `--add-opens` of `java.desktop/sun.awt.X11` under X11.
          */
         public fun useChrome(dark: Boolean, log: DesktopLog = DesktopLog.SystemLogger) {
             if (!isWindows && !isX11) return
+            requireFlags()
             if (chromeDark == dark) return
             val first = chromeDark == null
             chromeDark = dark
@@ -127,18 +133,23 @@ public class DesktopWindow(private val window: JFrame) {
                     val window = change.changed as? Window
                     val madeNative = change.changeFlags and HierarchyEvent.DISPLAYABILITY_CHANGED.toLong() != 0L
                     if (window != null && change.component === window && madeNative && window.isDisplayable && window.isDecorated) {
-                        try {
-                            applyChrome(window)
-                        } catch (e: RuntimeException) {
-                            chromeLog.w(TAG, e) { "the window ${window.name} keeps the system's chrome" }
-                        } catch (e: ReflectiveOperationException) {
-                            chromeLog.w(TAG, e) { "the window ${window.name} keeps the system's chrome" }
-                        }
+                        eachLogged(listOf(window), chromeLog, ::applyChrome)
                     }
                 }, AWTEvent.HIERARCHY_EVENT_MASK)
             }
-            for (window in Window.getWindows()) {
-                if (window.isDecorated && window.isDisplayable) applyChrome(window)
+            eachLogged(Window.getWindows().filter { it.isDecorated && it.isDisplayable }, log, ::applyChrome)
+        }
+
+        /** Runs [apply] on each window; one that fails is logged to [log], keeps the system's chrome, and the rest go on. */
+        internal fun <W> eachLogged(windows: Iterable<W>, log: DesktopLog, apply: (W) -> Unit) {
+            for (window in windows) {
+                try {
+                    apply(window)
+                } catch (e: RuntimeException) {
+                    log.w(TAG, e) { "a window keeps the system's chrome" }
+                } catch (e: ReflectiveOperationException) {
+                    log.w(TAG, e) { "a window keeps the system's chrome" }
+                }
             }
         }
 
@@ -163,8 +174,31 @@ public class DesktopWindow(private val window: JFrame) {
          * under X11, "" elsewhere (a Wayland window's handle has to be exported; the dialog then shows on its own).
          * Takes `--add-opens` of `java.desktop/sun.awt.X11` under X11.
          */
-        public fun portalParent(window: Window): String =
-            if (isX11) "x11:" + Peers.withX11(window) { _, xWindow -> xWindow }.toString(16) else ""
+        public fun portalParent(window: Window): String {
+            if (!isX11) return ""
+            requireFlags()
+            return "x11:" + Peers.withX11(window) { _, xWindow -> xWindow }.toString(16)
+        }
+
+        /**
+         * The JVM flags the native windows take on Windows ([windows]) or under X11 ([x11]) that this JVM wasn't started
+         * with: what `java.desktop` doesn't export or open to this library.
+         */
+        internal fun missingFlags(windows: Boolean, x11: Boolean): List<String> {
+            val desktop = Window::class.java.module
+            val library = DesktopWindow::class.java.module
+            return buildList {
+                if (!desktop.isExported("sun.awt", library)) add("--add-exports=java.desktop/sun.awt=ALL-UNNAMED")
+                if (windows && !desktop.isExported("sun.awt.windows", library)) add("--add-exports=java.desktop/sun.awt.windows=ALL-UNNAMED")
+                if (x11 && !desktop.isOpen("sun.awt.X11", library)) add("--add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED")
+            }
+        }
+
+        /** Fails with an [IllegalStateException] naming the flags this OS needs that the JVM wasn't started with. */
+        private fun requireFlags() {
+            val missing = missingFlags(isWindows, isX11)
+            check(missing.isEmpty()) { "DesktopWindow reaches AWT's native windows: start the JVM with ${missing.joinToString(" ")}" }
+        }
 
         /** The chrome's brightness ([useChrome]); null before the first call. */
         private var chromeDark: Boolean? = null
