@@ -35,7 +35,10 @@ public interface MediaSession : AutoCloseable {
     /** The playback ended: the controls go away, and no command of it starts from now on. */
     public fun hide()
 
-    /** Releases the controls for good (the app closes); no command starts from now on, and [show] does nothing. */
+    /**
+     * Releases the controls for good (the app closes); no command starts from now on, and [show] does nothing. Only the
+     * first call releases them: a later or concurrent one returns at once.
+     */
     override fun close()
 
     public companion object {
@@ -142,10 +145,13 @@ public fun interface ArtworkLoader {
  * came first. A command belongs to a playback: the one [attach] answered for the controls the session published, which
  * the session hands [deliver] with each command from them. [detach] (the playback's hide) ends that playback, so a
  * command of it, queued or still arriving, reaches no handler, not even one attached after it; a new handler of the
- * same playback (a show refresh) gets it. [close] ends the last playback for good: nothing [attach]es after it. [lock]
- * guards the handler, the playback and [closed] only, never the app's handler: a command takes its handler under it,
- * then runs it, so [attach], [detach] and [close] never wait for a handler, and none starts once one of them has taken
- * the lock.
+ * same playback (a show refresh) gets it. [close] ends the last playback for good: nothing [attach]es after it.
+ *
+ * The session's own work for a show or a hide runs later, on its thread: it asks [shows] or [hides] there first, and
+ * drops the work of a call another one overtook, so the controls end as the last of the calls left them, and none of it
+ * runs once [close] has begun. [lock] guards the handler, the playback and [closed] only, never the app's handler: a
+ * command takes its handler under it, then runs it, so [attach], [detach] and [close] never wait for a handler, and
+ * none starts once one of them has taken the lock.
  */
 internal class MediaCommands(private val dispatcher: Executor, private val log: DesktopLog, private val tag: String) {
     private val lock = Any()
@@ -169,17 +175,32 @@ internal class MediaCommands(private val dispatcher: Executor, private val log: 
         playback
     }
 
-    fun detach() = synchronized(lock) {
-        playback++
+    /** Ends the playback: the token its hide's work asks [hides] with. */
+    fun detach(): Long = synchronized(lock) {
         handler = null
+        ++playback
     }
 
-    /** Ends the playback, and the session's commands with it, for good. */
-    fun close() = synchronized(lock) {
+    /**
+     * Ends the playback, and the session's commands with it, for good: true for the one call that did, which releases
+     * the session's controls; false for every later one.
+     */
+    fun close(): Boolean = synchronized(lock) {
+        if (closed) return false
         closed = true
         playback++
         handler = null
+        true
     }
+
+    /** Whether a show's work for [playback] (what [attach] answered) is still to be done: no hide or close since. */
+    fun shows(playback: Long): Boolean = synchronized(lock) { !closed && this.playback == playback }
+
+    /** Whether a hide's work for [token] (what [detach] answered) is still to be done: no show or close since. */
+    fun hides(token: Long): Boolean = synchronized(lock) { !closed && playback == token && handler == null }
+
+    /** Whether [close] has begun: the session's thread does nothing more but release its controls. */
+    val isClosed: Boolean get() = synchronized(lock) { closed }
 
     /**
      * Hands [command], from the controls published for [published] (what [attach] answered), to the dispatcher; on the

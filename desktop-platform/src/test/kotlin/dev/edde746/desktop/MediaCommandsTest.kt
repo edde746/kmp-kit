@@ -137,6 +137,40 @@ class MediaCommandsTest {
         }
     }
 
+    /** The session's thread runs a show's and a hide's work after both calls: the later call's work is the one done. */
+    @Test
+    fun theSessionsWorkFollowsTheLastOfAShowAndAHide() {
+        val showThenHide = MediaCommands({ it.run() }, { _, _, _, _ -> }, "test")
+        val shown = showThenHide.attach { }!!
+        val hidden = showThenHide.detach()
+        assertFalse(showThenHide.shows(shown), "a show's work posted after the hide that overtook it")
+        assertTrue(showThenHide.hides(hidden))
+
+        val hideThenShow = MediaCommands({ it.run() }, { _, _, _, _ -> }, "test")
+        hideThenShow.attach { }
+        val token = hideThenShow.detach()
+        val next = hideThenShow.attach { }!!
+        assertFalse(hideThenShow.hides(token), "a hide's work posted after the show that overtook it")
+        assertTrue(hideThenShow.shows(next))
+
+        hideThenShow.close()
+        assertFalse(hideThenShow.shows(next), "a show's work queued before close")
+        assertFalse(hideThenShow.hides(token))
+    }
+
+    @Test
+    fun ofConcurrentClosesOneReleasesTheControls() {
+        repeat(50) {
+            val session = MediaCommands({ it.run() }, { _, _, _, _ -> }, "test")
+            val start = CountDownLatch(1)
+            val won = LinkedBlockingQueue<Boolean>()
+            val closers = (1..4).map { thread { start.await(); won += session.close() } }
+            start.countDown()
+            closers.forEach { it.join() }
+            assertEquals(listOf(false, false, false, true), won.sorted())
+        }
+    }
+
     @Test
     fun aShowRefreshStillGetsTheCommandsOfItsPlayback() {
         val queued = ArrayDeque<Runnable>()
