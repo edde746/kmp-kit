@@ -1,13 +1,16 @@
 package com.edde746.focus
 
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -15,7 +18,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
@@ -33,6 +40,7 @@ import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import kotlin.test.Test
+import kotlin.test.assertEquals
 
 /**
  * A screen ([ScreenFocus]) and a dialog never sit on view with nothing focused: the focused row leaving sends focus
@@ -108,8 +116,8 @@ class FocusHomeTest {
     fun aHandOffThatNeverEndsDelaysTheScreenOnlyForAWhile() = runComposeUiTest {
         setContent {
             TestApp {
-                val app = LocalFocusHost.current?.appFocus
-                SideEffect { app?.handOffs?.add(Unit) }
+                val host = LocalFocusHost.current
+                SideEffect { host?.startHandOff(Unit) }
                 val screen = remember { ScreenFocus { true } }
                 Box(screen.modifier) {
                     CompositionLocalProvider(LocalScreenFocus provides screen) {
@@ -126,6 +134,74 @@ class FocusHomeTest {
         rows = listOf("One", "Two")
         waitForIdle()
         onNodeWithText("One").assertIsFocused()
+    }
+
+    /**
+     * A focused card that leaves its shelf hands focus to the card taking its place, however many frames that card
+     * takes to compose its button: the screen around the shelf waits for the hand-off ([FocusHost.startHandOff]), and
+     * never takes focus to its fallback meanwhile.
+     */
+    @Test
+    fun aShelfHandingFocusToALateCardKeepsTheScreenFromTakingIt() = runComposeUiTest {
+        var cards by mutableStateOf(listOf("A"))
+        var fallbackFocused = 0
+        val shelf = Any()
+        val row = FocusRequester()
+        setContent {
+            TestApp {
+                val host = LocalFocusHost.current
+                val screen = remember { ScreenFocus { true } }
+                Box(screen.modifier) {
+                    CompositionLocalProvider(LocalScreenFocus provides screen) {
+                        val memory = rememberFocusMemory()
+                        Column {
+                            Button("Top", modifier = Modifier.rememberFocus(memory, "top").onFocusChanged { if (it.hasFocus) fallbackFocused++ })
+                            // The shelf: its cards changed, it hands focus to its first card.
+                            var pending by remember { mutableStateOf<List<String>?>(null) }
+                            val shown = remember { arrayOf(cards) }
+                            SideEffect {
+                                if (shown[0] == cards) return@SideEffect
+                                shown[0] = cards
+                                host?.startHandOff(shelf)
+                                pending = cards
+                            }
+                            Row(Modifier.focusRequester(row).focusGroup()) {
+                                for (card in cards) key(card) { LateButton(card, late = card != "A") }
+                            }
+                            pending?.let { handing ->
+                                LaunchedEffect(handing) {
+                                    for (frame in 0 until 30) {
+                                        withFrameNanos { }
+                                        if (row.requestFocus()) break
+                                    }
+                                    host?.endHandOff(shelf)
+                                    pending = null
+                                }
+                            }
+                        }
+                        RestoreFocus(memory, ready = true, fallback = "top")
+                    }
+                }
+            }
+        }
+        onNodeWithText("A").requestFocus()
+        waitForIdle()
+        fallbackFocused = 0
+        cards = listOf("B")
+        waitForIdle()
+        onNodeWithText("B").assertIsFocused()
+        assertEquals(0, fallbackFocused, "the screen took focus to its fallback while the shelf handed it on")
+    }
+
+    /** A card whose button comes a few frames after the card, where [late]. */
+    @Composable
+    private fun LateButton(label: String, late: Boolean) {
+        var shown by remember { mutableStateOf(!late) }
+        LaunchedEffect(Unit) {
+            repeat(3) { withFrameNanos { } }
+            shown = true
+        }
+        if (shown) Button(label)
     }
 
     /**

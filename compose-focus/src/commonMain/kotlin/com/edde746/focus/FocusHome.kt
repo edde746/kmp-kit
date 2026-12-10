@@ -1,5 +1,6 @@
 package com.edde746.focus
 
+import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
@@ -23,11 +24,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DelegatingNode
 import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.ObserverModifierNode
 import androidx.compose.ui.node.TraversableNode
-import androidx.compose.ui.node.TraversableNode.Companion.TraverseDescendantsAction
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.findNearestAncestor
-import androidx.compose.ui.node.traverseDescendants
+import androidx.compose.ui.node.observeReads
 import androidx.compose.ui.platform.LocalInputModeManager
 import kotlinx.coroutines.launch
 
@@ -36,12 +37,12 @@ import kotlinx.coroutines.launch
  * that has focus in it is disabled or leaves (Previous at the first episode, a row removed, a button swapped for
  * another), Compose drops focus from the whole window, and the platform leaves it nowhere (desktop) or hands it to the
  * window's first element (Android: a player itself, where the D-pad moves nothing, or the navigation). A frame later,
- * and once no surface is handing focus on itself ([AppFocus.handOffs]: a shelf's card to its neighbour; for up to
- * [FOCUS_RETRY_FRAMES] frames), unless focus has come back to one of the surface's elements meanwhile, [home] takes it:
+ * and once no surface is handing focus on itself ([FocusHost.startHandOff]: a shelf's card to its neighbour; for about
+ * two seconds), unless focus has come back to one of the surface's elements meanwhile, [home] takes it:
  * [home] moves focus to where the surface keeps it (a player's play/pause, a screen's remembered element or its first)
  * and says whether it could. A control an overlay gave focus back to goes to the control nearest its place instead
- * ([FocusHost.follow]). While [home] can't (what replaced the element isn't composed yet) the surface holds focus
- * itself, and [home] is asked again each frame for up to [FOCUS_RETRY_FRAMES] frames, then at each D-pad key the
+ * ([FocusHost.closed]). While [home] can't (what replaced the element isn't composed yet) the surface holds
+ * focus itself, and [home] is asked again each frame for about two seconds, then at each D-pad key the
  * surface gets meanwhile: the key takes focus to [home], or where [home] still can't moves it on as it would from the
  * surface. Focus moved on purpose (to a sheet, the navigation, the next screen) is left alone, and so is the touch
  * screen (Android's touch mode focuses nothing). Of surfaces inside one another the innermost takes the drop.
@@ -50,27 +51,31 @@ import kotlinx.coroutines.launch
  * its controls are down); a surface that is a group of elements takes [focusHomeGroup] instead. It needs a
  * [FocusHostBox] around it, which tells a drop from a move.
  */
-fun Modifier.focusHome(home: () -> Boolean): Modifier = this then FocusHomeElement(home)
+public fun Modifier.focusHome(home: () -> Boolean): Modifier = this then FocusHomeElement(home)
 
 /**
  * [focusHome] for a surface that is a group of elements (a screen, a settings section, a dialog's card): a focus group
  * around the surface's own, which takes focus itself only while [home] can't, so the D-pad's keys reach the surface
  * then. Place it before the surface's focus group.
  */
-fun Modifier.focusHomeGroup(home: () -> Boolean): Modifier = this then FocusHomeElement(home) then HoldingGroupElement
+public fun Modifier.focusHomeGroup(home: () -> Boolean): Modifier = this then FocusHomeElement(home) then HoldingGroupElement
+
+/** [focusHomeGroup] for [screen], which then knows its surface ([ScreenFocus.hold]). */
+private fun Modifier.screenHomeGroup(screen: ScreenFocus): Modifier = this then FocusHomeElement(screen::home, screen) then HoldingGroupElement
 
 /** The keys that move focus, or press the focused element, on a remote. */
 private val DpadKeys = setOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight, Key.DirectionCenter)
 
-private data class FocusHomeElement(val home: () -> Boolean) : ModifierNodeElement<FocusHomeNode>() {
-    override fun create() = FocusHomeNode(home)
+private data class FocusHomeElement(val home: () -> Boolean, val screen: ScreenFocus? = null) : ModifierNodeElement<FocusHomeNode>() {
+    override fun create() = FocusHomeNode(home, screen)
 
     override fun update(node: FocusHomeNode) {
         node.home = home
+        node.bind(screen)
     }
 }
 
-private class FocusHomeNode(var home: () -> Boolean) :
+internal class FocusHomeNode(var home: () -> Boolean, private var screen: ScreenFocus?) :
     Modifier.Node(),
     FocusEventModifierNode,
     KeyInputModifierNode,
@@ -81,6 +86,23 @@ private class FocusHomeNode(var home: () -> Boolean) :
     /** A group surface's own focus target ([focusHomeGroup]). */
     var group: FocusTargetModifierNode? = null
     private var focus: FocusState? = null
+
+    // A screen's surface registers with its screen, which finds it there however the layout places it: a lazy list's
+    // pinned item can lie outside the screen's anchor in the node tree.
+    override fun onAttach() {
+        screen?.homeNode = this
+    }
+
+    override fun onDetach() {
+        if (screen?.homeNode === this) screen?.homeNode = null
+    }
+
+    fun bind(screen: ScreenFocus?) {
+        if (this.screen === screen) return
+        if (isAttached) onDetach()
+        this.screen = screen
+        if (isAttached) onAttach()
+    }
 
     /** The surface itself has focus (the player, or a group holding it), not one of its elements. */
     private val holding get() = focus?.isFocused == true
@@ -167,23 +189,23 @@ private class HoldingGroupNode : DelegatingNode() {
  * Whether anything in the app has focus: a focus group around the app and its overlays ([FocusHostBox]), its state as
  * Compose holds it, which [focusHome] reads to tell focus dropped from focus moved.
  */
-class AppFocus internal constructor() {
+internal class AppFocus {
     private var group: FocusTargetModifierNode? = null
 
-    internal val held: Boolean get() = group?.focusState?.hasFocus == true
+    val held: Boolean get() = group?.focusState?.hasFocus == true
 
     /** A surface has taken the drop being told: the surfaces around it leave it. */
-    internal var dropTaken = false
+    var dropTaken = false
 
     /**
      * The surfaces handing focus on themselves (a shelf whose focused card left, to the card taking its place): a
      * [focusHome] whose focus dropped waits until there are none (for up to [FOCUS_RETRY_FRAMES] frames), then takes
-     * the drop only if they left it nowhere.
+     * the drop only if they left it nowhere ([FocusHost.startHandOff]).
      */
     val handOffs = HashSet<Any>()
 
     /** The group, for the box around the app and its overlays. */
-    internal val modifier: Modifier = AppFocusElement(this)
+    val modifier: Modifier = AppFocusElement(this)
 
     private data class AppFocusElement(val focus: AppFocus) : ModifierNodeElement<AppFocusNode>() {
         override fun create() = AppFocusNode(focus)
@@ -216,7 +238,7 @@ class AppFocus internal constructor() {
  * it out ([keyExits]: the user's moves to the navigation, which [RestoreFocus] leaves alone).
  */
 @Stable
-class ScreenFocus(val onView: () -> Boolean) {
+public class ScreenFocus(public val onView: () -> Boolean) {
     internal var memory: FocusMemory? = null
 
     /** Focus is in the screen: on one of its elements, or the screen holding it. */
@@ -233,22 +255,17 @@ class ScreenFocus(val onView: () -> Boolean) {
     /** Focus to the screen's remembered element, else its memory's fallback, else its first element. */
     internal fun home(): Boolean = memory?.let { it.restore(it.fallback) } == true || group.requestFocus()
 
+    /** The screen's surface ([screenHomeGroup]), while it is attached. */
+    internal var homeNode: FocusHomeNode? = null
+
     /**
      * The screen takes focus itself, on none of its elements ([focusHomeGroup]), so the next D-pad key takes it to
      * [home]; true if it has it.
      */
-    internal fun hold(): Boolean {
-        var surface: FocusHomeNode? = null
-        // The screen's own surface: the first after its anchor.
-        anchor?.traverseDescendants(FocusHomeKey) {
-            surface = it as FocusHomeNode
-            TraverseDescendantsAction.CancelTraversal
-        }
-        return surface?.hold() == true
-    }
+    internal fun hold(): Boolean = homeNode?.hold() == true
 
     /** The screen's place, before its focus group. */
-    val modifier: Modifier = Modifier.then(ScreenAnchorElement(this)).focusHomeGroup(::home).focusRequester(group).pointerInput(this) {
+    public val modifier: Modifier = Modifier.then(ScreenAnchorElement(this)).screenHomeGroup(this).focusRequester(group).pointerInput(this) {
         awaitPointerEventScope {
             while (true) {
                 val type = awaitPointerEvent(PointerEventPass.Initial).type
@@ -266,13 +283,15 @@ private data class ScreenAnchorElement(val screen: ScreenFocus) : ModifierNodeEl
 
 /**
  * A [ScreenFocus]'s node: the screen's controls lie under it, and the [FocusHost] knows the screen while it is laid out
- * ([FocusHost.screens]). It hears the screen's focus and each key pressed in it, so focus that leaves the screen while a
- * key is down left by that key ([ScreenFocus.keyExits]).
+ * ([FocusHost.screens]): the host it finds where it is attached, and again if another is provided there later. It hears
+ * the screen's focus and each key pressed in it, so focus that leaves the screen while a key is down left by that key
+ * ([ScreenFocus.keyExits]).
  */
 internal class ScreenAnchorNode(val screen: ScreenFocus) :
     Modifier.Node(),
     TraversableNode,
     CompositionLocalConsumerModifierNode,
+    ObserverModifierNode,
     FocusEventModifierNode,
     KeyInputModifierNode {
     override val traverseKey: Any get() = ScreenAnchorKey
@@ -282,10 +301,13 @@ internal class ScreenAnchorNode(val screen: ScreenFocus) :
     // Between a key's down and its up: Compose moves focus for an arrow after the key passed through the screen unused.
     private var keyDown = false
 
-    // FocusHostBox's host is one for the node's whole life.
-    @Suppress("SuspiciousCompositionLocalModifierRead")
     override fun onAttach() {
         screen.anchor = this
+        onObservedReadsChanged()
+    }
+
+    override fun onObservedReadsChanged() = observeReads {
+        host?.screens?.remove(screen)
         host = currentValueOf(LocalFocusHost)?.also { it.screens += screen }
     }
 
@@ -315,4 +337,4 @@ internal class ScreenAnchorNode(val screen: ScreenFocus) :
 internal object ScreenAnchorKey
 
 /** The [ScreenFocus] of the screen composed here. */
-val LocalScreenFocus = staticCompositionLocalOf<ScreenFocus?> { null }
+public val LocalScreenFocus: ProvidableCompositionLocal<ScreenFocus?> = staticCompositionLocalOf { null }

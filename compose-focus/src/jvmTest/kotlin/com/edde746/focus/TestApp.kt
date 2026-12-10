@@ -32,8 +32,8 @@ internal fun TestApp(
     content: @Composable () -> Unit,
 ) {
     val open by rememberUpdatedState(dialog)
-    val host = remember { FocusHost { open } }
-    FocusHostBox(host, modifier, covered = dialog, overlays = { if (dialog) TestDialog(dialogContent) }, content = content)
+    val host = remember { FocusHost(covered = { open }) }
+    FocusHostBox(host, modifier, overlays = { if (dialog) TestDialog(dialogContent) }, content = content)
 }
 
 /**
