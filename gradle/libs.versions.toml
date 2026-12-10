@@ -40,8 +40,10 @@ dbus-java-core = { module = "com.github.hypfvieh:dbus-java-core", version.ref = 
 # -- compose-focus --
 # -- strings-gradle-plugin --
 kotlin-compiler-embeddable = { module = "org.jetbrains.kotlin:kotlin-compiler-embeddable", version.ref = "kotlin" }
-# The Kotlin plugin's API, to add the generated sources to a Kotlin source set; the consumer's Kotlin plugin provides it.
+# The Kotlin and Android plugins' APIs, to add the generated sources to the consumer's compilations; the consumer's
+# own plugins provide them.
 kotlin-gradle-plugin-api = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin-api", version.ref = "kotlin" }
+android-gradle-api = { module = "com.android.tools.build:gradle-api", version.ref = "agp" }
 
 [plugins]
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
