@@ -222,6 +222,42 @@ class SingleInstanceTest {
     }
 
     @Test
+    fun aLinkThatComesAsTheAppClosesGetsNoAnswerSoItsStartTriesAgain() {
+        val app = app()
+        val fields = Files.readString(directory.resolve("instance.port")).trim().split(' ')
+        Socket(InetAddress.getLoopbackAddress(), fields[0].toInt()).use { socket ->
+            socket.soTimeout = 10_000
+            // The app has taken the connection and waits for its line as it closes.
+            Thread.sleep(200)
+            app.close()
+            val answer = try {
+                socket.getOutputStream().apply { write("${fields[1]} example:///late\n".toByteArray()); flush() }
+                socket.getInputStream().bufferedReader().readLine()
+            } catch (e: SocketException) {
+                null
+            }
+            assertNull(answer, "no ok for a link nothing will take")
+        }
+    }
+
+    @Test
+    fun stopAndCloseOnTwoThreadsNeverRemoveTheNextAppsPortFile() {
+        repeat(30) {
+            val first = assertNotNull(claim(null))
+            val stopping = thread { first.stop() }
+            first.close()
+            // The next app, as soon as the lock is free.
+            val next = assertNotNull(claim(null))
+            stopping.join()
+            try {
+                assertTrue(Files.exists(directory.resolve("instance.port")), "the next app's port file is there")
+            } finally {
+                next.close()
+            }
+        }
+    }
+
+    @Test
     fun aStartThatCantListenHoldsNothing() {
         // The port file can't be written: a folder with a file in it is in its place.
         Files.createDirectories(directory.resolve("instance.port").resolve("left"))

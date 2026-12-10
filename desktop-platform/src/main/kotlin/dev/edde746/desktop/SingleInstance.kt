@@ -20,7 +20,6 @@ import java.nio.file.attribute.PosixFilePermissions
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.HexFormat
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -36,15 +35,17 @@ private val isWindows = System.getProperty("os.name").startsWith("Windows")
  * alone for a plain start, which brings the window forward) and exits once the app answers `ok`; on Windows it first
  * lets the app's process take the foreground, which Windows otherwise keeps from a process the user didn't just start.
  * It waits for that answer as long as its patience lasts and sends its link again only when the app hung up without
- * taking it, so the app takes each start's link once, however late it answers. The app takes nothing else: a line
+ * answering, so the app takes each start's link at least once, and twice only when its answer is lost on the way (the
+ * link was queued, then writing `ok` failed). The app takes nothing else: a line
  * without the token, longer than [MAX_LINE_BYTES] or unfinished after [READ_TIMEOUT_MILLIS], or whose link isn't of
  * the app's link scheme (the one the app registers with the OS) is refused unanswered. While the app shuts down, a
  * start waits for it to end and is the next app. The OS releases the lock when the process ends, however it ends, so a
  * crashed app holds nothing and the next start writes a new port file over the old one.
  *
- * The listening thread only takes links: it answers `ok` once a link is queued for the app, and the app's [receive]r
- * runs on a thread of its own, so a slow or failing receiver holds up no start. Every failure is logged to the log
- * [claim] was given.
+ * The listening thread only takes links: it answers `ok` once a link is queued for the app (a link that comes as the
+ * app closes isn't queued, and gets no answer: its start tries again and becomes the next app), and the app's
+ * [receive]r runs on a thread of its own, so a slow or failing receiver holds up no start. Every failure is logged to
+ * the log [claim] was given.
  */
 public class SingleInstance private constructor(
     private val directory: Path,
@@ -55,8 +56,11 @@ public class SingleInstance private constructor(
     private val log: DesktopLog,
 ) : AutoCloseable {
     private val delivery = worker("single-instance-links")
-    private val stopped = AtomicBoolean()
-    private val closed = AtomicBoolean()
+
+    /** Guards [stopped] and [closed]: the port file goes before the lock, whichever thread stops and closes. */
+    private val lifecycle = Any()
+    private var stopped = false
+    private var closed = false
 
     // The delivery thread's state.
     private val pending = mutableListOf<String?>()
@@ -84,22 +88,25 @@ public class SingleInstance private constructor(
      * Stops taking links (the app is shutting down): a start from now on waits until [close], then is the next app. A
      * second call changes nothing.
      */
-    public fun stop() {
-        if (!stopped.compareAndSet(false, true)) return
+    public fun stop(): Unit = synchronized(lifecycle) {
+        if (stopped) return
+        stopped = true
         try {
             server.close()
         } finally {
-            // Called before the lock is let go: the port file is still this app's.
+            // Before the lock is let go, which close does only after this: the port file is still this app's.
             Files.deleteIfExists(directory.resolve(PORT_FILE))
         }
     }
 
     /**
      * Gives the directory up once the app has let go of it (its database closed): the next start is its app. The lock
-     * goes whatever fails before it; a second call changes nothing, so it never removes a later app's port file.
+     * goes whatever fails before it, and only after a [stop] on another thread has removed the port file; a second
+     * call changes nothing, so it never removes a later app's port file.
      */
-    override fun close() {
-        if (!closed.compareAndSet(false, true)) return
+    override fun close(): Unit = synchronized(lifecycle) {
+        if (closed) return
+        closed = true
         try {
             stop()
         } finally {
@@ -108,10 +115,8 @@ public class SingleInstance private constructor(
         }
     }
 
-    /** Queues [link] for the receiver; on the listening thread. */
-    private fun deliver(link: String?) {
-        delivery.offer { hand(link) }
-    }
+    /** Queues [link] for the receiver; on the listening thread. False once the app closes: nothing will take it. */
+    private fun deliver(link: String?): Boolean = delivery.offer { hand(link) }
 
     /** On the delivery thread. */
     private fun hand(link: String?) {
@@ -133,8 +138,8 @@ public class SingleInstance private constructor(
             }
             try {
                 socket.use {
-                    deliver(linkIn(firstLine(it)))
-                    it.getOutputStream().apply { write("ok\n".toByteArray()); flush() }
+                    // Answered only once queued: a start that hears nothing tries again.
+                    if (deliver(linkIn(firstLine(it)))) it.getOutputStream().apply { write("ok\n".toByteArray()); flush() }
                 }
             } catch (e: IOException) {
                 log.w(TAG) { "took no link from a later start: ${e.message}" }
