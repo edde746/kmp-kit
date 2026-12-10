@@ -5,6 +5,7 @@ import dev.edde746.trackers.RelayResult
 import dev.edde746.trackers.TokenRefresher
 import dev.edde746.trackers.Tracker
 import dev.edde746.trackers.TrackerCredentials
+import dev.edde746.trackers.AnilistApiClient
 import dev.edde746.trackers.TrackerException
 import dev.edde746.trackers.TrackerProvider
 import dev.edde746.trackers.TrackerService
@@ -71,6 +72,15 @@ public class AnilistProvider internal constructor(
         AnilistCatalog(AnilistApi(http, credentials), nowEpochSeconds)
 
     override fun ratings(credentials: TrackerCredentials): TrackerRatingsSource = AnilistRatings(AnilistApi(http, credentials))
+
+    /** The account's own GraphQL queries and mutations ([AnilistApiClient]). */
+    public fun client(credentials: TrackerCredentials): AnilistApiClient = object : AnilistApiClient {
+        private val api = AnilistApi(http, credentials)
+
+        override val service: TrackerService get() = TrackerService.ANILIST
+
+        override suspend fun query(document: String, variables: JsonObject?): JsonObject = api.query(document, variables)
+    }
 
     override suspend fun revoke(session: TrackerSession) {
         http.log.d { "anilist: no revocation endpoint, the token is only forgotten" }

@@ -9,6 +9,9 @@ import dev.edde746.trackers.TokenRefresher
 import dev.edde746.trackers.Tracker
 import dev.edde746.trackers.TrackerApp
 import dev.edde746.trackers.TrackerCredentials
+import dev.edde746.trackers.ApiBody
+import dev.edde746.trackers.ApiResponse
+import dev.edde746.trackers.SimklApiClient
 import dev.edde746.trackers.TrackerException
 import dev.edde746.trackers.TrackerProvider
 import dev.edde746.trackers.TrackerService
@@ -19,6 +22,9 @@ import dev.edde746.trackers.catalog.TrackerCatalogProvider
 import dev.edde746.trackers.catalog.TrackerCatalogSource
 import dev.edde746.trackers.client.TokenAnswers
 import dev.edde746.trackers.client.TrackerHttp
+import dev.edde746.trackers.client.apiPath
+import dev.edde746.trackers.client.apiQuery
+import dev.edde746.trackers.client.toApiResponse
 import dev.edde746.trackers.client.imdbId
 import dev.edde746.trackers.client.obj
 import dev.edde746.trackers.client.string
@@ -189,6 +195,9 @@ public class SimklProvider internal constructor(
 
     override fun ratings(credentials: TrackerCredentials): TrackerRatingsSource = SimklRatings(api(credentials))
 
+    /** The account's own Simkl requests ([SimklApiClient]); the data host is [publicData]. */
+    public fun client(credentials: TrackerCredentials): SimklApiClient = SimklAccountClient(api(credentials))
+
     /**
      * api.simkl.org/api-reference/simkl/oauth2-revoke: either token ends a V2 grant; it always answers 200. AUTH V1 has
      * no revocation, so a legacy session is only forgotten.
@@ -354,6 +363,10 @@ internal class SimklApi(
     suspend fun post(path: String, body: JsonObject, accept: (Int) -> Boolean = { TrackerHttp.isOk(it) }): TrackerHttp.Response =
         gate.write { main(HttpMethod.Post, path, "", TrackerHttp.Body.Json(body), accept) }
 
+    /** Any account call: a read goes straight under the hold, a write also waits its turn in the write pacing. */
+    suspend fun call(method: HttpMethod, path: String, query: String, body: TrackerHttp.Body?): TrackerHttp.Response =
+        if (method == HttpMethod.Get) main(method, path, query, body) else gate.write { main(method, path, query, body) }
+
     /**
      * A catalog record (`/movies/{id}`, `/tv/{id}`, `/anime/{id}`) without the account's token: those are served from
      * Cloudflare's edge, which an `Authorization` header bypasses (api.simkl.org/conventions/headers).
@@ -429,6 +442,26 @@ internal class SimklApi(
                 "&app-name=${app.name.encodeURLParameter()}&app-version=${app.version.encodeURLParameter()}" +
                 if (query.isEmpty()) "" else "&$query"
     }
+}
+
+/** [SimklApiClient] over the account's [api]: the provider's hold and write pacing, the token's registration. */
+internal class SimklAccountClient(private val api: SimklApi) : SimklApiClient {
+    override val service: TrackerService get() = TrackerService.SIMKL
+
+    override suspend fun get(path: String, query: String): ApiResponse = request(HttpMethod.Get, path, query, null)
+
+    override suspend fun post(path: String, body: ApiBody?, query: String): ApiResponse = request(HttpMethod.Post, path, query, body)
+
+    override suspend fun put(path: String, body: ApiBody?, query: String): ApiResponse = request(HttpMethod.Put, path, query, body)
+
+    override suspend fun delete(path: String, query: String): ApiResponse = request(HttpMethod.Delete, path, query, null)
+
+    override suspend fun record(path: String): ApiResponse = api.record(apiPath(path)).toApiResponse()
+
+    override suspend fun redirect(query: String): String? = api.redirect(apiQuery(query))
+
+    private suspend fun request(method: HttpMethod, path: String, query: String, body: ApiBody?): ApiResponse =
+        api.call(method, apiPath(path), apiQuery(query), body?.body).toApiResponse()
 }
 
 /** Simkl's own id first (the anime mapping's, stricter for anime), then the external ids; `null` if none. */

@@ -111,6 +111,13 @@ abstract interface dev.edde746.trackers.ratings/TrackerRatingsSource { // dev.ed
     abstract suspend fun ratings(dev.edde746.trackers.ratings/RatingTitle): kotlin.collections/List<dev.edde746.trackers.ratings/TitleRating> // dev.edde746.trackers.ratings/TrackerRatingsSource.ratings|ratings(dev.edde746.trackers.ratings.RatingTitle){}[0]
 }
 
+abstract interface dev.edde746.trackers/AnilistApiClient { // dev.edde746.trackers/AnilistApiClient|null[0]
+    abstract val service // dev.edde746.trackers/AnilistApiClient.service|{}service[0]
+        abstract fun <get-service>(): dev.edde746.trackers/TrackerService // dev.edde746.trackers/AnilistApiClient.service.<get-service>|<get-service>(){}[0]
+
+    abstract suspend fun query(kotlin/String, kotlinx.serialization.json/JsonObject? = ...): kotlinx.serialization.json/JsonObject // dev.edde746.trackers/AnilistApiClient.query|query(kotlin.String;kotlinx.serialization.json.JsonObject?){}[0]
+}
+
 abstract interface dev.edde746.trackers/EpisodeHistory : dev.edde746.trackers/Tracker { // dev.edde746.trackers/EpisodeHistory|null[0]
     abstract fun historyRowIdentity(dev.edde746.trackers/TrackerContext): kotlin/String? // dev.edde746.trackers/EpisodeHistory.historyRowIdentity|historyRowIdentity(dev.edde746.trackers.TrackerContext){}[0]
     abstract suspend fun writeHistory(kotlin.collections/List<dev.edde746.trackers/HistoryItem>, kotlin/Boolean): kotlin.collections/List<dev.edde746.trackers/HistoryItem> // dev.edde746.trackers/EpisodeHistory.writeHistory|writeHistory(kotlin.collections.List<dev.edde746.trackers.HistoryItem>;kotlin.Boolean){}[0]
@@ -141,6 +148,11 @@ abstract interface dev.edde746.trackers/SeriesProgress : dev.edde746.trackers/Tr
     abstract fun seriesProgress(dev.edde746.trackers/TrackerContext): kotlin/Int? // dev.edde746.trackers/SeriesProgress.seriesProgress|seriesProgress(dev.edde746.trackers.TrackerContext){}[0]
 }
 
+abstract interface dev.edde746.trackers/SimklApiClient : dev.edde746.trackers/TrackerApiClient { // dev.edde746.trackers/SimklApiClient|null[0]
+    abstract suspend fun record(kotlin/String): dev.edde746.trackers/ApiResponse // dev.edde746.trackers/SimklApiClient.record|record(kotlin.String){}[0]
+    abstract suspend fun redirect(kotlin/String): kotlin/String? // dev.edde746.trackers/SimklApiClient.redirect|redirect(kotlin.String){}[0]
+}
+
 abstract interface dev.edde746.trackers/Tracker { // dev.edde746.trackers/Tracker|null[0]
     abstract val needsAnimeIds // dev.edde746.trackers/Tracker.needsAnimeIds|{}needsAnimeIds[0]
         abstract fun <get-needsAnimeIds>(): kotlin/Boolean // dev.edde746.trackers/Tracker.needsAnimeIds.<get-needsAnimeIds>|<get-needsAnimeIds>(){}[0]
@@ -156,6 +168,16 @@ abstract interface dev.edde746.trackers/Tracker { // dev.edde746.trackers/Tracke
         final val DEFAULT_WRITE_SPACING // dev.edde746.trackers/Tracker.Companion.DEFAULT_WRITE_SPACING|{}DEFAULT_WRITE_SPACING[0]
             final fun <get-DEFAULT_WRITE_SPACING>(): kotlin.time/Duration // dev.edde746.trackers/Tracker.Companion.DEFAULT_WRITE_SPACING.<get-DEFAULT_WRITE_SPACING>|<get-DEFAULT_WRITE_SPACING>(){}[0]
     }
+}
+
+abstract interface dev.edde746.trackers/TrackerApiClient { // dev.edde746.trackers/TrackerApiClient|null[0]
+    abstract val service // dev.edde746.trackers/TrackerApiClient.service|{}service[0]
+        abstract fun <get-service>(): dev.edde746.trackers/TrackerService // dev.edde746.trackers/TrackerApiClient.service.<get-service>|<get-service>(){}[0]
+
+    abstract suspend fun delete(kotlin/String, kotlin/String = ...): dev.edde746.trackers/ApiResponse // dev.edde746.trackers/TrackerApiClient.delete|delete(kotlin.String;kotlin.String){}[0]
+    abstract suspend fun get(kotlin/String, kotlin/String = ...): dev.edde746.trackers/ApiResponse // dev.edde746.trackers/TrackerApiClient.get|get(kotlin.String;kotlin.String){}[0]
+    abstract suspend fun post(kotlin/String, dev.edde746.trackers/ApiBody? = ..., kotlin/String = ...): dev.edde746.trackers/ApiResponse // dev.edde746.trackers/TrackerApiClient.post|post(kotlin.String;dev.edde746.trackers.ApiBody?;kotlin.String){}[0]
+    abstract suspend fun put(kotlin/String, dev.edde746.trackers/ApiBody? = ..., kotlin/String = ...): dev.edde746.trackers/ApiResponse // dev.edde746.trackers/TrackerApiClient.put|put(kotlin.String;dev.edde746.trackers.ApiBody?;kotlin.String){}[0]
 }
 
 abstract interface dev.edde746.trackers/TrackerCredentials { // dev.edde746.trackers/TrackerCredentials|null[0]
@@ -310,6 +332,7 @@ final class dev.edde746.trackers.anilist/AnilistProvider : dev.edde746.trackers.
         final fun <get-signIn>(): dev.edde746.trackers/TrackerSignIn.Relay // dev.edde746.trackers.anilist/AnilistProvider.signIn.<get-signIn>|<get-signIn>(){}[0]
 
     final fun catalog(dev.edde746.trackers/TrackerCredentials): dev.edde746.trackers.catalog/TrackerCatalogSource // dev.edde746.trackers.anilist/AnilistProvider.catalog|catalog(dev.edde746.trackers.TrackerCredentials){}[0]
+    final fun client(dev.edde746.trackers/TrackerCredentials): dev.edde746.trackers/AnilistApiClient // dev.edde746.trackers.anilist/AnilistProvider.client|client(dev.edde746.trackers.TrackerCredentials){}[0]
     final fun ratings(dev.edde746.trackers/TrackerCredentials): dev.edde746.trackers.ratings/TrackerRatingsSource // dev.edde746.trackers.anilist/AnilistProvider.ratings|ratings(dev.edde746.trackers.TrackerCredentials){}[0]
     final fun tracker(dev.edde746.trackers/TrackerCredentials): dev.edde746.trackers/Tracker // dev.edde746.trackers.anilist/AnilistProvider.tracker|tracker(dev.edde746.trackers.TrackerCredentials){}[0]
     final suspend fun revoke(dev.edde746.trackers/TrackerSession) // dev.edde746.trackers.anilist/AnilistProvider.revoke|revoke(dev.edde746.trackers.TrackerSession){}[0]
@@ -439,6 +462,7 @@ final class dev.edde746.trackers.mal/MalProvider : dev.edde746.trackers.catalog/
         final fun <get-signIn>(): dev.edde746.trackers/TrackerSignIn.Relay // dev.edde746.trackers.mal/MalProvider.signIn.<get-signIn>|<get-signIn>(){}[0]
 
     final fun catalog(dev.edde746.trackers/TrackerCredentials): dev.edde746.trackers.catalog/TrackerCatalogSource // dev.edde746.trackers.mal/MalProvider.catalog|catalog(dev.edde746.trackers.TrackerCredentials){}[0]
+    final fun client(dev.edde746.trackers/TrackerCredentials): dev.edde746.trackers/TrackerApiClient // dev.edde746.trackers.mal/MalProvider.client|client(dev.edde746.trackers.TrackerCredentials){}[0]
     final fun ratings(dev.edde746.trackers/TrackerCredentials): dev.edde746.trackers.ratings/TrackerRatingsSource // dev.edde746.trackers.mal/MalProvider.ratings|ratings(dev.edde746.trackers.TrackerCredentials){}[0]
     final fun tracker(dev.edde746.trackers/TrackerCredentials): dev.edde746.trackers/Tracker // dev.edde746.trackers.mal/MalProvider.tracker|tracker(dev.edde746.trackers.TrackerCredentials){}[0]
     final suspend fun revoke(dev.edde746.trackers/TrackerSession) // dev.edde746.trackers.mal/MalProvider.revoke|revoke(dev.edde746.trackers.TrackerSession){}[0]
@@ -455,6 +479,7 @@ final class dev.edde746.trackers.mdblist/MdblistProvider : dev.edde746.trackers.
         final fun <get-signIn>(): dev.edde746.trackers/TrackerSignIn.DeviceCode // dev.edde746.trackers.mdblist/MdblistProvider.signIn.<get-signIn>|<get-signIn>(){}[0]
 
     final fun catalog(dev.edde746.trackers/TrackerCredentials): dev.edde746.trackers.catalog/TrackerCatalogSource // dev.edde746.trackers.mdblist/MdblistProvider.catalog|catalog(dev.edde746.trackers.TrackerCredentials){}[0]
+    final fun client(dev.edde746.trackers/TrackerCredentials): dev.edde746.trackers/TrackerApiClient // dev.edde746.trackers.mdblist/MdblistProvider.client|client(dev.edde746.trackers.TrackerCredentials){}[0]
     final fun ratings(dev.edde746.trackers/TrackerCredentials): dev.edde746.trackers.ratings/TrackerRatingsSource // dev.edde746.trackers.mdblist/MdblistProvider.ratings|ratings(dev.edde746.trackers.TrackerCredentials){}[0]
     final fun tracker(dev.edde746.trackers/TrackerCredentials): dev.edde746.trackers/Tracker // dev.edde746.trackers.mdblist/MdblistProvider.tracker|tracker(dev.edde746.trackers.TrackerCredentials){}[0]
     final suspend fun revoke(dev.edde746.trackers/TrackerSession) // dev.edde746.trackers.mdblist/MdblistProvider.revoke|revoke(dev.edde746.trackers.TrackerSession){}[0]
@@ -549,6 +574,7 @@ final class dev.edde746.trackers.simkl/SimklProvider : dev.edde746.trackers.cata
         final fun <get-signIn>(): dev.edde746.trackers/TrackerSignIn.DeviceCode // dev.edde746.trackers.simkl/SimklProvider.signIn.<get-signIn>|<get-signIn>(){}[0]
 
     final fun catalog(dev.edde746.trackers/TrackerCredentials): dev.edde746.trackers.catalog/TrackerCatalogSource // dev.edde746.trackers.simkl/SimklProvider.catalog|catalog(dev.edde746.trackers.TrackerCredentials){}[0]
+    final fun client(dev.edde746.trackers/TrackerCredentials): dev.edde746.trackers/SimklApiClient // dev.edde746.trackers.simkl/SimklProvider.client|client(dev.edde746.trackers.TrackerCredentials){}[0]
     final fun isLegacy(dev.edde746.trackers/TrackerSession): kotlin/Boolean // dev.edde746.trackers.simkl/SimklProvider.isLegacy|isLegacy(dev.edde746.trackers.TrackerSession){}[0]
     final fun ratings(dev.edde746.trackers/TrackerCredentials): dev.edde746.trackers.ratings/TrackerRatingsSource // dev.edde746.trackers.simkl/SimklProvider.ratings|ratings(dev.edde746.trackers.TrackerCredentials){}[0]
     final fun tracker(dev.edde746.trackers/TrackerCredentials): dev.edde746.trackers/Tracker // dev.edde746.trackers.simkl/SimklProvider.tracker|tracker(dev.edde746.trackers.TrackerCredentials){}[0]
@@ -584,6 +610,7 @@ final class dev.edde746.trackers.trakt/TraktProvider : dev.edde746.trackers.cata
         final fun <get-signIn>(): dev.edde746.trackers/TrackerSignIn.DeviceCode // dev.edde746.trackers.trakt/TraktProvider.signIn.<get-signIn>|<get-signIn>(){}[0]
 
     final fun catalog(dev.edde746.trackers/TrackerCredentials): dev.edde746.trackers.catalog/TrackerCatalogSource // dev.edde746.trackers.trakt/TraktProvider.catalog|catalog(dev.edde746.trackers.TrackerCredentials){}[0]
+    final fun client(dev.edde746.trackers/TrackerCredentials): dev.edde746.trackers/TrackerApiClient // dev.edde746.trackers.trakt/TraktProvider.client|client(dev.edde746.trackers.TrackerCredentials){}[0]
     final fun ratings(dev.edde746.trackers/TrackerCredentials): dev.edde746.trackers.ratings/TrackerRatingsSource // dev.edde746.trackers.trakt/TraktProvider.ratings|ratings(dev.edde746.trackers.TrackerCredentials){}[0]
     final fun tracker(dev.edde746.trackers/TrackerCredentials): dev.edde746.trackers/Tracker // dev.edde746.trackers.trakt/TraktProvider.tracker|tracker(dev.edde746.trackers.TrackerCredentials){}[0]
     final suspend fun revoke(dev.edde746.trackers/TrackerSession) // dev.edde746.trackers.trakt/TraktProvider.revoke|revoke(dev.edde746.trackers.TrackerSession){}[0]
@@ -628,6 +655,15 @@ final class dev.edde746.trackers/AnimeIds { // dev.edde746.trackers/AnimeIds|nul
     }
 }
 
+final class dev.edde746.trackers/ApiBody { // dev.edde746.trackers/ApiBody|null[0]
+    final fun toString(): kotlin/String // dev.edde746.trackers/ApiBody.toString|toString(){}[0]
+
+    final object Companion { // dev.edde746.trackers/ApiBody.Companion|null[0]
+        final fun form(kotlin.collections/List<kotlin/Pair<kotlin/String, kotlin/String>>): dev.edde746.trackers/ApiBody // dev.edde746.trackers/ApiBody.Companion.form|form(kotlin.collections.List<kotlin.Pair<kotlin.String,kotlin.String>>){}[0]
+        final fun json(kotlinx.serialization.json/JsonElement): dev.edde746.trackers/ApiBody // dev.edde746.trackers/ApiBody.Companion.json|json(kotlinx.serialization.json.JsonElement){}[0]
+    }
+}
+
 final class dev.edde746.trackers/ApiFailureCategory { // dev.edde746.trackers/ApiFailureCategory|null[0]
     final fun toString(): kotlin/String // dev.edde746.trackers/ApiFailureCategory.toString|toString(){}[0]
 
@@ -637,6 +673,19 @@ final class dev.edde746.trackers/ApiFailureCategory { // dev.edde746.trackers/Ap
         final val UNREADABLE // dev.edde746.trackers/ApiFailureCategory.Companion.UNREADABLE|{}UNREADABLE[0]
             final fun <get-UNREADABLE>(): dev.edde746.trackers/ApiFailureCategory // dev.edde746.trackers/ApiFailureCategory.Companion.UNREADABLE.<get-UNREADABLE>|<get-UNREADABLE>(){}[0]
     }
+}
+
+final class dev.edde746.trackers/ApiResponse { // dev.edde746.trackers/ApiResponse|null[0]
+    constructor <init>(kotlin/Int, io.ktor.http/Headers, kotlinx.serialization.json/JsonElement?) // dev.edde746.trackers/ApiResponse.<init>|<init>(kotlin.Int;io.ktor.http.Headers;kotlinx.serialization.json.JsonElement?){}[0]
+
+    final val headers // dev.edde746.trackers/ApiResponse.headers|{}headers[0]
+        final fun <get-headers>(): io.ktor.http/Headers // dev.edde746.trackers/ApiResponse.headers.<get-headers>|<get-headers>(){}[0]
+    final val json // dev.edde746.trackers/ApiResponse.json|{}json[0]
+        final fun <get-json>(): kotlinx.serialization.json/JsonElement? // dev.edde746.trackers/ApiResponse.json.<get-json>|<get-json>(){}[0]
+    final val status // dev.edde746.trackers/ApiResponse.status|{}status[0]
+        final fun <get-status>(): kotlin/Int // dev.edde746.trackers/ApiResponse.status.<get-status>|<get-status>(){}[0]
+
+    final fun toString(): kotlin/String // dev.edde746.trackers/ApiResponse.toString|toString(){}[0]
 }
 
 final class dev.edde746.trackers/DeviceCodeGrant { // dev.edde746.trackers/DeviceCodeGrant|null[0]

@@ -88,6 +88,9 @@ internal class TrackerHttp(
         /** The body as JSON. @throws TrackerException.Api ([ApiFailureCategory.UNREADABLE]) when it is empty or isn't JSON. */
         fun json(): JsonElement = parsed() ?: throw unreadable("JSON")
 
+        /** The body as JSON, `null` when it is empty or isn't JSON. */
+        fun jsonOrNull(): JsonElement? = parsed()
+
         /** The body as a JSON object. @throws TrackerException.Api ([ApiFailureCategory.UNREADABLE]) when it isn't one. */
         fun jsonObject(): JsonObject = json() as? JsonObject ?: throw unreadable("a JSON object")
 

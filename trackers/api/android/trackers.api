@@ -1,3 +1,13 @@
+public abstract interface class dev/edde746/trackers/AnilistApiClient {
+	public abstract fun getService ()Ldev/edde746/trackers/TrackerService;
+	public abstract fun query (Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun query$default (Ldev/edde746/trackers/AnilistApiClient;Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+}
+
+public final class dev/edde746/trackers/AnilistApiClient$DefaultImpls {
+	public static synthetic fun query$default (Ldev/edde746/trackers/AnilistApiClient;Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+}
+
 public final class dev/edde746/trackers/AnimeIds {
 	public static final field Companion Ldev/edde746/trackers/AnimeIds$Companion;
 	public fun <init> ()V
@@ -31,6 +41,16 @@ public final class dev/edde746/trackers/AnimeIds$Companion {
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
+public final class dev/edde746/trackers/ApiBody {
+	public static final field Companion Ldev/edde746/trackers/ApiBody$Companion;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/edde746/trackers/ApiBody$Companion {
+	public final fun form (Ljava/util/List;)Ldev/edde746/trackers/ApiBody;
+	public final fun json (Lkotlinx/serialization/json/JsonElement;)Ldev/edde746/trackers/ApiBody;
+}
+
 public final class dev/edde746/trackers/ApiFailureCategory {
 	public static final field Companion Ldev/edde746/trackers/ApiFailureCategory$Companion;
 	public fun toString ()Ljava/lang/String;
@@ -39,6 +59,14 @@ public final class dev/edde746/trackers/ApiFailureCategory {
 public final class dev/edde746/trackers/ApiFailureCategory$Companion {
 	public final fun getGRAPHQL_ERRORS ()Ldev/edde746/trackers/ApiFailureCategory;
 	public final fun getUNREADABLE ()Ldev/edde746/trackers/ApiFailureCategory;
+}
+
+public final class dev/edde746/trackers/ApiResponse {
+	public fun <init> (ILio/ktor/http/Headers;Lkotlinx/serialization/json/JsonElement;)V
+	public final fun getHeaders ()Lio/ktor/http/Headers;
+	public final fun getJson ()Lkotlinx/serialization/json/JsonElement;
+	public final fun getStatus ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class dev/edde746/trackers/DeviceCodeGrant {
@@ -303,6 +331,11 @@ public final class dev/edde746/trackers/SignedInAccount {
 	public fun toString ()Ljava/lang/String;
 }
 
+public abstract interface class dev/edde746/trackers/SimklApiClient : dev/edde746/trackers/TrackerApiClient {
+	public abstract fun record (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun redirect (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
 public abstract interface class dev/edde746/trackers/TokenRefresher {
 	public abstract fun refresh (Ldev/edde746/trackers/TrackerSession;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
@@ -324,6 +357,25 @@ public final class dev/edde746/trackers/Tracker$Companion {
 public final class dev/edde746/trackers/Tracker$DefaultImpls {
 	public static fun getWriteSpacing-UwyO8pc (Ldev/edde746/trackers/Tracker;)J
 	public static synthetic fun markWatched$default (Ldev/edde746/trackers/Tracker;Ldev/edde746/trackers/TrackerContext;Lkotlin/time/Instant;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+}
+
+public abstract interface class dev/edde746/trackers/TrackerApiClient {
+	public abstract fun delete (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun delete$default (Ldev/edde746/trackers/TrackerApiClient;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public abstract fun get (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun get$default (Ldev/edde746/trackers/TrackerApiClient;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public abstract fun getService ()Ldev/edde746/trackers/TrackerService;
+	public abstract fun post (Ljava/lang/String;Ldev/edde746/trackers/ApiBody;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun post$default (Ldev/edde746/trackers/TrackerApiClient;Ljava/lang/String;Ldev/edde746/trackers/ApiBody;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public abstract fun put (Ljava/lang/String;Ldev/edde746/trackers/ApiBody;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun put$default (Ldev/edde746/trackers/TrackerApiClient;Ljava/lang/String;Ldev/edde746/trackers/ApiBody;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+}
+
+public final class dev/edde746/trackers/TrackerApiClient$DefaultImpls {
+	public static synthetic fun delete$default (Ldev/edde746/trackers/TrackerApiClient;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun get$default (Ldev/edde746/trackers/TrackerApiClient;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun post$default (Ldev/edde746/trackers/TrackerApiClient;Ljava/lang/String;Ldev/edde746/trackers/ApiBody;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun put$default (Ldev/edde746/trackers/TrackerApiClient;Ljava/lang/String;Ldev/edde746/trackers/ApiBody;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 }
 
 public final class dev/edde746/trackers/TrackerApp {
@@ -562,6 +614,7 @@ public abstract interface class dev/edde746/trackers/TrackerSignIn$Relay : dev/e
 public final class dev/edde746/trackers/anilist/AnilistProvider : dev/edde746/trackers/TrackerProvider, dev/edde746/trackers/catalog/TrackerCatalogProvider, dev/edde746/trackers/ratings/TrackerRatingsProvider {
 	public fun <init> (Ldev/edde746/trackers/TrackerSetup;)V
 	public fun catalog (Ldev/edde746/trackers/TrackerCredentials;)Ldev/edde746/trackers/catalog/TrackerCatalogSource;
+	public final fun client (Ldev/edde746/trackers/TrackerCredentials;)Ldev/edde746/trackers/AnilistApiClient;
 	public fun getRefresher ()Ldev/edde746/trackers/TokenRefresher;
 	public fun getService ()Ldev/edde746/trackers/TrackerService;
 	public fun getSignIn ()Ldev/edde746/trackers/TrackerSignIn$Relay;
@@ -690,6 +743,7 @@ public final class dev/edde746/trackers/catalog/WatchlistTarget$Companion {
 public final class dev/edde746/trackers/mal/MalProvider : dev/edde746/trackers/TrackerProvider, dev/edde746/trackers/catalog/TrackerCatalogProvider, dev/edde746/trackers/ratings/TrackerRatingsProvider {
 	public fun <init> (Ldev/edde746/trackers/TrackerSetup;Ljava/lang/String;)V
 	public fun catalog (Ldev/edde746/trackers/TrackerCredentials;)Ldev/edde746/trackers/catalog/TrackerCatalogSource;
+	public final fun client (Ldev/edde746/trackers/TrackerCredentials;)Ldev/edde746/trackers/TrackerApiClient;
 	public fun getRefresher ()Ldev/edde746/trackers/TokenRefresher;
 	public fun getService ()Ldev/edde746/trackers/TrackerService;
 	public fun getSignIn ()Ldev/edde746/trackers/TrackerSignIn$Relay;
@@ -703,6 +757,7 @@ public final class dev/edde746/trackers/mal/MalProvider : dev/edde746/trackers/T
 public final class dev/edde746/trackers/mdblist/MdblistProvider : dev/edde746/trackers/TrackerProvider, dev/edde746/trackers/catalog/TrackerCatalogProvider, dev/edde746/trackers/ratings/TrackerRatingsProvider {
 	public fun <init> (Ldev/edde746/trackers/TrackerSetup;Ljava/lang/String;)V
 	public fun catalog (Ldev/edde746/trackers/TrackerCredentials;)Ldev/edde746/trackers/catalog/TrackerCatalogSource;
+	public final fun client (Ldev/edde746/trackers/TrackerCredentials;)Ldev/edde746/trackers/TrackerApiClient;
 	public fun getRefresher ()Ldev/edde746/trackers/TokenRefresher;
 	public fun getService ()Ldev/edde746/trackers/TrackerService;
 	public fun getSignIn ()Ldev/edde746/trackers/TrackerSignIn$DeviceCode;
@@ -785,6 +840,7 @@ public final class dev/edde746/trackers/simkl/SimklProvider : dev/edde746/tracke
 	public fun <init> (Ldev/edde746/trackers/TrackerSetup;Ljava/lang/String;Ljava/lang/String;)V
 	public synthetic fun <init> (Ldev/edde746/trackers/TrackerSetup;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun catalog (Ldev/edde746/trackers/TrackerCredentials;)Ldev/edde746/trackers/catalog/TrackerCatalogSource;
+	public final fun client (Ldev/edde746/trackers/TrackerCredentials;)Ldev/edde746/trackers/SimklApiClient;
 	public fun getRefresher ()Ldev/edde746/trackers/TokenRefresher;
 	public fun getService ()Ldev/edde746/trackers/TrackerService;
 	public fun getSignIn ()Ldev/edde746/trackers/TrackerSignIn$DeviceCode;
@@ -811,6 +867,7 @@ public final class dev/edde746/trackers/trakt/TraktProvider : dev/edde746/tracke
 	public fun <init> (Ldev/edde746/trackers/TrackerSetup;Ljava/lang/String;Ljava/lang/String;)V
 	public synthetic fun <init> (Ldev/edde746/trackers/TrackerSetup;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun catalog (Ldev/edde746/trackers/TrackerCredentials;)Ldev/edde746/trackers/catalog/TrackerCatalogSource;
+	public final fun client (Ldev/edde746/trackers/TrackerCredentials;)Ldev/edde746/trackers/TrackerApiClient;
 	public final fun getLists ()Ldev/edde746/trackers/trakt/TraktLists;
 	public fun getRefresher ()Ldev/edde746/trackers/TokenRefresher;
 	public final fun getRelated ()Ldev/edde746/trackers/trakt/TraktRelated;
