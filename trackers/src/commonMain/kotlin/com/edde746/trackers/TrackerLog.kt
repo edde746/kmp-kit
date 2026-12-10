@@ -3,29 +3,45 @@ package com.edde746.trackers
 import kotlin.concurrent.Volatile
 
 /**
- * Receives the library's log lines. Messages name the service, the request's method and path and its status, never a
- * token, a query string, a header or a body.
+ * Receives one provider's (or [ServiceChannel]'s) log lines; the app passes it in [TrackerSetup.logger]. A line names
+ * the service, a request's method and path (never its query) and status, and the app's own ids of the items a write is
+ * about ([TrackerContext.videoId]). It never carries a token, a device code's user code, a header, a body, a server's
+ * error text or an exception's message.
+ *
+ * Called on the thread of the library call that logs. A logger that throws loses that line and is not called again by
+ * the provider or channel it was given to; the library call goes on.
  */
-fun interface TrackerLogger {
-    enum class Level { DEBUG, INFO, WARN, ERROR }
+public fun interface TrackerLogger {
+    public enum class Level { DEBUG, INFO, WARN, ERROR }
 
-    fun log(level: Level, tag: String, message: String, error: Throwable?)
+    public fun log(level: Level, message: String)
+
+    public companion object {
+        /** Logs nothing: the default. */
+        public val NONE: TrackerLogger = TrackerLogger { _, _ -> }
+    }
 }
 
-/** Where the library logs: [logger], which the app installs once; nothing is logged without one. */
-object TrackerLog {
+/** The library's logging calls through [logger]; messages are built only when there is one. */
+internal class Log(private val logger: TrackerLogger) {
     @Volatile
-    var logger: TrackerLogger? = null
-}
+    private var failed = false
 
-/** The library's logging calls; messages are built only when a logger is installed. */
-internal object Log {
-    fun d(tag: String, error: Throwable? = null, message: () -> String) = log(TrackerLogger.Level.DEBUG, tag, error, message)
-    fun i(tag: String, error: Throwable? = null, message: () -> String) = log(TrackerLogger.Level.INFO, tag, error, message)
-    fun w(tag: String, error: Throwable? = null, message: () -> String) = log(TrackerLogger.Level.WARN, tag, error, message)
-    fun e(tag: String, error: Throwable? = null, message: () -> String) = log(TrackerLogger.Level.ERROR, tag, error, message)
+    fun d(message: () -> String) = log(TrackerLogger.Level.DEBUG, message)
 
-    private fun log(level: TrackerLogger.Level, tag: String, error: Throwable?, message: () -> String) {
-        TrackerLog.logger?.log(level, tag, message(), error)
+    fun i(message: () -> String) = log(TrackerLogger.Level.INFO, message)
+
+    fun w(message: () -> String) = log(TrackerLogger.Level.WARN, message)
+
+    fun e(message: () -> String) = log(TrackerLogger.Level.ERROR, message)
+
+    private inline fun log(level: TrackerLogger.Level, message: () -> String) {
+        if (logger === TrackerLogger.NONE || failed) return
+        try {
+            logger.log(level, message())
+        } catch (e: Exception) {
+            // The app's logger is broken: logging must not fail a write or end the channel's sends, so it is dropped.
+            failed = true
+        }
     }
 }
