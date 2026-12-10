@@ -42,6 +42,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
 /**
@@ -147,12 +148,15 @@ public class SimklProvider internal constructor(
             return session.copy(username = username)
         }
 
-        /** `GET /users/settings`: the display name and the account's id. */
+        /**
+         * `GET /users/settings`: the display name and the account's id (a number or a string); a null or blank one is
+         * absent, and an answer naming neither is `null`.
+         */
         override suspend fun account(session: TrackerSession): SignedInAccount? =
             TokenAnswers.lookup(http, url(session.accessToken, "/users/settings"), session.accessToken, headers(session.accessToken), through = gate::send) { settings ->
                 val name = settings.obj?.get("user").obj?.get("name").string?.takeIf { it.isNotBlank() }
-                val id = (settings.obj?.get("account").obj?.get("id") as? JsonPrimitive)?.content
-                SignedInAccount(name, id)
+                val id = (settings.obj?.get("account").obj?.get("id") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+                if (name == null && id == null) null else SignedInAccount(name, id)
             }
     }
 
