@@ -68,7 +68,15 @@ public interface EpisodeHistory : Tracker {
 }
 
 /** One item of a [EpisodeHistory.writeHistory]; [watchedAt] as [Tracker.markWatched]'s, ignored by a removal. */
-public data class HistoryItem(public val context: TrackerContext, public val watchedAt: Instant? = null)
+public class HistoryItem(public val context: TrackerContext, public val watchedAt: Instant? = null) {
+    public fun copy(context: TrackerContext = this.context, watchedAt: Instant? = this.watchedAt): HistoryItem = HistoryItem(context, watchedAt)
+
+    override fun equals(other: Any?): Boolean = other is HistoryItem && context == other.context && watchedAt == other.watchedAt
+
+    override fun hashCode(): Int = context.hashCode() * 31 + watchedAt.hashCode()
+
+    override fun toString(): String = "HistoryItem(context=$context, watchedAt=$watchedAt)"
+}
 
 /**
  * One progress counter per series entry instead of per-episode rows (MyAnimeList, AniList). Unwatching
@@ -96,7 +104,14 @@ public enum class ScrobbleState { START, PAUSE, SEEK, STOP }
  * @param resendThrottle minimum gap before the same state (a re-`start`) may be reported again.
  * @param seekThrottle minimum gap between two seek checkpoints, or `null` when the service wants none.
  */
-public data class ScrobblePolicy(public val resendThrottle: Duration, public val seekThrottle: Duration?)
+public class ScrobblePolicy(public val resendThrottle: Duration, public val seekThrottle: Duration?) {
+    override fun equals(other: Any?): Boolean =
+        other is ScrobblePolicy && resendThrottle == other.resendThrottle && seekThrottle == other.seekThrottle
+
+    override fun hashCode(): Int = resendThrottle.hashCode() * 31 + seekThrottle.hashCode()
+
+    override fun toString(): String = "ScrobblePolicy(resendThrottle=$resendThrottle, seekThrottle=$seekThrottle)"
+}
 
 /**
  * Takes live playback reports (Trakt, Simkl, MDBList) and decides watched state from them. A caller leaves such a

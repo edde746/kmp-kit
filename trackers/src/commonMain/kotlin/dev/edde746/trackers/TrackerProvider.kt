@@ -35,7 +35,13 @@ public interface TrackerProvider {
 }
 
 /** How the app names itself to the services: Simkl's `app-name` and `app-version`, and the default user agent. */
-public data class TrackerApp(public val name: String, public val version: String)
+public class TrackerApp(public val name: String, public val version: String) {
+    override fun equals(other: Any?): Boolean = other is TrackerApp && name == other.name && version == other.version
+
+    override fun hashCode(): Int = name.hashCode() * 31 + version.hashCode()
+
+    override fun toString(): String = "TrackerApp(name=$name, version=$version)"
+}
 
 /**
  * What every provider shares: the app's Ktor [http] client (its engine, TLS and proxy; the library never closes it),
