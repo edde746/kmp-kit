@@ -10,6 +10,7 @@ kotlin {
     iosArm64()
     iosSimulatorArm64()
     macosArm64()
+    macosX64()
     tvosArm64()
     tvosSimulatorArm64()
 
@@ -25,3 +26,6 @@ strings {
     objectName.set("T")
     baseLocale.set("en")
 }
+
+// An arm64 Mac can't run the macosX64 tests, but `build` still links them against trackers' macosX64 klib.
+tasks.named("build") { dependsOn("linkDebugTestMacosX64") }
