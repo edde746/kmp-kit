@@ -22,7 +22,7 @@ The coordinates resolve from Maven Central once `0.1.0` is released.
 - **Targets:** `trackers` has Android, the JVM and Apple's `iosArm64`, `iosSimulatorArm64`, `macosArm64`, `macosX64`,
   `tvosArm64` and `tvosSimulatorArm64` (no x64 simulators); `compose-focus` has Android and the desktop JVM;
   `desktop-platform` is a JVM library.
-- **Android:** `minSdk` 25 for `trackers`, 26 for `compose-focus`. Each AAR states the `compileSdk` it needs:
+- **Android:** `minSdk` 25. Each AAR states the `compileSdk` it needs:
   `trackers` 25 or newer, `compose-focus` 37 or newer (Compose UI 1.12's own requirement).
 - **JVM:** 17 or newer for `trackers` and `compose-focus`. `desktop-platform` needs JDK 25 and an app run with
   `--enable-native-access=ALL-UNNAMED`. On Linux the media controls (MPRIS), the screen saver inhibition and the file
