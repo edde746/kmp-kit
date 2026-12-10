@@ -143,7 +143,7 @@ internal class MprisControls(
     }
 
     override fun close() {
-        commands.detach()
+        commands.close()
         fetches.cancel()
         val queued = thread.offer {
             artwork.clear()

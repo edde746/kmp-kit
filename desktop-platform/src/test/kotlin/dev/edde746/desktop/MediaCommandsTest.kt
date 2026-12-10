@@ -100,6 +100,41 @@ class MediaCommandsTest {
     }
 
     @Test
+    fun aCommandSentWhileNoPlaybackIsShownReachesNoneButOneSentAfterTheNextShowDoes() {
+        val queued = ArrayDeque<Runnable>()
+        val manual = MediaCommands({ queued += it }, { _, _, _, _ -> }, "test")
+        val ran = mutableListOf<String>()
+        manual.attach { ran += "old $it" }
+        manual.detach()
+        // The OS sends it as its controls go away, and it runs after the next playback's show.
+        manual.deliver(MediaCommand.Stop)
+        manual.attach { ran += "new $it" }
+        manual.deliver(MediaCommand.Pause)
+        while (queued.isNotEmpty()) queued.removeFirst().run()
+        assertEquals(listOf("new Pause"), ran)
+    }
+
+    @Test
+    fun afterCloseNoShowTakesTheCommandsWhicheverComesFirst() {
+        for (showFirst in listOf(true, false)) {
+            val queued = ArrayDeque<Runnable>()
+            val manual = MediaCommands({ queued += it }, { _, _, _, _ -> }, "test")
+            val ran = mutableListOf<String>()
+            manual.attach { ran += "closed $it" }
+            manual.close()
+            if (showFirst) {
+                manual.attach { ran += "after close $it" }
+                manual.deliver(MediaCommand.Pause)
+            } else {
+                manual.deliver(MediaCommand.Pause)
+                manual.attach { ran += "after close $it" }
+            }
+            while (queued.isNotEmpty()) queued.removeFirst().run()
+            assertEquals(emptyList(), ran, if (showFirst) "a show after close" else "a command before the show after close")
+        }
+    }
+
+    @Test
     fun aShowRefreshStillGetsTheCommandsOfItsPlayback() {
         val queued = ArrayDeque<Runnable>()
         val manual = MediaCommands({ queued += it }, { _, _, _, _ -> }, "test")
