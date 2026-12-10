@@ -8,8 +8,10 @@ serialization = "1.11.0"
 ktor = "3.6.0"
 kotlinx-io = "0.9.1"
 cryptography = "0.6.0"
+# Maven Central publishing: the POMs, sources and javadoc jars, signing and the Central Portal upload.
+maven-publish = "0.37.0"
 
-# Each library adds its own versions under its marker (keeps parallel drafts apart).
+# Each library's own versions, under its name.
 # -- desktop-platform --
 # MPRIS, the screen saver inhibition and the file chooser portal over the D-Bus session bus.
 dbus-java = "5.2.2"
@@ -44,5 +46,6 @@ kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", versi
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 compose-multiplatform = { id = "org.jetbrains.compose", version.ref = "compose-multiplatform" }
 android-kmp-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
+maven-publish = { id = "com.vanniktech.maven.publish", version.ref = "maven-publish" }
 # -- strings-gradle-plugin --
 kotlin-sam-with-receiver = { id = "org.jetbrains.kotlin.plugin.sam.with.receiver", version.ref = "kotlin" }

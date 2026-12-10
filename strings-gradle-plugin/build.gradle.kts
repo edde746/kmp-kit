@@ -2,9 +2,9 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     `java-gradle-plugin`
-    `maven-publish`
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.sam.with.receiver)
+    alias(libs.plugins.maven.publish)
 }
 
 // Gradle's Action lambdas take their argument as the receiver, as in build scripts.
@@ -20,11 +20,18 @@ kotlin { compilerOptions { jvmTarget = JvmTarget.JVM_17 } }
 gradlePlugin {
     plugins {
         register("strings") {
-            id = "com.edde746.strings"
+            id = "dev.edde746.strings"
             implementationClass = "com.edde746.strings.StringsPlugin"
             displayName = "Strings"
             description = "Kotlin string accessors with CLDR plurals from <locale>.i18n.json files."
         }
+    }
+}
+
+mavenPublishing {
+    pom {
+        name = "strings-gradle-plugin"
+        description = "Gradle plugin that generates Kotlin string accessors with CLDR plurals from <locale>.i18n.json files."
     }
 }
 

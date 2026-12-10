@@ -7,7 +7,7 @@ plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.android.kmp.library)
     alias(libs.plugins.kotlin.serialization)
-    `maven-publish`
+    alias(libs.plugins.maven.publish)
 }
 
 kotlin {
@@ -45,12 +45,9 @@ kotlin {
     }
 }
 
-publishing {
-    publications.withType<MavenPublication>().configureEach {
-        pom {
-            name = "trackers"
-            description = "Trakt, Simkl, MyAnimeList, AniList and MDBList API clients for Kotlin Multiplatform"
-            licenses { license { name = "GPL-3.0-only" } }
-        }
+mavenPublishing {
+    pom {
+        name = "trackers"
+        description = "Trakt, Simkl, MyAnimeList, AniList and MDBList API clients for Kotlin Multiplatform."
     }
 }

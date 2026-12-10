@@ -18,9 +18,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "kit"
+rootProject.name = "kmp-kit"
 
-// Each library is a folder with its own build file; a folder without one is skipped.
-listOf("desktop-platform", "trackers", "compose-focus", "strings-gradle-plugin")
-    .filter { file("$it/build.gradle.kts").exists() }
-    .forEach { include(":$it") }
+include(":desktop-platform", ":trackers", ":compose-focus", ":strings-gradle-plugin")

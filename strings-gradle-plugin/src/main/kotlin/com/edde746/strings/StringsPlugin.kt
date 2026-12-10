@@ -24,7 +24,7 @@ import org.gradle.work.DisableCachingByDefault
  * path from the build's root directory. The semantics are in [CatalogReader], the generated shape in [KotlinRenderer].
  *
  * ```
- * plugins { id("com.edde746.strings") }
+ * plugins { id("dev.edde746.strings") }
  * strings {
  *     sourceDir.set(layout.projectDirectory.dir("i18n"))
  *     packageName.set("com.example.strings")

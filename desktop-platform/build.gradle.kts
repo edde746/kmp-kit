@@ -6,12 +6,10 @@
 // without them.
 plugins {
     alias(libs.plugins.kotlin.jvm)
-    `maven-publish`
+    alias(libs.plugins.maven.publish)
 }
 
 kotlin { jvmToolchain(25) }
-
-java { withSourcesJar() }
 
 dependencies {
     api(libs.kotlinx.coroutines.core)
@@ -23,16 +21,9 @@ dependencies {
 
 tasks.test { jvmArgs("--enable-native-access=ALL-UNNAMED") }
 
-publishing {
-    publications {
-        create<MavenPublication>("maven") {
-            artifactId = "desktop-platform"
-            from(components["java"])
-            pom {
-                name = "desktop-platform"
-                description = "Windows and Linux system services for JVM desktop apps over the JDK's FFM API and D-Bus"
-                licenses { license { name = "GPL-3.0-only" } }
-            }
-        }
+mavenPublishing {
+    pom {
+        name = "desktop-platform"
+        description = "Windows and Linux system services for JVM desktop apps over the JDK's FFM API and D-Bus."
     }
 }

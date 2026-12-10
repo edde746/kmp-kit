@@ -6,7 +6,7 @@ plugins {
     alias(libs.plugins.android.kmp.library)
     alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.kotlin.compose)
-    `maven-publish`
+    alias(libs.plugins.maven.publish)
 }
 
 kotlin {
@@ -34,5 +34,12 @@ kotlin {
             implementation(libs.compose.ui.test)
             implementation(compose.desktop.currentOs)
         }
+    }
+}
+
+mavenPublishing {
+    pom {
+        name = "compose-focus"
+        description = "D-pad, remote and keyboard focus for Compose Multiplatform on Android and the desktop JVM."
     }
 }
