@@ -1,0 +1,990 @@
+// Klib ABI Dump
+// Targets: [iosArm64, iosSimulatorArm64, macosArm64, tvosArm64, tvosSimulatorArm64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <dev.edde746:trackers>
+final enum class com.edde746.trackers.catalog/CatalogType : kotlin/Enum<com.edde746.trackers.catalog/CatalogType> { // com.edde746.trackers.catalog/CatalogType|null[0]
+    enum entry MOVIE // com.edde746.trackers.catalog/CatalogType.MOVIE|null[0]
+    enum entry SERIES // com.edde746.trackers.catalog/CatalogType.SERIES|null[0]
+
+    final val entries // com.edde746.trackers.catalog/CatalogType.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.edde746.trackers.catalog/CatalogType> // com.edde746.trackers.catalog/CatalogType.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): com.edde746.trackers.catalog/CatalogType // com.edde746.trackers.catalog/CatalogType.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.edde746.trackers.catalog/CatalogType> // com.edde746.trackers.catalog/CatalogType.values|values#static(){}[0]
+}
+
+final enum class com.edde746.trackers/RatingKind : kotlin/Enum<com.edde746.trackers/RatingKind> { // com.edde746.trackers/RatingKind|null[0]
+    enum entry EPISODE // com.edde746.trackers/RatingKind.EPISODE|null[0]
+    enum entry MOVIE // com.edde746.trackers/RatingKind.MOVIE|null[0]
+    enum entry SEASON // com.edde746.trackers/RatingKind.SEASON|null[0]
+    enum entry SHOW // com.edde746.trackers/RatingKind.SHOW|null[0]
+
+    final val entries // com.edde746.trackers/RatingKind.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.edde746.trackers/RatingKind> // com.edde746.trackers/RatingKind.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): com.edde746.trackers/RatingKind // com.edde746.trackers/RatingKind.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.edde746.trackers/RatingKind> // com.edde746.trackers/RatingKind.values|values#static(){}[0]
+}
+
+final enum class com.edde746.trackers/ScrobbleState : kotlin/Enum<com.edde746.trackers/ScrobbleState> { // com.edde746.trackers/ScrobbleState|null[0]
+    enum entry PAUSE // com.edde746.trackers/ScrobbleState.PAUSE|null[0]
+    enum entry SEEK // com.edde746.trackers/ScrobbleState.SEEK|null[0]
+    enum entry START // com.edde746.trackers/ScrobbleState.START|null[0]
+    enum entry STOP // com.edde746.trackers/ScrobbleState.STOP|null[0]
+
+    final val entries // com.edde746.trackers/ScrobbleState.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.edde746.trackers/ScrobbleState> // com.edde746.trackers/ScrobbleState.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): com.edde746.trackers/ScrobbleState // com.edde746.trackers/ScrobbleState.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.edde746.trackers/ScrobbleState> // com.edde746.trackers/ScrobbleState.values|values#static(){}[0]
+}
+
+final enum class com.edde746.trackers/TrackerMediaKind : kotlin/Enum<com.edde746.trackers/TrackerMediaKind> { // com.edde746.trackers/TrackerMediaKind|null[0]
+    enum entry EPISODE // com.edde746.trackers/TrackerMediaKind.EPISODE|null[0]
+    enum entry MOVIE // com.edde746.trackers/TrackerMediaKind.MOVIE|null[0]
+
+    final val entries // com.edde746.trackers/TrackerMediaKind.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.edde746.trackers/TrackerMediaKind> // com.edde746.trackers/TrackerMediaKind.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): com.edde746.trackers/TrackerMediaKind // com.edde746.trackers/TrackerMediaKind.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.edde746.trackers/TrackerMediaKind> // com.edde746.trackers/TrackerMediaKind.values|values#static(){}[0]
+}
+
+abstract fun interface com.edde746.trackers/TokenRefresher { // com.edde746.trackers/TokenRefresher|null[0]
+    abstract suspend fun refresh(com.edde746.trackers/TrackerSession): com.edde746.trackers/TrackerSession // com.edde746.trackers/TokenRefresher.refresh|refresh(com.edde746.trackers.TrackerSession){}[0]
+}
+
+abstract fun interface com.edde746.trackers/TrackerLogger { // com.edde746.trackers/TrackerLogger|null[0]
+    abstract fun log(com.edde746.trackers/TrackerLogger.Level, kotlin/String) // com.edde746.trackers/TrackerLogger.log|log(com.edde746.trackers.TrackerLogger.Level;kotlin.String){}[0]
+
+    final enum class Level : kotlin/Enum<com.edde746.trackers/TrackerLogger.Level> { // com.edde746.trackers/TrackerLogger.Level|null[0]
+        enum entry DEBUG // com.edde746.trackers/TrackerLogger.Level.DEBUG|null[0]
+        enum entry ERROR // com.edde746.trackers/TrackerLogger.Level.ERROR|null[0]
+        enum entry INFO // com.edde746.trackers/TrackerLogger.Level.INFO|null[0]
+        enum entry WARN // com.edde746.trackers/TrackerLogger.Level.WARN|null[0]
+
+        final val entries // com.edde746.trackers/TrackerLogger.Level.entries|#static{}entries[0]
+            final fun <get-entries>(): kotlin.enums/EnumEntries<com.edde746.trackers/TrackerLogger.Level> // com.edde746.trackers/TrackerLogger.Level.entries.<get-entries>|<get-entries>#static(){}[0]
+
+        final fun valueOf(kotlin/String): com.edde746.trackers/TrackerLogger.Level // com.edde746.trackers/TrackerLogger.Level.valueOf|valueOf#static(kotlin.String){}[0]
+        final fun values(): kotlin/Array<com.edde746.trackers/TrackerLogger.Level> // com.edde746.trackers/TrackerLogger.Level.values|values#static(){}[0]
+    }
+
+    final object Companion { // com.edde746.trackers/TrackerLogger.Companion|null[0]
+        final val NONE // com.edde746.trackers/TrackerLogger.Companion.NONE|{}NONE[0]
+            final fun <get-NONE>(): com.edde746.trackers/TrackerLogger // com.edde746.trackers/TrackerLogger.Companion.NONE.<get-NONE>|<get-NONE>(){}[0]
+    }
+}
+
+abstract interface com.edde746.trackers.catalog/TrackerCatalogProvider { // com.edde746.trackers.catalog/TrackerCatalogProvider|null[0]
+    abstract fun catalog(com.edde746.trackers/TrackerCredentials): com.edde746.trackers.catalog/TrackerCatalogSource // com.edde746.trackers.catalog/TrackerCatalogProvider.catalog|catalog(com.edde746.trackers.TrackerCredentials){}[0]
+}
+
+abstract interface com.edde746.trackers.catalog/TrackerCatalogSource { // com.edde746.trackers.catalog/TrackerCatalogSource|null[0]
+    abstract val service // com.edde746.trackers.catalog/TrackerCatalogSource.service|{}service[0]
+        abstract fun <get-service>(): com.edde746.trackers/TrackerService // com.edde746.trackers.catalog/TrackerCatalogSource.service.<get-service>|<get-service>(){}[0]
+
+    abstract suspend fun catalogs(): kotlin.collections/List<com.edde746.trackers.catalog/TrackerCatalog> // com.edde746.trackers.catalog/TrackerCatalogSource.catalogs|catalogs(){}[0]
+    abstract suspend fun page(com.edde746.trackers.catalog/TrackerCatalog, kotlin/String? = ...): com.edde746.trackers.catalog/TrackerCatalogPage // com.edde746.trackers.catalog/TrackerCatalogSource.page|page(com.edde746.trackers.catalog.TrackerCatalog;kotlin.String?){}[0]
+    open suspend fun publicList(kotlin/String): com.edde746.trackers.catalog/TrackerCatalog? // com.edde746.trackers.catalog/TrackerCatalogSource.publicList|publicList(kotlin.String){}[0]
+}
+
+abstract interface com.edde746.trackers.catalog/TrackerWatchlist { // com.edde746.trackers.catalog/TrackerWatchlist|null[0]
+    abstract suspend fun addToWatchlist(com.edde746.trackers.catalog/WatchlistTarget) // com.edde746.trackers.catalog/TrackerWatchlist.addToWatchlist|addToWatchlist(com.edde746.trackers.catalog.WatchlistTarget){}[0]
+    abstract suspend fun removeFromWatchlist(com.edde746.trackers.catalog/WatchlistTarget) // com.edde746.trackers.catalog/TrackerWatchlist.removeFromWatchlist|removeFromWatchlist(com.edde746.trackers.catalog.WatchlistTarget){}[0]
+}
+
+abstract interface com.edde746.trackers.ratings/TrackerRatingsProvider { // com.edde746.trackers.ratings/TrackerRatingsProvider|null[0]
+    abstract fun ratings(com.edde746.trackers/TrackerCredentials): com.edde746.trackers.ratings/TrackerRatingsSource // com.edde746.trackers.ratings/TrackerRatingsProvider.ratings|ratings(com.edde746.trackers.TrackerCredentials){}[0]
+}
+
+abstract interface com.edde746.trackers.ratings/TrackerRatingsSource { // com.edde746.trackers.ratings/TrackerRatingsSource|null[0]
+    abstract val service // com.edde746.trackers.ratings/TrackerRatingsSource.service|{}service[0]
+        abstract fun <get-service>(): com.edde746.trackers/TrackerService // com.edde746.trackers.ratings/TrackerRatingsSource.service.<get-service>|<get-service>(){}[0]
+    open val needsAnimeIds // com.edde746.trackers.ratings/TrackerRatingsSource.needsAnimeIds|{}needsAnimeIds[0]
+        open fun <get-needsAnimeIds>(): kotlin/Boolean // com.edde746.trackers.ratings/TrackerRatingsSource.needsAnimeIds.<get-needsAnimeIds>|<get-needsAnimeIds>(){}[0]
+
+    abstract suspend fun ratings(com.edde746.trackers.ratings/RatingTitle): kotlin.collections/List<com.edde746.trackers.ratings/TitleRating> // com.edde746.trackers.ratings/TrackerRatingsSource.ratings|ratings(com.edde746.trackers.ratings.RatingTitle){}[0]
+}
+
+abstract interface com.edde746.trackers/EpisodeHistory : com.edde746.trackers/Tracker { // com.edde746.trackers/EpisodeHistory|null[0]
+    abstract fun historyRowIdentity(com.edde746.trackers/TrackerContext): kotlin/String? // com.edde746.trackers/EpisodeHistory.historyRowIdentity|historyRowIdentity(com.edde746.trackers.TrackerContext){}[0]
+    abstract suspend fun writeHistory(kotlin.collections/List<com.edde746.trackers/HistoryItem>, kotlin/Boolean): kotlin.collections/List<com.edde746.trackers/HistoryItem> // com.edde746.trackers/EpisodeHistory.writeHistory|writeHistory(kotlin.collections.List<com.edde746.trackers.HistoryItem>;kotlin.Boolean){}[0]
+}
+
+abstract interface com.edde746.trackers/OAuthRelay { // com.edde746.trackers/OAuthRelay|null[0]
+    abstract suspend fun collect(com.edde746.trackers/TrackerService, kotlin/String, kotlin/String): com.edde746.trackers/RelayResult // com.edde746.trackers/OAuthRelay.collect|collect(com.edde746.trackers.TrackerService;kotlin.String;kotlin.String){}[0]
+    abstract suspend fun poll(com.edde746.trackers/TrackerService, kotlin/String): com.edde746.trackers/RelayResult? // com.edde746.trackers/OAuthRelay.poll|poll(com.edde746.trackers.TrackerService;kotlin.String){}[0]
+    abstract suspend fun start(com.edde746.trackers/TrackerService, kotlin/String?): com.edde746.trackers/RelayStart // com.edde746.trackers/OAuthRelay.start|start(com.edde746.trackers.TrackerService;kotlin.String?){}[0]
+}
+
+abstract interface com.edde746.trackers/Rating : com.edde746.trackers/Tracker { // com.edde746.trackers/Rating|null[0]
+    abstract suspend fun clearRating(com.edde746.trackers/RatingTarget) // com.edde746.trackers/Rating.clearRating|clearRating(com.edde746.trackers.RatingTarget){}[0]
+    abstract suspend fun rate(com.edde746.trackers/RatingTarget, kotlin/Int) // com.edde746.trackers/Rating.rate|rate(com.edde746.trackers.RatingTarget;kotlin.Int){}[0]
+    abstract suspend fun rating(com.edde746.trackers/RatingTarget): kotlin/Int? // com.edde746.trackers/Rating.rating|rating(com.edde746.trackers.RatingTarget){}[0]
+}
+
+abstract interface com.edde746.trackers/RealtimeScrobble : com.edde746.trackers/Tracker { // com.edde746.trackers/RealtimeScrobble|null[0]
+    abstract val scrobblePolicy // com.edde746.trackers/RealtimeScrobble.scrobblePolicy|{}scrobblePolicy[0]
+        abstract fun <get-scrobblePolicy>(): com.edde746.trackers/ScrobblePolicy // com.edde746.trackers/RealtimeScrobble.scrobblePolicy.<get-scrobblePolicy>|<get-scrobblePolicy>(){}[0]
+
+    abstract suspend fun reconcileWatchedAfterStop(com.edde746.trackers/TrackerContext, kotlin/Double) // com.edde746.trackers/RealtimeScrobble.reconcileWatchedAfterStop|reconcileWatchedAfterStop(com.edde746.trackers.TrackerContext;kotlin.Double){}[0]
+    abstract suspend fun scrobble(com.edde746.trackers/TrackerContext, com.edde746.trackers/ScrobbleState, kotlin/Double) // com.edde746.trackers/RealtimeScrobble.scrobble|scrobble(com.edde746.trackers.TrackerContext;com.edde746.trackers.ScrobbleState;kotlin.Double){}[0]
+}
+
+abstract interface com.edde746.trackers/SeriesProgress : com.edde746.trackers/Tracker { // com.edde746.trackers/SeriesProgress|null[0]
+    abstract fun seriesEntryId(com.edde746.trackers/TrackerContext): kotlin/String? // com.edde746.trackers/SeriesProgress.seriesEntryId|seriesEntryId(com.edde746.trackers.TrackerContext){}[0]
+    abstract fun seriesProgress(com.edde746.trackers/TrackerContext): kotlin/Int? // com.edde746.trackers/SeriesProgress.seriesProgress|seriesProgress(com.edde746.trackers.TrackerContext){}[0]
+}
+
+abstract interface com.edde746.trackers/Tracker { // com.edde746.trackers/Tracker|null[0]
+    abstract val needsAnimeIds // com.edde746.trackers/Tracker.needsAnimeIds|{}needsAnimeIds[0]
+        abstract fun <get-needsAnimeIds>(): kotlin/Boolean // com.edde746.trackers/Tracker.needsAnimeIds.<get-needsAnimeIds>|<get-needsAnimeIds>(){}[0]
+    abstract val service // com.edde746.trackers/Tracker.service|{}service[0]
+        abstract fun <get-service>(): com.edde746.trackers/TrackerService // com.edde746.trackers/Tracker.service.<get-service>|<get-service>(){}[0]
+    open val writeSpacing // com.edde746.trackers/Tracker.writeSpacing|{}writeSpacing[0]
+        open fun <get-writeSpacing>(): kotlin.time/Duration // com.edde746.trackers/Tracker.writeSpacing.<get-writeSpacing>|<get-writeSpacing>(){}[0]
+
+    abstract suspend fun markUnwatched(com.edde746.trackers/TrackerContext) // com.edde746.trackers/Tracker.markUnwatched|markUnwatched(com.edde746.trackers.TrackerContext){}[0]
+    abstract suspend fun markWatched(com.edde746.trackers/TrackerContext, kotlin.time/Instant? = ...) // com.edde746.trackers/Tracker.markWatched|markWatched(com.edde746.trackers.TrackerContext;kotlin.time.Instant?){}[0]
+
+    final object Companion { // com.edde746.trackers/Tracker.Companion|null[0]
+        final val DEFAULT_WRITE_SPACING // com.edde746.trackers/Tracker.Companion.DEFAULT_WRITE_SPACING|{}DEFAULT_WRITE_SPACING[0]
+            final fun <get-DEFAULT_WRITE_SPACING>(): kotlin.time/Duration // com.edde746.trackers/Tracker.Companion.DEFAULT_WRITE_SPACING.<get-DEFAULT_WRITE_SPACING>|<get-DEFAULT_WRITE_SPACING>(){}[0]
+    }
+}
+
+abstract interface com.edde746.trackers/TrackerCredentials { // com.edde746.trackers/TrackerCredentials|null[0]
+    abstract val service // com.edde746.trackers/TrackerCredentials.service|{}service[0]
+        abstract fun <get-service>(): com.edde746.trackers/TrackerService // com.edde746.trackers/TrackerCredentials.service.<get-service>|<get-service>(){}[0]
+
+    abstract suspend fun accessToken(): kotlin/String // com.edde746.trackers/TrackerCredentials.accessToken|accessToken(){}[0]
+    abstract suspend fun invalidate(kotlin/String) // com.edde746.trackers/TrackerCredentials.invalidate|invalidate(kotlin.String){}[0]
+    abstract suspend fun refreshAfterUnauthorized(kotlin/String): kotlin/String // com.edde746.trackers/TrackerCredentials.refreshAfterUnauthorized|refreshAfterUnauthorized(kotlin.String){}[0]
+}
+
+abstract interface com.edde746.trackers/TrackerProvider { // com.edde746.trackers/TrackerProvider|null[0]
+    abstract val refresher // com.edde746.trackers/TrackerProvider.refresher|{}refresher[0]
+        abstract fun <get-refresher>(): com.edde746.trackers/TokenRefresher? // com.edde746.trackers/TrackerProvider.refresher.<get-refresher>|<get-refresher>(){}[0]
+    abstract val service // com.edde746.trackers/TrackerProvider.service|{}service[0]
+        abstract fun <get-service>(): com.edde746.trackers/TrackerService // com.edde746.trackers/TrackerProvider.service.<get-service>|<get-service>(){}[0]
+    abstract val signIn // com.edde746.trackers/TrackerProvider.signIn|{}signIn[0]
+        abstract fun <get-signIn>(): com.edde746.trackers/TrackerSignIn // com.edde746.trackers/TrackerProvider.signIn.<get-signIn>|<get-signIn>(){}[0]
+
+    abstract fun tracker(com.edde746.trackers/TrackerCredentials): com.edde746.trackers/Tracker // com.edde746.trackers/TrackerProvider.tracker|tracker(com.edde746.trackers.TrackerCredentials){}[0]
+    abstract suspend fun revoke(com.edde746.trackers/TrackerSession) // com.edde746.trackers/TrackerProvider.revoke|revoke(com.edde746.trackers.TrackerSession){}[0]
+    open fun isLegacy(com.edde746.trackers/TrackerSession): kotlin/Boolean // com.edde746.trackers/TrackerProvider.isLegacy|isLegacy(com.edde746.trackers.TrackerSession){}[0]
+}
+
+sealed interface com.edde746.trackers/DevicePoll { // com.edde746.trackers/DevicePoll|null[0]
+    final class SlowDown : com.edde746.trackers/DevicePoll { // com.edde746.trackers/DevicePoll.SlowDown|null[0]
+        constructor <init>(kotlin.time/Duration? = ...) // com.edde746.trackers/DevicePoll.SlowDown.<init>|<init>(kotlin.time.Duration?){}[0]
+
+        final val retryAfter // com.edde746.trackers/DevicePoll.SlowDown.retryAfter|{}retryAfter[0]
+            final fun <get-retryAfter>(): kotlin.time/Duration? // com.edde746.trackers/DevicePoll.SlowDown.retryAfter.<get-retryAfter>|<get-retryAfter>(){}[0]
+
+        final fun toString(): kotlin/String // com.edde746.trackers/DevicePoll.SlowDown.toString|toString(){}[0]
+    }
+
+    final class Success : com.edde746.trackers/DevicePoll { // com.edde746.trackers/DevicePoll.Success|null[0]
+        constructor <init>(kotlinx.serialization.json/JsonObject) // com.edde746.trackers/DevicePoll.Success.<init>|<init>(kotlinx.serialization.json.JsonObject){}[0]
+
+        final val token // com.edde746.trackers/DevicePoll.Success.token|{}token[0]
+            final fun <get-token>(): kotlinx.serialization.json/JsonObject // com.edde746.trackers/DevicePoll.Success.token.<get-token>|<get-token>(){}[0]
+
+        final fun toString(): kotlin/String // com.edde746.trackers/DevicePoll.Success.toString|toString(){}[0]
+    }
+
+    final object Denied : com.edde746.trackers/DevicePoll { // com.edde746.trackers/DevicePoll.Denied|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.edde746.trackers/DevicePoll.Denied.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.edde746.trackers/DevicePoll.Denied.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.edde746.trackers/DevicePoll.Denied.toString|toString(){}[0]
+    }
+
+    final object Expired : com.edde746.trackers/DevicePoll { // com.edde746.trackers/DevicePoll.Expired|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.edde746.trackers/DevicePoll.Expired.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.edde746.trackers/DevicePoll.Expired.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.edde746.trackers/DevicePoll.Expired.toString|toString(){}[0]
+    }
+
+    final object Pending : com.edde746.trackers/DevicePoll { // com.edde746.trackers/DevicePoll.Pending|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.edde746.trackers/DevicePoll.Pending.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.edde746.trackers/DevicePoll.Pending.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.edde746.trackers/DevicePoll.Pending.toString|toString(){}[0]
+    }
+}
+
+sealed interface com.edde746.trackers/TrackerSignIn { // com.edde746.trackers/TrackerSignIn|null[0]
+    abstract interface DeviceCode : com.edde746.trackers/TrackerSignIn { // com.edde746.trackers/TrackerSignIn.DeviceCode|null[0]
+        abstract suspend fun probe(com.edde746.trackers/DeviceCodeGrant): com.edde746.trackers/DevicePoll // com.edde746.trackers/TrackerSignIn.DeviceCode.probe|probe(com.edde746.trackers.DeviceCodeGrant){}[0]
+        abstract suspend fun requestCode(): com.edde746.trackers/DeviceCodeGrant // com.edde746.trackers/TrackerSignIn.DeviceCode.requestCode|requestCode(){}[0]
+        abstract suspend fun session(kotlinx.serialization.json/JsonObject): com.edde746.trackers/TrackerSession // com.edde746.trackers/TrackerSignIn.DeviceCode.session|session(kotlinx.serialization.json.JsonObject){}[0]
+        open suspend fun account(com.edde746.trackers/TrackerSession): com.edde746.trackers/SignedInAccount? // com.edde746.trackers/TrackerSignIn.DeviceCode.account|account(com.edde746.trackers.TrackerSession){}[0]
+    }
+
+    abstract interface Relay : com.edde746.trackers/TrackerSignIn { // com.edde746.trackers/TrackerSignIn.Relay|null[0]
+        abstract suspend fun session(com.edde746.trackers/RelayResult): com.edde746.trackers/TrackerSession // com.edde746.trackers/TrackerSignIn.Relay.session|session(com.edde746.trackers.RelayResult){}[0]
+    }
+}
+
+abstract class com.edde746.trackers/TrackerException : kotlin/Exception { // com.edde746.trackers/TrackerException|null[0]
+    abstract val transient // com.edde746.trackers/TrackerException.transient|{}transient[0]
+        abstract fun <get-transient>(): kotlin/Boolean // com.edde746.trackers/TrackerException.transient.<get-transient>|<get-transient>(){}[0]
+    final val service // com.edde746.trackers/TrackerException.service|{}service[0]
+        final fun <get-service>(): com.edde746.trackers/TrackerService // com.edde746.trackers/TrackerException.service.<get-service>|<get-service>(){}[0]
+
+    final class Api : com.edde746.trackers/TrackerException { // com.edde746.trackers/TrackerException.Api|null[0]
+        constructor <init>(com.edde746.trackers/TrackerService, kotlin/Int, com.edde746.trackers/ApiFailureCategory? = ...) // com.edde746.trackers/TrackerException.Api.<init>|<init>(com.edde746.trackers.TrackerService;kotlin.Int;com.edde746.trackers.ApiFailureCategory?){}[0]
+
+        final val category // com.edde746.trackers/TrackerException.Api.category|{}category[0]
+            final fun <get-category>(): com.edde746.trackers/ApiFailureCategory? // com.edde746.trackers/TrackerException.Api.category.<get-category>|<get-category>(){}[0]
+        final val status // com.edde746.trackers/TrackerException.Api.status|{}status[0]
+            final fun <get-status>(): kotlin/Int // com.edde746.trackers/TrackerException.Api.status.<get-status>|<get-status>(){}[0]
+        final val transient // com.edde746.trackers/TrackerException.Api.transient|{}transient[0]
+            final fun <get-transient>(): kotlin/Boolean // com.edde746.trackers/TrackerException.Api.transient.<get-transient>|<get-transient>(){}[0]
+    }
+
+    final class Auth : com.edde746.trackers/TrackerException { // com.edde746.trackers/TrackerException.Auth|null[0]
+        constructor <init>(com.edde746.trackers/TrackerService, kotlin/String, kotlin/Int? = ..., kotlin/Boolean) // com.edde746.trackers/TrackerException.Auth.<init>|<init>(com.edde746.trackers.TrackerService;kotlin.String;kotlin.Int?;kotlin.Boolean){}[0]
+
+        final val permanent // com.edde746.trackers/TrackerException.Auth.permanent|{}permanent[0]
+            final fun <get-permanent>(): kotlin/Boolean // com.edde746.trackers/TrackerException.Auth.permanent.<get-permanent>|<get-permanent>(){}[0]
+        final val status // com.edde746.trackers/TrackerException.Auth.status|{}status[0]
+            final fun <get-status>(): kotlin/Int? // com.edde746.trackers/TrackerException.Auth.status.<get-status>|<get-status>(){}[0]
+        final val transient // com.edde746.trackers/TrackerException.Auth.transient|{}transient[0]
+            final fun <get-transient>(): kotlin/Boolean // com.edde746.trackers/TrackerException.Auth.transient.<get-transient>|<get-transient>(){}[0]
+    }
+
+    final class Credentials : com.edde746.trackers/TrackerException { // com.edde746.trackers/TrackerException.Credentials|null[0]
+        constructor <init>(com.edde746.trackers/TrackerService, kotlin/Exception) // com.edde746.trackers/TrackerException.Credentials.<init>|<init>(com.edde746.trackers.TrackerService;kotlin.Exception){}[0]
+
+        final val transient // com.edde746.trackers/TrackerException.Credentials.transient|{}transient[0]
+            final fun <get-transient>(): kotlin/Boolean // com.edde746.trackers/TrackerException.Credentials.transient.<get-transient>|<get-transient>(){}[0]
+    }
+
+    final class Network : com.edde746.trackers/TrackerException { // com.edde746.trackers/TrackerException.Network|null[0]
+        constructor <init>(com.edde746.trackers/TrackerService, kotlin/Throwable) // com.edde746.trackers/TrackerException.Network.<init>|<init>(com.edde746.trackers.TrackerService;kotlin.Throwable){}[0]
+
+        final val timedOut // com.edde746.trackers/TrackerException.Network.timedOut|{}timedOut[0]
+            final fun <get-timedOut>(): kotlin/Boolean // com.edde746.trackers/TrackerException.Network.timedOut.<get-timedOut>|<get-timedOut>(){}[0]
+        final val transient // com.edde746.trackers/TrackerException.Network.transient|{}transient[0]
+            final fun <get-transient>(): kotlin/Boolean // com.edde746.trackers/TrackerException.Network.transient.<get-transient>|<get-transient>(){}[0]
+    }
+
+    final class RateLimited : com.edde746.trackers/TrackerException { // com.edde746.trackers/TrackerException.RateLimited|null[0]
+        constructor <init>(com.edde746.trackers/TrackerService, kotlin/Long? = ...) // com.edde746.trackers/TrackerException.RateLimited.<init>|<init>(com.edde746.trackers.TrackerService;kotlin.Long?){}[0]
+
+        final val retryAfterSeconds // com.edde746.trackers/TrackerException.RateLimited.retryAfterSeconds|{}retryAfterSeconds[0]
+            final fun <get-retryAfterSeconds>(): kotlin/Long? // com.edde746.trackers/TrackerException.RateLimited.retryAfterSeconds.<get-retryAfterSeconds>|<get-retryAfterSeconds>(){}[0]
+        final val transient // com.edde746.trackers/TrackerException.RateLimited.transient|{}transient[0]
+            final fun <get-transient>(): kotlin/Boolean // com.edde746.trackers/TrackerException.RateLimited.transient.<get-transient>|<get-transient>(){}[0]
+    }
+
+    final class SignIn : com.edde746.trackers/TrackerException { // com.edde746.trackers/TrackerException.SignIn|null[0]
+        constructor <init>(com.edde746.trackers/TrackerService, kotlin/String) // com.edde746.trackers/TrackerException.SignIn.<init>|<init>(com.edde746.trackers.TrackerService;kotlin.String){}[0]
+
+        final val transient // com.edde746.trackers/TrackerException.SignIn.transient|{}transient[0]
+            final fun <get-transient>(): kotlin/Boolean // com.edde746.trackers/TrackerException.SignIn.transient.<get-transient>|<get-transient>(){}[0]
+    }
+
+    final class Unsupported : com.edde746.trackers/TrackerException { // com.edde746.trackers/TrackerException.Unsupported|null[0]
+        constructor <init>(com.edde746.trackers/TrackerService, kotlin/String) // com.edde746.trackers/TrackerException.Unsupported.<init>|<init>(com.edde746.trackers.TrackerService;kotlin.String){}[0]
+
+        final val transient // com.edde746.trackers/TrackerException.Unsupported.transient|{}transient[0]
+            final fun <get-transient>(): kotlin/Boolean // com.edde746.trackers/TrackerException.Unsupported.transient.<get-transient>|<get-transient>(){}[0]
+    }
+}
+
+final class com.edde746.trackers.anilist/AnilistProvider : com.edde746.trackers.catalog/TrackerCatalogProvider, com.edde746.trackers.ratings/TrackerRatingsProvider, com.edde746.trackers/TrackerProvider { // com.edde746.trackers.anilist/AnilistProvider|null[0]
+    constructor <init>(com.edde746.trackers/TrackerSetup) // com.edde746.trackers.anilist/AnilistProvider.<init>|<init>(com.edde746.trackers.TrackerSetup){}[0]
+
+    final val refresher // com.edde746.trackers.anilist/AnilistProvider.refresher|{}refresher[0]
+        final fun <get-refresher>(): com.edde746.trackers/TokenRefresher? // com.edde746.trackers.anilist/AnilistProvider.refresher.<get-refresher>|<get-refresher>(){}[0]
+    final val service // com.edde746.trackers.anilist/AnilistProvider.service|{}service[0]
+        final fun <get-service>(): com.edde746.trackers/TrackerService // com.edde746.trackers.anilist/AnilistProvider.service.<get-service>|<get-service>(){}[0]
+    final val signIn // com.edde746.trackers.anilist/AnilistProvider.signIn|{}signIn[0]
+        final fun <get-signIn>(): com.edde746.trackers/TrackerSignIn.Relay // com.edde746.trackers.anilist/AnilistProvider.signIn.<get-signIn>|<get-signIn>(){}[0]
+
+    final fun catalog(com.edde746.trackers/TrackerCredentials): com.edde746.trackers.catalog/TrackerCatalogSource // com.edde746.trackers.anilist/AnilistProvider.catalog|catalog(com.edde746.trackers.TrackerCredentials){}[0]
+    final fun ratings(com.edde746.trackers/TrackerCredentials): com.edde746.trackers.ratings/TrackerRatingsSource // com.edde746.trackers.anilist/AnilistProvider.ratings|ratings(com.edde746.trackers.TrackerCredentials){}[0]
+    final fun tracker(com.edde746.trackers/TrackerCredentials): com.edde746.trackers/Tracker // com.edde746.trackers.anilist/AnilistProvider.tracker|tracker(com.edde746.trackers.TrackerCredentials){}[0]
+    final suspend fun revoke(com.edde746.trackers/TrackerSession) // com.edde746.trackers.anilist/AnilistProvider.revoke|revoke(com.edde746.trackers.TrackerSession){}[0]
+}
+
+final class com.edde746.trackers.catalog/CatalogItem { // com.edde746.trackers.catalog/CatalogItem|null[0]
+    constructor <init>(com.edde746.trackers.catalog/CatalogType, kotlin/String, com.edde746.trackers/ExternalIds = ..., com.edde746.trackers/AnimeIds? = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/Int? = ...) // com.edde746.trackers.catalog/CatalogItem.<init>|<init>(com.edde746.trackers.catalog.CatalogType;kotlin.String;com.edde746.trackers.ExternalIds;com.edde746.trackers.AnimeIds?;kotlin.String?;kotlin.String?;kotlin.String?;kotlin.Int?){}[0]
+
+    final val anime // com.edde746.trackers.catalog/CatalogItem.anime|{}anime[0]
+        final fun <get-anime>(): com.edde746.trackers/AnimeIds? // com.edde746.trackers.catalog/CatalogItem.anime.<get-anime>|<get-anime>(){}[0]
+    final val background // com.edde746.trackers.catalog/CatalogItem.background|{}background[0]
+        final fun <get-background>(): kotlin/String? // com.edde746.trackers.catalog/CatalogItem.background.<get-background>|<get-background>(){}[0]
+    final val description // com.edde746.trackers.catalog/CatalogItem.description|{}description[0]
+        final fun <get-description>(): kotlin/String? // com.edde746.trackers.catalog/CatalogItem.description.<get-description>|<get-description>(){}[0]
+    final val ids // com.edde746.trackers.catalog/CatalogItem.ids|{}ids[0]
+        final fun <get-ids>(): com.edde746.trackers/ExternalIds // com.edde746.trackers.catalog/CatalogItem.ids.<get-ids>|<get-ids>(){}[0]
+    final val name // com.edde746.trackers.catalog/CatalogItem.name|{}name[0]
+        final fun <get-name>(): kotlin/String // com.edde746.trackers.catalog/CatalogItem.name.<get-name>|<get-name>(){}[0]
+    final val poster // com.edde746.trackers.catalog/CatalogItem.poster|{}poster[0]
+        final fun <get-poster>(): kotlin/String? // com.edde746.trackers.catalog/CatalogItem.poster.<get-poster>|<get-poster>(){}[0]
+    final val type // com.edde746.trackers.catalog/CatalogItem.type|{}type[0]
+        final fun <get-type>(): com.edde746.trackers.catalog/CatalogType // com.edde746.trackers.catalog/CatalogItem.type.<get-type>|<get-type>(){}[0]
+    final val year // com.edde746.trackers.catalog/CatalogItem.year|{}year[0]
+        final fun <get-year>(): kotlin/Int? // com.edde746.trackers.catalog/CatalogItem.year.<get-year>|<get-year>(){}[0]
+
+    final fun copy(com.edde746.trackers.catalog/CatalogType = ..., kotlin/String = ..., com.edde746.trackers/ExternalIds = ..., com.edde746.trackers/AnimeIds? = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/Int? = ...): com.edde746.trackers.catalog/CatalogItem // com.edde746.trackers.catalog/CatalogItem.copy|copy(com.edde746.trackers.catalog.CatalogType;kotlin.String;com.edde746.trackers.ExternalIds;com.edde746.trackers.AnimeIds?;kotlin.String?;kotlin.String?;kotlin.String?;kotlin.Int?){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.edde746.trackers.catalog/CatalogItem.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.edde746.trackers.catalog/CatalogItem.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.edde746.trackers.catalog/CatalogItem.toString|toString(){}[0]
+}
+
+final class com.edde746.trackers.catalog/TrackerCatalog { // com.edde746.trackers.catalog/TrackerCatalog|null[0]
+    constructor <init>(com.edde746.trackers/TrackerService, kotlin/String, com.edde746.trackers.catalog/TrackerCatalog.Kind, com.edde746.trackers.catalog/CatalogType?, kotlin/String? = ...) // com.edde746.trackers.catalog/TrackerCatalog.<init>|<init>(com.edde746.trackers.TrackerService;kotlin.String;com.edde746.trackers.catalog.TrackerCatalog.Kind;com.edde746.trackers.catalog.CatalogType?;kotlin.String?){}[0]
+
+    final val id // com.edde746.trackers.catalog/TrackerCatalog.id|{}id[0]
+        final fun <get-id>(): kotlin/String // com.edde746.trackers.catalog/TrackerCatalog.id.<get-id>|<get-id>(){}[0]
+    final val kind // com.edde746.trackers.catalog/TrackerCatalog.kind|{}kind[0]
+        final fun <get-kind>(): com.edde746.trackers.catalog/TrackerCatalog.Kind // com.edde746.trackers.catalog/TrackerCatalog.kind.<get-kind>|<get-kind>(){}[0]
+    final val name // com.edde746.trackers.catalog/TrackerCatalog.name|{}name[0]
+        final fun <get-name>(): kotlin/String? // com.edde746.trackers.catalog/TrackerCatalog.name.<get-name>|<get-name>(){}[0]
+    final val service // com.edde746.trackers.catalog/TrackerCatalog.service|{}service[0]
+        final fun <get-service>(): com.edde746.trackers/TrackerService // com.edde746.trackers.catalog/TrackerCatalog.service.<get-service>|<get-service>(){}[0]
+    final val type // com.edde746.trackers.catalog/TrackerCatalog.type|{}type[0]
+        final fun <get-type>(): com.edde746.trackers.catalog/CatalogType? // com.edde746.trackers.catalog/TrackerCatalog.type.<get-type>|<get-type>(){}[0]
+
+    final fun copy(com.edde746.trackers/TrackerService = ..., kotlin/String = ..., com.edde746.trackers.catalog/TrackerCatalog.Kind = ..., com.edde746.trackers.catalog/CatalogType? = ..., kotlin/String? = ...): com.edde746.trackers.catalog/TrackerCatalog // com.edde746.trackers.catalog/TrackerCatalog.copy|copy(com.edde746.trackers.TrackerService;kotlin.String;com.edde746.trackers.catalog.TrackerCatalog.Kind;com.edde746.trackers.catalog.CatalogType?;kotlin.String?){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.edde746.trackers.catalog/TrackerCatalog.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.edde746.trackers.catalog/TrackerCatalog.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.edde746.trackers.catalog/TrackerCatalog.toString|toString(){}[0]
+
+    final class Kind { // com.edde746.trackers.catalog/TrackerCatalog.Kind|null[0]
+        final val name // com.edde746.trackers.catalog/TrackerCatalog.Kind.name|{}name[0]
+            final fun <get-name>(): kotlin/String // com.edde746.trackers.catalog/TrackerCatalog.Kind.name.<get-name>|<get-name>(){}[0]
+
+        final fun toString(): kotlin/String // com.edde746.trackers.catalog/TrackerCatalog.Kind.toString|toString(){}[0]
+
+        final object Companion { // com.edde746.trackers.catalog/TrackerCatalog.Kind.Companion|null[0]
+            final val AIRING // com.edde746.trackers.catalog/TrackerCatalog.Kind.Companion.AIRING|{}AIRING[0]
+                final fun <get-AIRING>(): com.edde746.trackers.catalog/TrackerCatalog.Kind // com.edde746.trackers.catalog/TrackerCatalog.Kind.Companion.AIRING.<get-AIRING>|<get-AIRING>(){}[0]
+            final val LIST // com.edde746.trackers.catalog/TrackerCatalog.Kind.Companion.LIST|{}LIST[0]
+                final fun <get-LIST>(): com.edde746.trackers.catalog/TrackerCatalog.Kind // com.edde746.trackers.catalog/TrackerCatalog.Kind.Companion.LIST.<get-LIST>|<get-LIST>(){}[0]
+            final val PLANNING // com.edde746.trackers.catalog/TrackerCatalog.Kind.Companion.PLANNING|{}PLANNING[0]
+                final fun <get-PLANNING>(): com.edde746.trackers.catalog/TrackerCatalog.Kind // com.edde746.trackers.catalog/TrackerCatalog.Kind.Companion.PLANNING.<get-PLANNING>|<get-PLANNING>(){}[0]
+            final val PLAN_TO_WATCH // com.edde746.trackers.catalog/TrackerCatalog.Kind.Companion.PLAN_TO_WATCH|{}PLAN_TO_WATCH[0]
+                final fun <get-PLAN_TO_WATCH>(): com.edde746.trackers.catalog/TrackerCatalog.Kind // com.edde746.trackers.catalog/TrackerCatalog.Kind.Companion.PLAN_TO_WATCH.<get-PLAN_TO_WATCH>|<get-PLAN_TO_WATCH>(){}[0]
+            final val PUBLIC_LIST // com.edde746.trackers.catalog/TrackerCatalog.Kind.Companion.PUBLIC_LIST|{}PUBLIC_LIST[0]
+                final fun <get-PUBLIC_LIST>(): com.edde746.trackers.catalog/TrackerCatalog.Kind // com.edde746.trackers.catalog/TrackerCatalog.Kind.Companion.PUBLIC_LIST.<get-PUBLIC_LIST>|<get-PUBLIC_LIST>(){}[0]
+            final val RECOMMENDED // com.edde746.trackers.catalog/TrackerCatalog.Kind.Companion.RECOMMENDED|{}RECOMMENDED[0]
+                final fun <get-RECOMMENDED>(): com.edde746.trackers.catalog/TrackerCatalog.Kind // com.edde746.trackers.catalog/TrackerCatalog.Kind.Companion.RECOMMENDED.<get-RECOMMENDED>|<get-RECOMMENDED>(){}[0]
+            final val TRENDING // com.edde746.trackers.catalog/TrackerCatalog.Kind.Companion.TRENDING|{}TRENDING[0]
+                final fun <get-TRENDING>(): com.edde746.trackers.catalog/TrackerCatalog.Kind // com.edde746.trackers.catalog/TrackerCatalog.Kind.Companion.TRENDING.<get-TRENDING>|<get-TRENDING>(){}[0]
+            final val WATCHLIST // com.edde746.trackers.catalog/TrackerCatalog.Kind.Companion.WATCHLIST|{}WATCHLIST[0]
+                final fun <get-WATCHLIST>(): com.edde746.trackers.catalog/TrackerCatalog.Kind // com.edde746.trackers.catalog/TrackerCatalog.Kind.Companion.WATCHLIST.<get-WATCHLIST>|<get-WATCHLIST>(){}[0]
+            final val entries // com.edde746.trackers.catalog/TrackerCatalog.Kind.Companion.entries|{}entries[0]
+                final fun <get-entries>(): kotlin.collections/List<com.edde746.trackers.catalog/TrackerCatalog.Kind> // com.edde746.trackers.catalog/TrackerCatalog.Kind.Companion.entries.<get-entries>|<get-entries>(){}[0]
+
+            final fun fromName(kotlin/String): com.edde746.trackers.catalog/TrackerCatalog.Kind? // com.edde746.trackers.catalog/TrackerCatalog.Kind.Companion.fromName|fromName(kotlin.String){}[0]
+        }
+    }
+}
+
+final class com.edde746.trackers.catalog/TrackerCatalogPage { // com.edde746.trackers.catalog/TrackerCatalogPage|null[0]
+    constructor <init>(kotlin.collections/List<com.edde746.trackers.catalog/CatalogItem>, kotlin/String?) // com.edde746.trackers.catalog/TrackerCatalogPage.<init>|<init>(kotlin.collections.List<com.edde746.trackers.catalog.CatalogItem>;kotlin.String?){}[0]
+
+    final val items // com.edde746.trackers.catalog/TrackerCatalogPage.items|{}items[0]
+        final fun <get-items>(): kotlin.collections/List<com.edde746.trackers.catalog/CatalogItem> // com.edde746.trackers.catalog/TrackerCatalogPage.items.<get-items>|<get-items>(){}[0]
+    final val next // com.edde746.trackers.catalog/TrackerCatalogPage.next|{}next[0]
+        final fun <get-next>(): kotlin/String? // com.edde746.trackers.catalog/TrackerCatalogPage.next.<get-next>|<get-next>(){}[0]
+}
+
+final class com.edde746.trackers.catalog/WatchlistTarget { // com.edde746.trackers.catalog/WatchlistTarget|null[0]
+    constructor <init>(kotlin/Boolean, com.edde746.trackers/ExternalIds = ..., com.edde746.trackers/AnimeIds? = ...) // com.edde746.trackers.catalog/WatchlistTarget.<init>|<init>(kotlin.Boolean;com.edde746.trackers.ExternalIds;com.edde746.trackers.AnimeIds?){}[0]
+
+    final val anime // com.edde746.trackers.catalog/WatchlistTarget.anime|{}anime[0]
+        final fun <get-anime>(): com.edde746.trackers/AnimeIds? // com.edde746.trackers.catalog/WatchlistTarget.anime.<get-anime>|<get-anime>(){}[0]
+    final val ids // com.edde746.trackers.catalog/WatchlistTarget.ids|{}ids[0]
+        final fun <get-ids>(): com.edde746.trackers/ExternalIds // com.edde746.trackers.catalog/WatchlistTarget.ids.<get-ids>|<get-ids>(){}[0]
+    final val isMovie // com.edde746.trackers.catalog/WatchlistTarget.isMovie|{}isMovie[0]
+        final fun <get-isMovie>(): kotlin/Boolean // com.edde746.trackers.catalog/WatchlistTarget.isMovie.<get-isMovie>|<get-isMovie>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.edde746.trackers.catalog/WatchlistTarget.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.edde746.trackers.catalog/WatchlistTarget.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.edde746.trackers.catalog/WatchlistTarget.toString|toString(){}[0]
+
+    final object $serializer : kotlinx.serialization.internal/GeneratedSerializer<com.edde746.trackers.catalog/WatchlistTarget> { // com.edde746.trackers.catalog/WatchlistTarget.$serializer|null[0]
+        final val descriptor // com.edde746.trackers.catalog/WatchlistTarget.$serializer.descriptor|{}descriptor[0]
+            final fun <get-descriptor>(): kotlinx.serialization.descriptors/SerialDescriptor // com.edde746.trackers.catalog/WatchlistTarget.$serializer.descriptor.<get-descriptor>|<get-descriptor>(){}[0]
+
+        final fun childSerializers(): kotlin/Array<kotlinx.serialization/KSerializer<*>> // com.edde746.trackers.catalog/WatchlistTarget.$serializer.childSerializers|childSerializers(){}[0]
+        final fun deserialize(kotlinx.serialization.encoding/Decoder): com.edde746.trackers.catalog/WatchlistTarget // com.edde746.trackers.catalog/WatchlistTarget.$serializer.deserialize|deserialize(kotlinx.serialization.encoding.Decoder){}[0]
+        final fun serialize(kotlinx.serialization.encoding/Encoder, com.edde746.trackers.catalog/WatchlistTarget) // com.edde746.trackers.catalog/WatchlistTarget.$serializer.serialize|serialize(kotlinx.serialization.encoding.Encoder;com.edde746.trackers.catalog.WatchlistTarget){}[0]
+    }
+
+    final object Companion { // com.edde746.trackers.catalog/WatchlistTarget.Companion|null[0]
+        final fun serializer(): kotlinx.serialization/KSerializer<com.edde746.trackers.catalog/WatchlistTarget> // com.edde746.trackers.catalog/WatchlistTarget.Companion.serializer|serializer(){}[0]
+    }
+}
+
+final class com.edde746.trackers.mal/MalProvider : com.edde746.trackers.catalog/TrackerCatalogProvider, com.edde746.trackers.ratings/TrackerRatingsProvider, com.edde746.trackers/TrackerProvider { // com.edde746.trackers.mal/MalProvider|null[0]
+    constructor <init>(com.edde746.trackers/TrackerSetup, kotlin/String) // com.edde746.trackers.mal/MalProvider.<init>|<init>(com.edde746.trackers.TrackerSetup;kotlin.String){}[0]
+
+    final val refresher // com.edde746.trackers.mal/MalProvider.refresher|{}refresher[0]
+        final fun <get-refresher>(): com.edde746.trackers/TokenRefresher // com.edde746.trackers.mal/MalProvider.refresher.<get-refresher>|<get-refresher>(){}[0]
+    final val service // com.edde746.trackers.mal/MalProvider.service|{}service[0]
+        final fun <get-service>(): com.edde746.trackers/TrackerService // com.edde746.trackers.mal/MalProvider.service.<get-service>|<get-service>(){}[0]
+    final val signIn // com.edde746.trackers.mal/MalProvider.signIn|{}signIn[0]
+        final fun <get-signIn>(): com.edde746.trackers/TrackerSignIn.Relay // com.edde746.trackers.mal/MalProvider.signIn.<get-signIn>|<get-signIn>(){}[0]
+
+    final fun catalog(com.edde746.trackers/TrackerCredentials): com.edde746.trackers.catalog/TrackerCatalogSource // com.edde746.trackers.mal/MalProvider.catalog|catalog(com.edde746.trackers.TrackerCredentials){}[0]
+    final fun ratings(com.edde746.trackers/TrackerCredentials): com.edde746.trackers.ratings/TrackerRatingsSource // com.edde746.trackers.mal/MalProvider.ratings|ratings(com.edde746.trackers.TrackerCredentials){}[0]
+    final fun tracker(com.edde746.trackers/TrackerCredentials): com.edde746.trackers/Tracker // com.edde746.trackers.mal/MalProvider.tracker|tracker(com.edde746.trackers.TrackerCredentials){}[0]
+    final suspend fun revoke(com.edde746.trackers/TrackerSession) // com.edde746.trackers.mal/MalProvider.revoke|revoke(com.edde746.trackers.TrackerSession){}[0]
+}
+
+final class com.edde746.trackers.mdblist/MdblistProvider : com.edde746.trackers.catalog/TrackerCatalogProvider, com.edde746.trackers.ratings/TrackerRatingsProvider, com.edde746.trackers/TrackerProvider { // com.edde746.trackers.mdblist/MdblistProvider|null[0]
+    constructor <init>(com.edde746.trackers/TrackerSetup, kotlin/String) // com.edde746.trackers.mdblist/MdblistProvider.<init>|<init>(com.edde746.trackers.TrackerSetup;kotlin.String){}[0]
+
+    final val refresher // com.edde746.trackers.mdblist/MdblistProvider.refresher|{}refresher[0]
+        final fun <get-refresher>(): com.edde746.trackers/TokenRefresher // com.edde746.trackers.mdblist/MdblistProvider.refresher.<get-refresher>|<get-refresher>(){}[0]
+    final val service // com.edde746.trackers.mdblist/MdblistProvider.service|{}service[0]
+        final fun <get-service>(): com.edde746.trackers/TrackerService // com.edde746.trackers.mdblist/MdblistProvider.service.<get-service>|<get-service>(){}[0]
+    final val signIn // com.edde746.trackers.mdblist/MdblistProvider.signIn|{}signIn[0]
+        final fun <get-signIn>(): com.edde746.trackers/TrackerSignIn.DeviceCode // com.edde746.trackers.mdblist/MdblistProvider.signIn.<get-signIn>|<get-signIn>(){}[0]
+
+    final fun catalog(com.edde746.trackers/TrackerCredentials): com.edde746.trackers.catalog/TrackerCatalogSource // com.edde746.trackers.mdblist/MdblistProvider.catalog|catalog(com.edde746.trackers.TrackerCredentials){}[0]
+    final fun ratings(com.edde746.trackers/TrackerCredentials): com.edde746.trackers.ratings/TrackerRatingsSource // com.edde746.trackers.mdblist/MdblistProvider.ratings|ratings(com.edde746.trackers.TrackerCredentials){}[0]
+    final fun tracker(com.edde746.trackers/TrackerCredentials): com.edde746.trackers/Tracker // com.edde746.trackers.mdblist/MdblistProvider.tracker|tracker(com.edde746.trackers.TrackerCredentials){}[0]
+    final suspend fun revoke(com.edde746.trackers/TrackerSession) // com.edde746.trackers.mdblist/MdblistProvider.revoke|revoke(com.edde746.trackers.TrackerSession){}[0]
+}
+
+final class com.edde746.trackers.ratings/RatingSource { // com.edde746.trackers.ratings/RatingSource|null[0]
+    final val key // com.edde746.trackers.ratings/RatingSource.key|{}key[0]
+        final fun <get-key>(): kotlin/String // com.edde746.trackers.ratings/RatingSource.key.<get-key>|<get-key>(){}[0]
+    final val scale // com.edde746.trackers.ratings/RatingSource.scale|{}scale[0]
+        final fun <get-scale>(): kotlin/Double // com.edde746.trackers.ratings/RatingSource.scale.<get-scale>|<get-scale>(){}[0]
+    final val service // com.edde746.trackers.ratings/RatingSource.service|{}service[0]
+        final fun <get-service>(): com.edde746.trackers/TrackerService? // com.edde746.trackers.ratings/RatingSource.service.<get-service>|<get-service>(){}[0]
+
+    final fun toString(): kotlin/String // com.edde746.trackers.ratings/RatingSource.toString|toString(){}[0]
+
+    final object Companion { // com.edde746.trackers.ratings/RatingSource.Companion|null[0]
+        final val ANILIST // com.edde746.trackers.ratings/RatingSource.Companion.ANILIST|{}ANILIST[0]
+            final fun <get-ANILIST>(): com.edde746.trackers.ratings/RatingSource // com.edde746.trackers.ratings/RatingSource.Companion.ANILIST.<get-ANILIST>|<get-ANILIST>(){}[0]
+        final val IMDB // com.edde746.trackers.ratings/RatingSource.Companion.IMDB|{}IMDB[0]
+            final fun <get-IMDB>(): com.edde746.trackers.ratings/RatingSource // com.edde746.trackers.ratings/RatingSource.Companion.IMDB.<get-IMDB>|<get-IMDB>(){}[0]
+        final val LETTERBOXD // com.edde746.trackers.ratings/RatingSource.Companion.LETTERBOXD|{}LETTERBOXD[0]
+            final fun <get-LETTERBOXD>(): com.edde746.trackers.ratings/RatingSource // com.edde746.trackers.ratings/RatingSource.Companion.LETTERBOXD.<get-LETTERBOXD>|<get-LETTERBOXD>(){}[0]
+        final val METACRITIC // com.edde746.trackers.ratings/RatingSource.Companion.METACRITIC|{}METACRITIC[0]
+            final fun <get-METACRITIC>(): com.edde746.trackers.ratings/RatingSource // com.edde746.trackers.ratings/RatingSource.Companion.METACRITIC.<get-METACRITIC>|<get-METACRITIC>(){}[0]
+        final val MYANIMELIST // com.edde746.trackers.ratings/RatingSource.Companion.MYANIMELIST|{}MYANIMELIST[0]
+            final fun <get-MYANIMELIST>(): com.edde746.trackers.ratings/RatingSource // com.edde746.trackers.ratings/RatingSource.Companion.MYANIMELIST.<get-MYANIMELIST>|<get-MYANIMELIST>(){}[0]
+        final val ROTTEN_TOMATOES_AUDIENCE // com.edde746.trackers.ratings/RatingSource.Companion.ROTTEN_TOMATOES_AUDIENCE|{}ROTTEN_TOMATOES_AUDIENCE[0]
+            final fun <get-ROTTEN_TOMATOES_AUDIENCE>(): com.edde746.trackers.ratings/RatingSource // com.edde746.trackers.ratings/RatingSource.Companion.ROTTEN_TOMATOES_AUDIENCE.<get-ROTTEN_TOMATOES_AUDIENCE>|<get-ROTTEN_TOMATOES_AUDIENCE>(){}[0]
+        final val ROTTEN_TOMATOES_CRITICS // com.edde746.trackers.ratings/RatingSource.Companion.ROTTEN_TOMATOES_CRITICS|{}ROTTEN_TOMATOES_CRITICS[0]
+            final fun <get-ROTTEN_TOMATOES_CRITICS>(): com.edde746.trackers.ratings/RatingSource // com.edde746.trackers.ratings/RatingSource.Companion.ROTTEN_TOMATOES_CRITICS.<get-ROTTEN_TOMATOES_CRITICS>|<get-ROTTEN_TOMATOES_CRITICS>(){}[0]
+        final val SIMKL // com.edde746.trackers.ratings/RatingSource.Companion.SIMKL|{}SIMKL[0]
+            final fun <get-SIMKL>(): com.edde746.trackers.ratings/RatingSource // com.edde746.trackers.ratings/RatingSource.Companion.SIMKL.<get-SIMKL>|<get-SIMKL>(){}[0]
+        final val TMDB // com.edde746.trackers.ratings/RatingSource.Companion.TMDB|{}TMDB[0]
+            final fun <get-TMDB>(): com.edde746.trackers.ratings/RatingSource // com.edde746.trackers.ratings/RatingSource.Companion.TMDB.<get-TMDB>|<get-TMDB>(){}[0]
+        final val TRAKT // com.edde746.trackers.ratings/RatingSource.Companion.TRAKT|{}TRAKT[0]
+            final fun <get-TRAKT>(): com.edde746.trackers.ratings/RatingSource // com.edde746.trackers.ratings/RatingSource.Companion.TRAKT.<get-TRAKT>|<get-TRAKT>(){}[0]
+        final val entries // com.edde746.trackers.ratings/RatingSource.Companion.entries|{}entries[0]
+            final fun <get-entries>(): kotlin.collections/List<com.edde746.trackers.ratings/RatingSource> // com.edde746.trackers.ratings/RatingSource.Companion.entries.<get-entries>|<get-entries>(){}[0]
+
+        final fun fromKey(kotlin/String): com.edde746.trackers.ratings/RatingSource? // com.edde746.trackers.ratings/RatingSource.Companion.fromKey|fromKey(kotlin.String){}[0]
+    }
+}
+
+final class com.edde746.trackers.ratings/RatingTitle { // com.edde746.trackers.ratings/RatingTitle|null[0]
+    constructor <init>(kotlin/Boolean, com.edde746.trackers/ExternalIds, com.edde746.trackers/AnimeIds? = ..., kotlin/Int? = ..., kotlin/String? = ...) // com.edde746.trackers.ratings/RatingTitle.<init>|<init>(kotlin.Boolean;com.edde746.trackers.ExternalIds;com.edde746.trackers.AnimeIds?;kotlin.Int?;kotlin.String?){}[0]
+
+    final val anime // com.edde746.trackers.ratings/RatingTitle.anime|{}anime[0]
+        final fun <get-anime>(): com.edde746.trackers/AnimeIds? // com.edde746.trackers.ratings/RatingTitle.anime.<get-anime>|<get-anime>(){}[0]
+    final val ids // com.edde746.trackers.ratings/RatingTitle.ids|{}ids[0]
+        final fun <get-ids>(): com.edde746.trackers/ExternalIds // com.edde746.trackers.ratings/RatingTitle.ids.<get-ids>|<get-ids>(){}[0]
+    final val movie // com.edde746.trackers.ratings/RatingTitle.movie|{}movie[0]
+        final fun <get-movie>(): kotlin/Boolean // com.edde746.trackers.ratings/RatingTitle.movie.<get-movie>|<get-movie>(){}[0]
+    final val trakt // com.edde746.trackers.ratings/RatingTitle.trakt|{}trakt[0]
+        final fun <get-trakt>(): kotlin/Int? // com.edde746.trackers.ratings/RatingTitle.trakt.<get-trakt>|<get-trakt>(){}[0]
+    final val traktSlug // com.edde746.trackers.ratings/RatingTitle.traktSlug|{}traktSlug[0]
+        final fun <get-traktSlug>(): kotlin/String? // com.edde746.trackers.ratings/RatingTitle.traktSlug.<get-traktSlug>|<get-traktSlug>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.edde746.trackers.ratings/RatingTitle.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.edde746.trackers.ratings/RatingTitle.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.edde746.trackers.ratings/RatingTitle.toString|toString(){}[0]
+}
+
+final class com.edde746.trackers.ratings/TitleRating { // com.edde746.trackers.ratings/TitleRating|null[0]
+    constructor <init>(com.edde746.trackers.ratings/RatingSource, kotlin/Double, kotlin/Long? = ..., com.edde746.trackers/TrackerService? = ...) // com.edde746.trackers.ratings/TitleRating.<init>|<init>(com.edde746.trackers.ratings.RatingSource;kotlin.Double;kotlin.Long?;com.edde746.trackers.TrackerService?){}[0]
+
+    final val origin // com.edde746.trackers.ratings/TitleRating.origin|{}origin[0]
+        final fun <get-origin>(): com.edde746.trackers/TrackerService? // com.edde746.trackers.ratings/TitleRating.origin.<get-origin>|<get-origin>(){}[0]
+    final val source // com.edde746.trackers.ratings/TitleRating.source|{}source[0]
+        final fun <get-source>(): com.edde746.trackers.ratings/RatingSource // com.edde746.trackers.ratings/TitleRating.source.<get-source>|<get-source>(){}[0]
+    final val value // com.edde746.trackers.ratings/TitleRating.value|{}value[0]
+        final fun <get-value>(): kotlin/Double // com.edde746.trackers.ratings/TitleRating.value.<get-value>|<get-value>(){}[0]
+    final val votes // com.edde746.trackers.ratings/TitleRating.votes|{}votes[0]
+        final fun <get-votes>(): kotlin/Long? // com.edde746.trackers.ratings/TitleRating.votes.<get-votes>|<get-votes>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.edde746.trackers.ratings/TitleRating.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.edde746.trackers.ratings/TitleRating.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.edde746.trackers.ratings/TitleRating.toString|toString(){}[0]
+
+    final object Companion { // com.edde746.trackers.ratings/TitleRating.Companion|null[0]
+        final fun of(com.edde746.trackers.ratings/RatingSource, kotlin/Double?, kotlin/Long?, com.edde746.trackers/TrackerService?): com.edde746.trackers.ratings/TitleRating? // com.edde746.trackers.ratings/TitleRating.Companion.of|of(com.edde746.trackers.ratings.RatingSource;kotlin.Double?;kotlin.Long?;com.edde746.trackers.TrackerService?){}[0]
+    }
+}
+
+final class com.edde746.trackers.simkl/SimklProvider : com.edde746.trackers.catalog/TrackerCatalogProvider, com.edde746.trackers.ratings/TrackerRatingsProvider, com.edde746.trackers/TrackerProvider { // com.edde746.trackers.simkl/SimklProvider|null[0]
+    constructor <init>(com.edde746.trackers/TrackerSetup, kotlin/String, kotlin/String? = ...) // com.edde746.trackers.simkl/SimklProvider.<init>|<init>(com.edde746.trackers.TrackerSetup;kotlin.String;kotlin.String?){}[0]
+
+    final val refresher // com.edde746.trackers.simkl/SimklProvider.refresher|{}refresher[0]
+        final fun <get-refresher>(): com.edde746.trackers/TokenRefresher // com.edde746.trackers.simkl/SimklProvider.refresher.<get-refresher>|<get-refresher>(){}[0]
+    final val service // com.edde746.trackers.simkl/SimklProvider.service|{}service[0]
+        final fun <get-service>(): com.edde746.trackers/TrackerService // com.edde746.trackers.simkl/SimklProvider.service.<get-service>|<get-service>(){}[0]
+    final val signIn // com.edde746.trackers.simkl/SimklProvider.signIn|{}signIn[0]
+        final fun <get-signIn>(): com.edde746.trackers/TrackerSignIn.DeviceCode // com.edde746.trackers.simkl/SimklProvider.signIn.<get-signIn>|<get-signIn>(){}[0]
+
+    final fun catalog(com.edde746.trackers/TrackerCredentials): com.edde746.trackers.catalog/TrackerCatalogSource // com.edde746.trackers.simkl/SimklProvider.catalog|catalog(com.edde746.trackers.TrackerCredentials){}[0]
+    final fun isLegacy(com.edde746.trackers/TrackerSession): kotlin/Boolean // com.edde746.trackers.simkl/SimklProvider.isLegacy|isLegacy(com.edde746.trackers.TrackerSession){}[0]
+    final fun ratings(com.edde746.trackers/TrackerCredentials): com.edde746.trackers.ratings/TrackerRatingsSource // com.edde746.trackers.simkl/SimklProvider.ratings|ratings(com.edde746.trackers.TrackerCredentials){}[0]
+    final fun tracker(com.edde746.trackers/TrackerCredentials): com.edde746.trackers/Tracker // com.edde746.trackers.simkl/SimklProvider.tracker|tracker(com.edde746.trackers.TrackerCredentials){}[0]
+    final suspend fun publicData(kotlin/String): kotlinx.serialization.json/JsonElement // com.edde746.trackers.simkl/SimklProvider.publicData|publicData(kotlin.String){}[0]
+    final suspend fun revoke(com.edde746.trackers/TrackerSession) // com.edde746.trackers.simkl/SimklProvider.revoke|revoke(com.edde746.trackers.TrackerSession){}[0]
+
+    final object Companion { // com.edde746.trackers.simkl/SimklProvider.Companion|null[0]
+        final fun isV2AccessToken(kotlin/String): kotlin/Boolean // com.edde746.trackers.simkl/SimklProvider.Companion.isV2AccessToken|isV2AccessToken(kotlin.String){}[0]
+    }
+}
+
+final class com.edde746.trackers.trakt/TraktLists : com.edde746.trackers.catalog/TrackerCatalogSource { // com.edde746.trackers.trakt/TraktLists|null[0]
+    final val service // com.edde746.trackers.trakt/TraktLists.service|{}service[0]
+        final fun <get-service>(): com.edde746.trackers/TrackerService // com.edde746.trackers.trakt/TraktLists.service.<get-service>|<get-service>(){}[0]
+
+    final suspend fun catalogs(): kotlin.collections/List<com.edde746.trackers.catalog/TrackerCatalog> // com.edde746.trackers.trakt/TraktLists.catalogs|catalogs(){}[0]
+    final suspend fun page(com.edde746.trackers.catalog/TrackerCatalog, kotlin/String?): com.edde746.trackers.catalog/TrackerCatalogPage // com.edde746.trackers.trakt/TraktLists.page|page(com.edde746.trackers.catalog.TrackerCatalog;kotlin.String?){}[0]
+    final suspend fun publicList(kotlin/String): com.edde746.trackers.catalog/TrackerCatalog? // com.edde746.trackers.trakt/TraktLists.publicList|publicList(kotlin.String){}[0]
+}
+
+final class com.edde746.trackers.trakt/TraktProvider : com.edde746.trackers.catalog/TrackerCatalogProvider, com.edde746.trackers.ratings/TrackerRatingsProvider, com.edde746.trackers/TrackerProvider { // com.edde746.trackers.trakt/TraktProvider|null[0]
+    constructor <init>(com.edde746.trackers/TrackerSetup, kotlin/String, kotlin/String? = ...) // com.edde746.trackers.trakt/TraktProvider.<init>|<init>(com.edde746.trackers.TrackerSetup;kotlin.String;kotlin.String?){}[0]
+
+    final val lists // com.edde746.trackers.trakt/TraktProvider.lists|{}lists[0]
+        final fun <get-lists>(): com.edde746.trackers.trakt/TraktLists // com.edde746.trackers.trakt/TraktProvider.lists.<get-lists>|<get-lists>(){}[0]
+    final val refresher // com.edde746.trackers.trakt/TraktProvider.refresher|{}refresher[0]
+        final fun <get-refresher>(): com.edde746.trackers/TokenRefresher // com.edde746.trackers.trakt/TraktProvider.refresher.<get-refresher>|<get-refresher>(){}[0]
+    final val related // com.edde746.trackers.trakt/TraktProvider.related|{}related[0]
+        final fun <get-related>(): com.edde746.trackers.trakt/TraktRelated // com.edde746.trackers.trakt/TraktProvider.related.<get-related>|<get-related>(){}[0]
+    final val service // com.edde746.trackers.trakt/TraktProvider.service|{}service[0]
+        final fun <get-service>(): com.edde746.trackers/TrackerService // com.edde746.trackers.trakt/TraktProvider.service.<get-service>|<get-service>(){}[0]
+    final val signIn // com.edde746.trackers.trakt/TraktProvider.signIn|{}signIn[0]
+        final fun <get-signIn>(): com.edde746.trackers/TrackerSignIn.DeviceCode // com.edde746.trackers.trakt/TraktProvider.signIn.<get-signIn>|<get-signIn>(){}[0]
+
+    final fun catalog(com.edde746.trackers/TrackerCredentials): com.edde746.trackers.catalog/TrackerCatalogSource // com.edde746.trackers.trakt/TraktProvider.catalog|catalog(com.edde746.trackers.TrackerCredentials){}[0]
+    final fun ratings(com.edde746.trackers/TrackerCredentials): com.edde746.trackers.ratings/TrackerRatingsSource // com.edde746.trackers.trakt/TraktProvider.ratings|ratings(com.edde746.trackers.TrackerCredentials){}[0]
+    final fun tracker(com.edde746.trackers/TrackerCredentials): com.edde746.trackers/Tracker // com.edde746.trackers.trakt/TraktProvider.tracker|tracker(com.edde746.trackers.TrackerCredentials){}[0]
+    final suspend fun revoke(com.edde746.trackers/TrackerSession) // com.edde746.trackers.trakt/TraktProvider.revoke|revoke(com.edde746.trackers.TrackerSession){}[0]
+}
+
+final class com.edde746.trackers.trakt/TraktRelated { // com.edde746.trackers.trakt/TraktRelated|null[0]
+    final suspend fun related(com.edde746.trackers.catalog/CatalogType, kotlin/String): kotlin.collections/List<com.edde746.trackers.catalog/CatalogItem>? // com.edde746.trackers.trakt/TraktRelated.related|related(com.edde746.trackers.catalog.CatalogType;kotlin.String){}[0]
+}
+
+final class com.edde746.trackers/AnimeIds { // com.edde746.trackers/AnimeIds|null[0]
+    constructor <init>(kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Int? = ...) // com.edde746.trackers/AnimeIds.<init>|<init>(kotlin.Int?;kotlin.Int?;kotlin.Int?;kotlin.Int?;kotlin.Int?){}[0]
+
+    final val anidb // com.edde746.trackers/AnimeIds.anidb|{}anidb[0]
+        final fun <get-anidb>(): kotlin/Int? // com.edde746.trackers/AnimeIds.anidb.<get-anidb>|<get-anidb>(){}[0]
+    final val anilist // com.edde746.trackers/AnimeIds.anilist|{}anilist[0]
+        final fun <get-anilist>(): kotlin/Int? // com.edde746.trackers/AnimeIds.anilist.<get-anilist>|<get-anilist>(){}[0]
+    final val isEmpty // com.edde746.trackers/AnimeIds.isEmpty|{}isEmpty[0]
+        final fun <get-isEmpty>(): kotlin/Boolean // com.edde746.trackers/AnimeIds.isEmpty.<get-isEmpty>|<get-isEmpty>(){}[0]
+    final val kitsu // com.edde746.trackers/AnimeIds.kitsu|{}kitsu[0]
+        final fun <get-kitsu>(): kotlin/Int? // com.edde746.trackers/AnimeIds.kitsu.<get-kitsu>|<get-kitsu>(){}[0]
+    final val mal // com.edde746.trackers/AnimeIds.mal|{}mal[0]
+        final fun <get-mal>(): kotlin/Int? // com.edde746.trackers/AnimeIds.mal.<get-mal>|<get-mal>(){}[0]
+    final val simkl // com.edde746.trackers/AnimeIds.simkl|{}simkl[0]
+        final fun <get-simkl>(): kotlin/Int? // com.edde746.trackers/AnimeIds.simkl.<get-simkl>|<get-simkl>(){}[0]
+
+    final fun copy(kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Int? = ...): com.edde746.trackers/AnimeIds // com.edde746.trackers/AnimeIds.copy|copy(kotlin.Int?;kotlin.Int?;kotlin.Int?;kotlin.Int?;kotlin.Int?){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.edde746.trackers/AnimeIds.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.edde746.trackers/AnimeIds.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.edde746.trackers/AnimeIds.toString|toString(){}[0]
+
+    final object $serializer : kotlinx.serialization.internal/GeneratedSerializer<com.edde746.trackers/AnimeIds> { // com.edde746.trackers/AnimeIds.$serializer|null[0]
+        final val descriptor // com.edde746.trackers/AnimeIds.$serializer.descriptor|{}descriptor[0]
+            final fun <get-descriptor>(): kotlinx.serialization.descriptors/SerialDescriptor // com.edde746.trackers/AnimeIds.$serializer.descriptor.<get-descriptor>|<get-descriptor>(){}[0]
+
+        final fun childSerializers(): kotlin/Array<kotlinx.serialization/KSerializer<*>> // com.edde746.trackers/AnimeIds.$serializer.childSerializers|childSerializers(){}[0]
+        final fun deserialize(kotlinx.serialization.encoding/Decoder): com.edde746.trackers/AnimeIds // com.edde746.trackers/AnimeIds.$serializer.deserialize|deserialize(kotlinx.serialization.encoding.Decoder){}[0]
+        final fun serialize(kotlinx.serialization.encoding/Encoder, com.edde746.trackers/AnimeIds) // com.edde746.trackers/AnimeIds.$serializer.serialize|serialize(kotlinx.serialization.encoding.Encoder;com.edde746.trackers.AnimeIds){}[0]
+    }
+
+    final object Companion { // com.edde746.trackers/AnimeIds.Companion|null[0]
+        final fun serializer(): kotlinx.serialization/KSerializer<com.edde746.trackers/AnimeIds> // com.edde746.trackers/AnimeIds.Companion.serializer|serializer(){}[0]
+    }
+}
+
+final class com.edde746.trackers/ApiFailureCategory { // com.edde746.trackers/ApiFailureCategory|null[0]
+    final fun toString(): kotlin/String // com.edde746.trackers/ApiFailureCategory.toString|toString(){}[0]
+
+    final object Companion { // com.edde746.trackers/ApiFailureCategory.Companion|null[0]
+        final val GRAPHQL_ERRORS // com.edde746.trackers/ApiFailureCategory.Companion.GRAPHQL_ERRORS|{}GRAPHQL_ERRORS[0]
+            final fun <get-GRAPHQL_ERRORS>(): com.edde746.trackers/ApiFailureCategory // com.edde746.trackers/ApiFailureCategory.Companion.GRAPHQL_ERRORS.<get-GRAPHQL_ERRORS>|<get-GRAPHQL_ERRORS>(){}[0]
+        final val UNREADABLE // com.edde746.trackers/ApiFailureCategory.Companion.UNREADABLE|{}UNREADABLE[0]
+            final fun <get-UNREADABLE>(): com.edde746.trackers/ApiFailureCategory // com.edde746.trackers/ApiFailureCategory.Companion.UNREADABLE.<get-UNREADABLE>|<get-UNREADABLE>(){}[0]
+    }
+}
+
+final class com.edde746.trackers/DeviceCodeGrant { // com.edde746.trackers/DeviceCodeGrant|null[0]
+    constructor <init>(kotlin/String, kotlin/String, kotlin/String, kotlin/String? = ..., kotlin/Long, kotlin/Long) // com.edde746.trackers/DeviceCodeGrant.<init>|<init>(kotlin.String;kotlin.String;kotlin.String;kotlin.String?;kotlin.Long;kotlin.Long){}[0]
+
+    final val deviceCode // com.edde746.trackers/DeviceCodeGrant.deviceCode|{}deviceCode[0]
+        final fun <get-deviceCode>(): kotlin/String // com.edde746.trackers/DeviceCodeGrant.deviceCode.<get-deviceCode>|<get-deviceCode>(){}[0]
+    final val expiresInSeconds // com.edde746.trackers/DeviceCodeGrant.expiresInSeconds|{}expiresInSeconds[0]
+        final fun <get-expiresInSeconds>(): kotlin/Long // com.edde746.trackers/DeviceCodeGrant.expiresInSeconds.<get-expiresInSeconds>|<get-expiresInSeconds>(){}[0]
+    final val intervalSeconds // com.edde746.trackers/DeviceCodeGrant.intervalSeconds|{}intervalSeconds[0]
+        final fun <get-intervalSeconds>(): kotlin/Long // com.edde746.trackers/DeviceCodeGrant.intervalSeconds.<get-intervalSeconds>|<get-intervalSeconds>(){}[0]
+    final val userCode // com.edde746.trackers/DeviceCodeGrant.userCode|{}userCode[0]
+        final fun <get-userCode>(): kotlin/String // com.edde746.trackers/DeviceCodeGrant.userCode.<get-userCode>|<get-userCode>(){}[0]
+    final val verificationUrl // com.edde746.trackers/DeviceCodeGrant.verificationUrl|{}verificationUrl[0]
+        final fun <get-verificationUrl>(): kotlin/String // com.edde746.trackers/DeviceCodeGrant.verificationUrl.<get-verificationUrl>|<get-verificationUrl>(){}[0]
+    final val verificationUrlComplete // com.edde746.trackers/DeviceCodeGrant.verificationUrlComplete|{}verificationUrlComplete[0]
+        final fun <get-verificationUrlComplete>(): kotlin/String? // com.edde746.trackers/DeviceCodeGrant.verificationUrlComplete.<get-verificationUrlComplete>|<get-verificationUrlComplete>(){}[0]
+
+    final fun component1(): kotlin/String // com.edde746.trackers/DeviceCodeGrant.component1|component1(){}[0]
+    final fun component2(): kotlin/String // com.edde746.trackers/DeviceCodeGrant.component2|component2(){}[0]
+    final fun component3(): kotlin/String // com.edde746.trackers/DeviceCodeGrant.component3|component3(){}[0]
+    final fun component4(): kotlin/String? // com.edde746.trackers/DeviceCodeGrant.component4|component4(){}[0]
+    final fun component5(): kotlin/Long // com.edde746.trackers/DeviceCodeGrant.component5|component5(){}[0]
+    final fun component6(): kotlin/Long // com.edde746.trackers/DeviceCodeGrant.component6|component6(){}[0]
+    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/String = ..., kotlin/String? = ..., kotlin/Long = ..., kotlin/Long = ...): com.edde746.trackers/DeviceCodeGrant // com.edde746.trackers/DeviceCodeGrant.copy|copy(kotlin.String;kotlin.String;kotlin.String;kotlin.String?;kotlin.Long;kotlin.Long){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.edde746.trackers/DeviceCodeGrant.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.edde746.trackers/DeviceCodeGrant.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.edde746.trackers/DeviceCodeGrant.toString|toString(){}[0]
+}
+
+final class com.edde746.trackers/ExternalIds { // com.edde746.trackers/ExternalIds|null[0]
+    constructor <init>(kotlin/String? = ..., kotlin/Int? = ..., kotlin/Int? = ...) // com.edde746.trackers/ExternalIds.<init>|<init>(kotlin.String?;kotlin.Int?;kotlin.Int?){}[0]
+
+    final val imdb // com.edde746.trackers/ExternalIds.imdb|{}imdb[0]
+        final fun <get-imdb>(): kotlin/String? // com.edde746.trackers/ExternalIds.imdb.<get-imdb>|<get-imdb>(){}[0]
+    final val isEmpty // com.edde746.trackers/ExternalIds.isEmpty|{}isEmpty[0]
+        final fun <get-isEmpty>(): kotlin/Boolean // com.edde746.trackers/ExternalIds.isEmpty.<get-isEmpty>|<get-isEmpty>(){}[0]
+    final val tmdb // com.edde746.trackers/ExternalIds.tmdb|{}tmdb[0]
+        final fun <get-tmdb>(): kotlin/Int? // com.edde746.trackers/ExternalIds.tmdb.<get-tmdb>|<get-tmdb>(){}[0]
+    final val tvdb // com.edde746.trackers/ExternalIds.tvdb|{}tvdb[0]
+        final fun <get-tvdb>(): kotlin/Int? // com.edde746.trackers/ExternalIds.tvdb.<get-tvdb>|<get-tvdb>(){}[0]
+
+    final fun copy(kotlin/String? = ..., kotlin/Int? = ..., kotlin/Int? = ...): com.edde746.trackers/ExternalIds // com.edde746.trackers/ExternalIds.copy|copy(kotlin.String?;kotlin.Int?;kotlin.Int?){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.edde746.trackers/ExternalIds.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.edde746.trackers/ExternalIds.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.edde746.trackers/ExternalIds.toString|toString(){}[0]
+
+    final object $serializer : kotlinx.serialization.internal/GeneratedSerializer<com.edde746.trackers/ExternalIds> { // com.edde746.trackers/ExternalIds.$serializer|null[0]
+        final val descriptor // com.edde746.trackers/ExternalIds.$serializer.descriptor|{}descriptor[0]
+            final fun <get-descriptor>(): kotlinx.serialization.descriptors/SerialDescriptor // com.edde746.trackers/ExternalIds.$serializer.descriptor.<get-descriptor>|<get-descriptor>(){}[0]
+
+        final fun childSerializers(): kotlin/Array<kotlinx.serialization/KSerializer<*>> // com.edde746.trackers/ExternalIds.$serializer.childSerializers|childSerializers(){}[0]
+        final fun deserialize(kotlinx.serialization.encoding/Decoder): com.edde746.trackers/ExternalIds // com.edde746.trackers/ExternalIds.$serializer.deserialize|deserialize(kotlinx.serialization.encoding.Decoder){}[0]
+        final fun serialize(kotlinx.serialization.encoding/Encoder, com.edde746.trackers/ExternalIds) // com.edde746.trackers/ExternalIds.$serializer.serialize|serialize(kotlinx.serialization.encoding.Encoder;com.edde746.trackers.ExternalIds){}[0]
+    }
+
+    final object Companion { // com.edde746.trackers/ExternalIds.Companion|null[0]
+        final fun serializer(): kotlinx.serialization/KSerializer<com.edde746.trackers/ExternalIds> // com.edde746.trackers/ExternalIds.Companion.serializer|serializer(){}[0]
+    }
+}
+
+final class com.edde746.trackers/HistoryItem { // com.edde746.trackers/HistoryItem|null[0]
+    constructor <init>(com.edde746.trackers/TrackerContext, kotlin.time/Instant? = ...) // com.edde746.trackers/HistoryItem.<init>|<init>(com.edde746.trackers.TrackerContext;kotlin.time.Instant?){}[0]
+
+    final val context // com.edde746.trackers/HistoryItem.context|{}context[0]
+        final fun <get-context>(): com.edde746.trackers/TrackerContext // com.edde746.trackers/HistoryItem.context.<get-context>|<get-context>(){}[0]
+    final val watchedAt // com.edde746.trackers/HistoryItem.watchedAt|{}watchedAt[0]
+        final fun <get-watchedAt>(): kotlin.time/Instant? // com.edde746.trackers/HistoryItem.watchedAt.<get-watchedAt>|<get-watchedAt>(){}[0]
+
+    final fun component1(): com.edde746.trackers/TrackerContext // com.edde746.trackers/HistoryItem.component1|component1(){}[0]
+    final fun component2(): kotlin.time/Instant? // com.edde746.trackers/HistoryItem.component2|component2(){}[0]
+    final fun copy(com.edde746.trackers/TrackerContext = ..., kotlin.time/Instant? = ...): com.edde746.trackers/HistoryItem // com.edde746.trackers/HistoryItem.copy|copy(com.edde746.trackers.TrackerContext;kotlin.time.Instant?){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.edde746.trackers/HistoryItem.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.edde746.trackers/HistoryItem.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.edde746.trackers/HistoryItem.toString|toString(){}[0]
+}
+
+final class com.edde746.trackers/RatingTarget { // com.edde746.trackers/RatingTarget|null[0]
+    constructor <init>(com.edde746.trackers/RatingKind, com.edde746.trackers/ExternalIds = ..., com.edde746.trackers/AnimeIds? = ..., kotlin/Int? = ..., kotlin/Int? = ...) // com.edde746.trackers/RatingTarget.<init>|<init>(com.edde746.trackers.RatingKind;com.edde746.trackers.ExternalIds;com.edde746.trackers.AnimeIds?;kotlin.Int?;kotlin.Int?){}[0]
+
+    final val anime // com.edde746.trackers/RatingTarget.anime|{}anime[0]
+        final fun <get-anime>(): com.edde746.trackers/AnimeIds? // com.edde746.trackers/RatingTarget.anime.<get-anime>|<get-anime>(){}[0]
+    final val episode // com.edde746.trackers/RatingTarget.episode|{}episode[0]
+        final fun <get-episode>(): kotlin/Int? // com.edde746.trackers/RatingTarget.episode.<get-episode>|<get-episode>(){}[0]
+    final val ids // com.edde746.trackers/RatingTarget.ids|{}ids[0]
+        final fun <get-ids>(): com.edde746.trackers/ExternalIds // com.edde746.trackers/RatingTarget.ids.<get-ids>|<get-ids>(){}[0]
+    final val kind // com.edde746.trackers/RatingTarget.kind|{}kind[0]
+        final fun <get-kind>(): com.edde746.trackers/RatingKind // com.edde746.trackers/RatingTarget.kind.<get-kind>|<get-kind>(){}[0]
+    final val season // com.edde746.trackers/RatingTarget.season|{}season[0]
+        final fun <get-season>(): kotlin/Int? // com.edde746.trackers/RatingTarget.season.<get-season>|<get-season>(){}[0]
+
+    final fun copy(com.edde746.trackers/RatingKind = ..., com.edde746.trackers/ExternalIds = ..., com.edde746.trackers/AnimeIds? = ..., kotlin/Int? = ..., kotlin/Int? = ...): com.edde746.trackers/RatingTarget // com.edde746.trackers/RatingTarget.copy|copy(com.edde746.trackers.RatingKind;com.edde746.trackers.ExternalIds;com.edde746.trackers.AnimeIds?;kotlin.Int?;kotlin.Int?){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.edde746.trackers/RatingTarget.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.edde746.trackers/RatingTarget.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.edde746.trackers/RatingTarget.toString|toString(){}[0]
+
+    final object $serializer : kotlinx.serialization.internal/GeneratedSerializer<com.edde746.trackers/RatingTarget> { // com.edde746.trackers/RatingTarget.$serializer|null[0]
+        final val descriptor // com.edde746.trackers/RatingTarget.$serializer.descriptor|{}descriptor[0]
+            final fun <get-descriptor>(): kotlinx.serialization.descriptors/SerialDescriptor // com.edde746.trackers/RatingTarget.$serializer.descriptor.<get-descriptor>|<get-descriptor>(){}[0]
+
+        final fun childSerializers(): kotlin/Array<kotlinx.serialization/KSerializer<*>> // com.edde746.trackers/RatingTarget.$serializer.childSerializers|childSerializers(){}[0]
+        final fun deserialize(kotlinx.serialization.encoding/Decoder): com.edde746.trackers/RatingTarget // com.edde746.trackers/RatingTarget.$serializer.deserialize|deserialize(kotlinx.serialization.encoding.Decoder){}[0]
+        final fun serialize(kotlinx.serialization.encoding/Encoder, com.edde746.trackers/RatingTarget) // com.edde746.trackers/RatingTarget.$serializer.serialize|serialize(kotlinx.serialization.encoding.Encoder;com.edde746.trackers.RatingTarget){}[0]
+    }
+
+    final object Companion { // com.edde746.trackers/RatingTarget.Companion|null[0]
+        final val $childSerializers // com.edde746.trackers/RatingTarget.Companion.$childSerializers|{}$childSerializers[0]
+
+        final fun serializer(): kotlinx.serialization/KSerializer<com.edde746.trackers/RatingTarget> // com.edde746.trackers/RatingTarget.Companion.serializer|serializer(){}[0]
+    }
+}
+
+final class com.edde746.trackers/RelayResult { // com.edde746.trackers/RelayResult|null[0]
+    constructor <init>(kotlin/String, kotlin/String? = ..., kotlin/Long? = ...) // com.edde746.trackers/RelayResult.<init>|<init>(kotlin.String;kotlin.String?;kotlin.Long?){}[0]
+
+    final val accessToken // com.edde746.trackers/RelayResult.accessToken|{}accessToken[0]
+        final fun <get-accessToken>(): kotlin/String // com.edde746.trackers/RelayResult.accessToken.<get-accessToken>|<get-accessToken>(){}[0]
+    final val expiresInSeconds // com.edde746.trackers/RelayResult.expiresInSeconds|{}expiresInSeconds[0]
+        final fun <get-expiresInSeconds>(): kotlin/Long? // com.edde746.trackers/RelayResult.expiresInSeconds.<get-expiresInSeconds>|<get-expiresInSeconds>(){}[0]
+    final val refreshToken // com.edde746.trackers/RelayResult.refreshToken|{}refreshToken[0]
+        final fun <get-refreshToken>(): kotlin/String? // com.edde746.trackers/RelayResult.refreshToken.<get-refreshToken>|<get-refreshToken>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.edde746.trackers/RelayResult.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.edde746.trackers/RelayResult.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.edde746.trackers/RelayResult.toString|toString(){}[0]
+}
+
+final class com.edde746.trackers/RelayStart { // com.edde746.trackers/RelayStart|null[0]
+    constructor <init>(kotlin/String, kotlin/String, kotlin/String? = ..., kotlin/String? = ...) // com.edde746.trackers/RelayStart.<init>|<init>(kotlin.String;kotlin.String;kotlin.String?;kotlin.String?){}[0]
+
+    final val browserState // com.edde746.trackers/RelayStart.browserState|{}browserState[0]
+        final fun <get-browserState>(): kotlin/String? // com.edde746.trackers/RelayStart.browserState.<get-browserState>|<get-browserState>(){}[0]
+    final val browserUrl // com.edde746.trackers/RelayStart.browserUrl|{}browserUrl[0]
+        final fun <get-browserUrl>(): kotlin/String? // com.edde746.trackers/RelayStart.browserUrl.<get-browserUrl>|<get-browserUrl>(){}[0]
+    final val session // com.edde746.trackers/RelayStart.session|{}session[0]
+        final fun <get-session>(): kotlin/String // com.edde746.trackers/RelayStart.session.<get-session>|<get-session>(){}[0]
+    final val url // com.edde746.trackers/RelayStart.url|{}url[0]
+        final fun <get-url>(): kotlin/String // com.edde746.trackers/RelayStart.url.<get-url>|<get-url>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.edde746.trackers/RelayStart.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.edde746.trackers/RelayStart.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.edde746.trackers/RelayStart.toString|toString(){}[0]
+}
+
+final class com.edde746.trackers/ScrobblePolicy { // com.edde746.trackers/ScrobblePolicy|null[0]
+    constructor <init>(kotlin.time/Duration, kotlin.time/Duration?) // com.edde746.trackers/ScrobblePolicy.<init>|<init>(kotlin.time.Duration;kotlin.time.Duration?){}[0]
+
+    final val resendThrottle // com.edde746.trackers/ScrobblePolicy.resendThrottle|{}resendThrottle[0]
+        final fun <get-resendThrottle>(): kotlin.time/Duration // com.edde746.trackers/ScrobblePolicy.resendThrottle.<get-resendThrottle>|<get-resendThrottle>(){}[0]
+    final val seekThrottle // com.edde746.trackers/ScrobblePolicy.seekThrottle|{}seekThrottle[0]
+        final fun <get-seekThrottle>(): kotlin.time/Duration? // com.edde746.trackers/ScrobblePolicy.seekThrottle.<get-seekThrottle>|<get-seekThrottle>(){}[0]
+
+    final fun component1(): kotlin.time/Duration // com.edde746.trackers/ScrobblePolicy.component1|component1(){}[0]
+    final fun component2(): kotlin.time/Duration? // com.edde746.trackers/ScrobblePolicy.component2|component2(){}[0]
+    final fun copy(kotlin.time/Duration = ..., kotlin.time/Duration? = ...): com.edde746.trackers/ScrobblePolicy // com.edde746.trackers/ScrobblePolicy.copy|copy(kotlin.time.Duration;kotlin.time.Duration?){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.edde746.trackers/ScrobblePolicy.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.edde746.trackers/ScrobblePolicy.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.edde746.trackers/ScrobblePolicy.toString|toString(){}[0]
+}
+
+final class com.edde746.trackers/SendResult { // com.edde746.trackers/SendResult|null[0]
+    final fun toString(): kotlin/String // com.edde746.trackers/SendResult.toString|toString(){}[0]
+
+    final object Companion { // com.edde746.trackers/SendResult.Companion|null[0]
+        final val NOT_SENT // com.edde746.trackers/SendResult.Companion.NOT_SENT|{}NOT_SENT[0]
+            final fun <get-NOT_SENT>(): com.edde746.trackers/SendResult // com.edde746.trackers/SendResult.Companion.NOT_SENT.<get-NOT_SENT>|<get-NOT_SENT>(){}[0]
+        final val SENT // com.edde746.trackers/SendResult.Companion.SENT|{}SENT[0]
+            final fun <get-SENT>(): com.edde746.trackers/SendResult // com.edde746.trackers/SendResult.Companion.SENT.<get-SENT>|<get-SENT>(){}[0]
+
+        final fun retryAfter(kotlin.time/Duration): com.edde746.trackers/SendResult // com.edde746.trackers/SendResult.Companion.retryAfter|retryAfter(kotlin.time.Duration){}[0]
+    }
+}
+
+final class com.edde746.trackers/ServiceChannel { // com.edde746.trackers/ServiceChannel|null[0]
+    constructor <init>(kotlinx.coroutines/CoroutineScope, com.edde746.trackers/TrackerService, com.edde746.trackers/TrackerLogger = ...) // com.edde746.trackers/ServiceChannel.<init>|<init>(kotlinx.coroutines.CoroutineScope;com.edde746.trackers.TrackerService;com.edde746.trackers.TrackerLogger){}[0]
+
+    final fun clear() // com.edde746.trackers/ServiceChannel.clear|clear(){}[0]
+    final fun submit(com.edde746.trackers/ScrobbleState?, kotlin.time/Duration, kotlin.coroutines/SuspendFunction0<com.edde746.trackers/SendResult>): kotlinx.coroutines/Deferred<kotlin/Boolean> // com.edde746.trackers/ServiceChannel.submit|submit(com.edde746.trackers.ScrobbleState?;kotlin.time.Duration;kotlin.coroutines.SuspendFunction0<com.edde746.trackers.SendResult>){}[0]
+    final suspend fun settle() // com.edde746.trackers/ServiceChannel.settle|settle(){}[0]
+
+    final object Companion { // com.edde746.trackers/ServiceChannel.Companion|null[0]
+        final const val MAX_QUEUED_REPORTS // com.edde746.trackers/ServiceChannel.Companion.MAX_QUEUED_REPORTS|{}MAX_QUEUED_REPORTS[0]
+            final fun <get-MAX_QUEUED_REPORTS>(): kotlin/Int // com.edde746.trackers/ServiceChannel.Companion.MAX_QUEUED_REPORTS.<get-MAX_QUEUED_REPORTS>|<get-MAX_QUEUED_REPORTS>(){}[0]
+    }
+}
+
+final class com.edde746.trackers/SignedInAccount { // com.edde746.trackers/SignedInAccount|null[0]
+    constructor <init>(kotlin/String?, kotlin/String?) // com.edde746.trackers/SignedInAccount.<init>|<init>(kotlin.String?;kotlin.String?){}[0]
+
+    final val id // com.edde746.trackers/SignedInAccount.id|{}id[0]
+        final fun <get-id>(): kotlin/String? // com.edde746.trackers/SignedInAccount.id.<get-id>|<get-id>(){}[0]
+    final val username // com.edde746.trackers/SignedInAccount.username|{}username[0]
+        final fun <get-username>(): kotlin/String? // com.edde746.trackers/SignedInAccount.username.<get-username>|<get-username>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.edde746.trackers/SignedInAccount.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.edde746.trackers/SignedInAccount.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.edde746.trackers/SignedInAccount.toString|toString(){}[0]
+}
+
+final class com.edde746.trackers/TrackerApp { // com.edde746.trackers/TrackerApp|null[0]
+    constructor <init>(kotlin/String, kotlin/String) // com.edde746.trackers/TrackerApp.<init>|<init>(kotlin.String;kotlin.String){}[0]
+
+    final val name // com.edde746.trackers/TrackerApp.name|{}name[0]
+        final fun <get-name>(): kotlin/String // com.edde746.trackers/TrackerApp.name.<get-name>|<get-name>(){}[0]
+    final val version // com.edde746.trackers/TrackerApp.version|{}version[0]
+        final fun <get-version>(): kotlin/String // com.edde746.trackers/TrackerApp.version.<get-version>|<get-version>(){}[0]
+
+    final fun component1(): kotlin/String // com.edde746.trackers/TrackerApp.component1|component1(){}[0]
+    final fun component2(): kotlin/String // com.edde746.trackers/TrackerApp.component2|component2(){}[0]
+    final fun copy(kotlin/String = ..., kotlin/String = ...): com.edde746.trackers/TrackerApp // com.edde746.trackers/TrackerApp.copy|copy(kotlin.String;kotlin.String){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.edde746.trackers/TrackerApp.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.edde746.trackers/TrackerApp.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.edde746.trackers/TrackerApp.toString|toString(){}[0]
+}
+
+final class com.edde746.trackers/TrackerContext { // com.edde746.trackers/TrackerContext|null[0]
+    constructor <init>(kotlin/String, kotlin/String, com.edde746.trackers/TrackerMediaKind, com.edde746.trackers/ExternalIds = ..., com.edde746.trackers/AnimeIds? = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Int? = ...) // com.edde746.trackers/TrackerContext.<init>|<init>(kotlin.String;kotlin.String;com.edde746.trackers.TrackerMediaKind;com.edde746.trackers.ExternalIds;com.edde746.trackers.AnimeIds?;kotlin.Int?;kotlin.Int?;kotlin.Int?;kotlin.Int?){}[0]
+
+    final val anime // com.edde746.trackers/TrackerContext.anime|{}anime[0]
+        final fun <get-anime>(): com.edde746.trackers/AnimeIds? // com.edde746.trackers/TrackerContext.anime.<get-anime>|<get-anime>(){}[0]
+    final val animeEpisode // com.edde746.trackers/TrackerContext.animeEpisode|{}animeEpisode[0]
+        final fun <get-animeEpisode>(): kotlin/Int? // com.edde746.trackers/TrackerContext.animeEpisode.<get-animeEpisode>|<get-animeEpisode>(){}[0]
+    final val animeProgress // com.edde746.trackers/TrackerContext.animeProgress|{}animeProgress[0]
+        final fun <get-animeProgress>(): kotlin/Int? // com.edde746.trackers/TrackerContext.animeProgress.<get-animeProgress>|<get-animeProgress>(){}[0]
+    final val episode // com.edde746.trackers/TrackerContext.episode|{}episode[0]
+        final fun <get-episode>(): kotlin/Int? // com.edde746.trackers/TrackerContext.episode.<get-episode>|<get-episode>(){}[0]
+    final val ids // com.edde746.trackers/TrackerContext.ids|{}ids[0]
+        final fun <get-ids>(): com.edde746.trackers/ExternalIds // com.edde746.trackers/TrackerContext.ids.<get-ids>|<get-ids>(){}[0]
+    final val isMovie // com.edde746.trackers/TrackerContext.isMovie|{}isMovie[0]
+        final fun <get-isMovie>(): kotlin/Boolean // com.edde746.trackers/TrackerContext.isMovie.<get-isMovie>|<get-isMovie>(){}[0]
+    final val kind // com.edde746.trackers/TrackerContext.kind|{}kind[0]
+        final fun <get-kind>(): com.edde746.trackers/TrackerMediaKind // com.edde746.trackers/TrackerContext.kind.<get-kind>|<get-kind>(){}[0]
+    final val metaId // com.edde746.trackers/TrackerContext.metaId|{}metaId[0]
+        final fun <get-metaId>(): kotlin/String // com.edde746.trackers/TrackerContext.metaId.<get-metaId>|<get-metaId>(){}[0]
+    final val season // com.edde746.trackers/TrackerContext.season|{}season[0]
+        final fun <get-season>(): kotlin/Int? // com.edde746.trackers/TrackerContext.season.<get-season>|<get-season>(){}[0]
+    final val videoId // com.edde746.trackers/TrackerContext.videoId|{}videoId[0]
+        final fun <get-videoId>(): kotlin/String // com.edde746.trackers/TrackerContext.videoId.<get-videoId>|<get-videoId>(){}[0]
+
+    final fun copy(kotlin/String = ..., kotlin/String = ..., com.edde746.trackers/TrackerMediaKind = ..., com.edde746.trackers/ExternalIds = ..., com.edde746.trackers/AnimeIds? = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Int? = ...): com.edde746.trackers/TrackerContext // com.edde746.trackers/TrackerContext.copy|copy(kotlin.String;kotlin.String;com.edde746.trackers.TrackerMediaKind;com.edde746.trackers.ExternalIds;com.edde746.trackers.AnimeIds?;kotlin.Int?;kotlin.Int?;kotlin.Int?;kotlin.Int?){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.edde746.trackers/TrackerContext.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.edde746.trackers/TrackerContext.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.edde746.trackers/TrackerContext.toString|toString(){}[0]
+
+    final object $serializer : kotlinx.serialization.internal/GeneratedSerializer<com.edde746.trackers/TrackerContext> { // com.edde746.trackers/TrackerContext.$serializer|null[0]
+        final val descriptor // com.edde746.trackers/TrackerContext.$serializer.descriptor|{}descriptor[0]
+            final fun <get-descriptor>(): kotlinx.serialization.descriptors/SerialDescriptor // com.edde746.trackers/TrackerContext.$serializer.descriptor.<get-descriptor>|<get-descriptor>(){}[0]
+
+        final fun childSerializers(): kotlin/Array<kotlinx.serialization/KSerializer<*>> // com.edde746.trackers/TrackerContext.$serializer.childSerializers|childSerializers(){}[0]
+        final fun deserialize(kotlinx.serialization.encoding/Decoder): com.edde746.trackers/TrackerContext // com.edde746.trackers/TrackerContext.$serializer.deserialize|deserialize(kotlinx.serialization.encoding.Decoder){}[0]
+        final fun serialize(kotlinx.serialization.encoding/Encoder, com.edde746.trackers/TrackerContext) // com.edde746.trackers/TrackerContext.$serializer.serialize|serialize(kotlinx.serialization.encoding.Encoder;com.edde746.trackers.TrackerContext){}[0]
+    }
+
+    final object Companion { // com.edde746.trackers/TrackerContext.Companion|null[0]
+        final val $childSerializers // com.edde746.trackers/TrackerContext.Companion.$childSerializers|{}$childSerializers[0]
+
+        final fun serializer(): kotlinx.serialization/KSerializer<com.edde746.trackers/TrackerContext> // com.edde746.trackers/TrackerContext.Companion.serializer|serializer(){}[0]
+    }
+}
+
+final class com.edde746.trackers/TrackerService { // com.edde746.trackers/TrackerService|null[0]
+    final val id // com.edde746.trackers/TrackerService.id|{}id[0]
+        final fun <get-id>(): kotlin/String // com.edde746.trackers/TrackerService.id.<get-id>|<get-id>(){}[0]
+
+    final fun toString(): kotlin/String // com.edde746.trackers/TrackerService.toString|toString(){}[0]
+
+    final object Companion { // com.edde746.trackers/TrackerService.Companion|null[0]
+        final val ANILIST // com.edde746.trackers/TrackerService.Companion.ANILIST|{}ANILIST[0]
+            final fun <get-ANILIST>(): com.edde746.trackers/TrackerService // com.edde746.trackers/TrackerService.Companion.ANILIST.<get-ANILIST>|<get-ANILIST>(){}[0]
+        final val MDBLIST // com.edde746.trackers/TrackerService.Companion.MDBLIST|{}MDBLIST[0]
+            final fun <get-MDBLIST>(): com.edde746.trackers/TrackerService // com.edde746.trackers/TrackerService.Companion.MDBLIST.<get-MDBLIST>|<get-MDBLIST>(){}[0]
+        final val MYANIMELIST // com.edde746.trackers/TrackerService.Companion.MYANIMELIST|{}MYANIMELIST[0]
+            final fun <get-MYANIMELIST>(): com.edde746.trackers/TrackerService // com.edde746.trackers/TrackerService.Companion.MYANIMELIST.<get-MYANIMELIST>|<get-MYANIMELIST>(){}[0]
+        final val SIMKL // com.edde746.trackers/TrackerService.Companion.SIMKL|{}SIMKL[0]
+            final fun <get-SIMKL>(): com.edde746.trackers/TrackerService // com.edde746.trackers/TrackerService.Companion.SIMKL.<get-SIMKL>|<get-SIMKL>(){}[0]
+        final val TRAKT // com.edde746.trackers/TrackerService.Companion.TRAKT|{}TRAKT[0]
+            final fun <get-TRAKT>(): com.edde746.trackers/TrackerService // com.edde746.trackers/TrackerService.Companion.TRAKT.<get-TRAKT>|<get-TRAKT>(){}[0]
+        final val entries // com.edde746.trackers/TrackerService.Companion.entries|{}entries[0]
+            final fun <get-entries>(): kotlin.collections/List<com.edde746.trackers/TrackerService> // com.edde746.trackers/TrackerService.Companion.entries.<get-entries>|<get-entries>(){}[0]
+
+        final fun fromId(kotlin/String): com.edde746.trackers/TrackerService? // com.edde746.trackers/TrackerService.Companion.fromId|fromId(kotlin.String){}[0]
+    }
+}
+
+final class com.edde746.trackers/TrackerSession { // com.edde746.trackers/TrackerSession|null[0]
+    constructor <init>(kotlin/String, kotlin/String? = ..., kotlin/Long? = ..., kotlin/String? = ..., kotlin/Long) // com.edde746.trackers/TrackerSession.<init>|<init>(kotlin.String;kotlin.String?;kotlin.Long?;kotlin.String?;kotlin.Long){}[0]
+
+    final val accessToken // com.edde746.trackers/TrackerSession.accessToken|{}accessToken[0]
+        final fun <get-accessToken>(): kotlin/String // com.edde746.trackers/TrackerSession.accessToken.<get-accessToken>|<get-accessToken>(){}[0]
+    final val createdAt // com.edde746.trackers/TrackerSession.createdAt|{}createdAt[0]
+        final fun <get-createdAt>(): kotlin/Long // com.edde746.trackers/TrackerSession.createdAt.<get-createdAt>|<get-createdAt>(){}[0]
+    final val expiresAt // com.edde746.trackers/TrackerSession.expiresAt|{}expiresAt[0]
+        final fun <get-expiresAt>(): kotlin/Long? // com.edde746.trackers/TrackerSession.expiresAt.<get-expiresAt>|<get-expiresAt>(){}[0]
+    final val refreshToken // com.edde746.trackers/TrackerSession.refreshToken|{}refreshToken[0]
+        final fun <get-refreshToken>(): kotlin/String? // com.edde746.trackers/TrackerSession.refreshToken.<get-refreshToken>|<get-refreshToken>(){}[0]
+    final val username // com.edde746.trackers/TrackerSession.username|{}username[0]
+        final fun <get-username>(): kotlin/String? // com.edde746.trackers/TrackerSession.username.<get-username>|<get-username>(){}[0]
+
+    final fun copy(kotlin/String = ..., kotlin/String? = ..., kotlin/Long? = ..., kotlin/String? = ..., kotlin/Long = ...): com.edde746.trackers/TrackerSession // com.edde746.trackers/TrackerSession.copy|copy(kotlin.String;kotlin.String?;kotlin.Long?;kotlin.String?;kotlin.Long){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.edde746.trackers/TrackerSession.equals|equals(kotlin.Any?){}[0]
+    final fun expired(kotlin/Long): kotlin/Boolean // com.edde746.trackers/TrackerSession.expired|expired(kotlin.Long){}[0]
+    final fun hashCode(): kotlin/Int // com.edde746.trackers/TrackerSession.hashCode|hashCode(){}[0]
+    final fun needsRefresh(kotlin/Long): kotlin/Boolean // com.edde746.trackers/TrackerSession.needsRefresh|needsRefresh(kotlin.Long){}[0]
+    final fun toString(): kotlin/String // com.edde746.trackers/TrackerSession.toString|toString(){}[0]
+
+    final object $serializer : kotlinx.serialization.internal/GeneratedSerializer<com.edde746.trackers/TrackerSession> { // com.edde746.trackers/TrackerSession.$serializer|null[0]
+        final val descriptor // com.edde746.trackers/TrackerSession.$serializer.descriptor|{}descriptor[0]
+            final fun <get-descriptor>(): kotlinx.serialization.descriptors/SerialDescriptor // com.edde746.trackers/TrackerSession.$serializer.descriptor.<get-descriptor>|<get-descriptor>(){}[0]
+
+        final fun childSerializers(): kotlin/Array<kotlinx.serialization/KSerializer<*>> // com.edde746.trackers/TrackerSession.$serializer.childSerializers|childSerializers(){}[0]
+        final fun deserialize(kotlinx.serialization.encoding/Decoder): com.edde746.trackers/TrackerSession // com.edde746.trackers/TrackerSession.$serializer.deserialize|deserialize(kotlinx.serialization.encoding.Decoder){}[0]
+        final fun serialize(kotlinx.serialization.encoding/Encoder, com.edde746.trackers/TrackerSession) // com.edde746.trackers/TrackerSession.$serializer.serialize|serialize(kotlinx.serialization.encoding.Encoder;com.edde746.trackers.TrackerSession){}[0]
+    }
+
+    final object Companion { // com.edde746.trackers/TrackerSession.Companion|null[0]
+        final const val REFRESH_WINDOW_SECONDS // com.edde746.trackers/TrackerSession.Companion.REFRESH_WINDOW_SECONDS|{}REFRESH_WINDOW_SECONDS[0]
+            final fun <get-REFRESH_WINDOW_SECONDS>(): kotlin/Long // com.edde746.trackers/TrackerSession.Companion.REFRESH_WINDOW_SECONDS.<get-REFRESH_WINDOW_SECONDS>|<get-REFRESH_WINDOW_SECONDS>(){}[0]
+
+        final fun serializer(): kotlinx.serialization/KSerializer<com.edde746.trackers/TrackerSession> // com.edde746.trackers/TrackerSession.Companion.serializer|serializer(){}[0]
+    }
+}
+
+final class com.edde746.trackers/TrackerSetup { // com.edde746.trackers/TrackerSetup|null[0]
+    constructor <init>(io.ktor.client/HttpClient, com.edde746.trackers/TrackerApp, kotlin/Long = ..., kotlin/String? = ..., com.edde746.trackers/TrackerLogger = ...) // com.edde746.trackers/TrackerSetup.<init>|<init>(io.ktor.client.HttpClient;com.edde746.trackers.TrackerApp;kotlin.Long;kotlin.String?;com.edde746.trackers.TrackerLogger){}[0]
+
+    final val app // com.edde746.trackers/TrackerSetup.app|{}app[0]
+        final fun <get-app>(): com.edde746.trackers/TrackerApp // com.edde746.trackers/TrackerSetup.app.<get-app>|<get-app>(){}[0]
+    final val http // com.edde746.trackers/TrackerSetup.http|{}http[0]
+        final fun <get-http>(): io.ktor.client/HttpClient // com.edde746.trackers/TrackerSetup.http.<get-http>|<get-http>(){}[0]
+    final val logger // com.edde746.trackers/TrackerSetup.logger|{}logger[0]
+        final fun <get-logger>(): com.edde746.trackers/TrackerLogger // com.edde746.trackers/TrackerSetup.logger.<get-logger>|<get-logger>(){}[0]
+    final val maxBodyBytes // com.edde746.trackers/TrackerSetup.maxBodyBytes|{}maxBodyBytes[0]
+        final fun <get-maxBodyBytes>(): kotlin/Long // com.edde746.trackers/TrackerSetup.maxBodyBytes.<get-maxBodyBytes>|<get-maxBodyBytes>(){}[0]
+    final val userAgent // com.edde746.trackers/TrackerSetup.userAgent|{}userAgent[0]
+        final fun <get-userAgent>(): kotlin/String? // com.edde746.trackers/TrackerSetup.userAgent.<get-userAgent>|<get-userAgent>(){}[0]
+
+    final object Companion { // com.edde746.trackers/TrackerSetup.Companion|null[0]
+        final const val DEFAULT_MAX_BODY_BYTES // com.edde746.trackers/TrackerSetup.Companion.DEFAULT_MAX_BODY_BYTES|{}DEFAULT_MAX_BODY_BYTES[0]
+            final fun <get-DEFAULT_MAX_BODY_BYTES>(): kotlin/Long // com.edde746.trackers/TrackerSetup.Companion.DEFAULT_MAX_BODY_BYTES.<get-DEFAULT_MAX_BODY_BYTES>|<get-DEFAULT_MAX_BODY_BYTES>(){}[0]
+    }
+}
+
+final object com.edde746.trackers/DeviceCodePoller { // com.edde746.trackers/DeviceCodePoller|null[0]
+    final val SLOW_DOWN_STEP // com.edde746.trackers/DeviceCodePoller.SLOW_DOWN_STEP|{}SLOW_DOWN_STEP[0]
+        final fun <get-SLOW_DOWN_STEP>(): kotlin.time/Duration // com.edde746.trackers/DeviceCodePoller.SLOW_DOWN_STEP.<get-SLOW_DOWN_STEP>|<get-SLOW_DOWN_STEP>(){}[0]
+
+    final suspend fun poll(com.edde746.trackers/DeviceCodeGrant, kotlin.time/TimeSource = ..., kotlin.coroutines/SuspendFunction0<com.edde746.trackers/DevicePoll>): com.edde746.trackers/DevicePoll // com.edde746.trackers/DeviceCodePoller.poll|poll(com.edde746.trackers.DeviceCodeGrant;kotlin.time.TimeSource;kotlin.coroutines.SuspendFunction0<com.edde746.trackers.DevicePoll>){}[0]
+}
+
+final fun com.edde746.trackers/isTransientTrackerFailure(kotlin/Throwable): kotlin/Boolean // com.edde746.trackers/isTransientTrackerFailure|isTransientTrackerFailure(kotlin.Throwable){}[0]
+final fun com.edde746.trackers/trackerProvider(com.edde746.trackers/TrackerSetup, com.edde746.trackers/TrackerService, kotlin/String? = ...): com.edde746.trackers/TrackerProvider // com.edde746.trackers/trackerProvider|trackerProvider(com.edde746.trackers.TrackerSetup;com.edde746.trackers.TrackerService;kotlin.String?){}[0]
