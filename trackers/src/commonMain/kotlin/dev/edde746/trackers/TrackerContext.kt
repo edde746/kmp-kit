@@ -1,9 +1,11 @@
 package dev.edde746.trackers
 
+import dev.edde746.trackers.client.imdbId
 import kotlinx.serialization.Serializable
 
 /**
- * Movie- or show-level ids that Trakt, Simkl and MDBList accept. A blank [imdb] counts as none.
+ * Movie- or show-level ids that Trakt, Simkl and MDBList accept. An [imdb] that isn't an IMDb title id (`tt` and 1 to
+ * 10 digits) counts as none: no request carries it.
  *
  * @param imdb an IMDb title id, `tt0944947`.
  */
@@ -13,7 +15,7 @@ public class ExternalIds(
     public val tmdb: Int? = null,
     public val tvdb: Int? = null,
 ) {
-    public val isEmpty: Boolean get() = imdb.isNullOrBlank() && tmdb == null && tvdb == null
+    public val isEmpty: Boolean get() = imdbId == null && tmdb == null && tvdb == null
 
     public fun copy(imdb: String? = this.imdb, tmdb: Int? = this.tmdb, tvdb: Int? = this.tvdb): ExternalIds = ExternalIds(imdb, tmdb, tvdb)
 
@@ -143,7 +145,7 @@ public class RatingTarget(
  * service-side identity [EpisodeHistory.historyRowIdentity] builds on.
  */
 internal fun ExternalIds.rowIdentity(): String? = when {
-    !imdb.isNullOrBlank() -> "imdb=$imdb"
+    imdbId != null -> "imdb=$imdbId"
     tmdb != null -> "tmdb=$tmdb"
     tvdb != null -> "tvdb=$tvdb"
     else -> null

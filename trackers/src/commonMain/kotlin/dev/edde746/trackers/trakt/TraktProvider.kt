@@ -22,6 +22,7 @@ import dev.edde746.trackers.client.string
 import dev.edde746.trackers.ratings.TrackerRatingsProvider
 import dev.edde746.trackers.ratings.TrackerRatingsSource
 import io.ktor.http.HttpMethod
+import io.ktor.http.encodeURLPathPart
 import kotlin.time.Clock
 import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration
@@ -89,7 +90,7 @@ public class TraktProvider internal constructor(
                 verificationUrl = verificationUrl,
                 // Trakt's activation page takes the code as a path segment (`auth.trakt.tv/activate/ABCD1234` carries
                 // it through sign-in as `user_code`).
-                verificationUrlComplete = "${verificationUrl.trimEnd('/')}/$userCode",
+                verificationUrlComplete = "${verificationUrl.trimEnd('/')}/${userCode.encodeURLPathPart()}",
                 expiresInSeconds = body["expires_in"].flexibleLong ?: DEFAULT_EXPIRES_IN,
                 intervalSeconds = body["interval"].flexibleLong ?: DEFAULT_INTERVAL,
             )
