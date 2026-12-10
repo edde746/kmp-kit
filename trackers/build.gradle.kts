@@ -20,6 +20,7 @@ kotlin {
         minSdk = 25
         // The module uses no Android API: an app compiling against any SDK from its minSdk on can take it.
         aarMetadata { minCompileSdk = 25 }
+        withHostTest {}
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
     }
 

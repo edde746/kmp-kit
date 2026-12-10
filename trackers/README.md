@@ -10,7 +10,8 @@ nothing; the app owns its client registrations, its accounts' tokens and when wr
   with.
 - Android: minSdk 25; any compileSdk from 25 on.
 - Apple: `iosArm64`, `iosSimulatorArm64`, `macosArm64`, `macosX64`, `tvosArm64`, `tvosSimulatorArm64`; no x64
-  simulators.
+  simulators. The tests run on the JVM, the Android host, and the arm64 simulators and macOS; `macosX64` is built from
+  the same common code but its tests need an Intel Mac, so they don't run in CI.
 - A Ktor client engine of the app's choice (OkHttp, Darwin, CIO, …). The library depends on `ktor-client-core` only.
 - GPL-3.0.
 
