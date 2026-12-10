@@ -69,19 +69,21 @@ public class WindowsMediaControls(
     private var initialized = false
     private var failed = false
 
-    /** What the controls show: written on the smtc thread, read by the runtime's. */
-    @Volatile private var shown: MediaState? = null
+    /** What the controls show, and the playback its commands belong to: written on the smtc thread, read by the runtime's. */
+    @Volatile private var shown: Shown? = null
+
+    private class Shown(val state: MediaState, val playback: Long)
 
     /**
      * The controls attach to the window on the first [show] once it has its HWND ([window] returns 0 until then), so
      * a playback that starts before the window is up gets them from its next update.
      */
     override fun show(state: MediaState, onCommand: (MediaCommand) -> Unit) {
-        commands.attach(onCommand)
+        val playback = commands.attach(onCommand) ?: return
         val hwnd = window()
         post {
             if (controls == null && hwnd != 0L) attach(hwnd)
-            apply(state)
+            apply(state, playback)
         }
     }
 
@@ -110,9 +112,10 @@ public class WindowsMediaControls(
         }
     }
 
-    /** Hands [command] to the playback while the shown state [offers] it; on the runtime's thread. */
+    /** Hands [command] to the playback shown while its state [offers] it; on the runtime's thread. */
     private fun deliverIf(offers: (MediaState) -> Boolean, command: MediaCommand) {
-        if (shown?.let(offers) == true) commands.deliver(command)
+        val s = shown ?: return
+        if (offers(s.state)) commands.deliver(command, s.playback)
     }
 
     override fun close() {
@@ -162,11 +165,11 @@ public class WindowsMediaControls(
         positionToken = WinRt.invokeForLong("add_PlaybackPositionChangeRequested", checkNotNull(controls2), 13, position.pointer)
     }
 
-    private fun apply(next: MediaState) {
+    private fun apply(next: MediaState, playback: Long) {
         val smtc = controls ?: return
         val updater = checkNotNull(updater)
         val controls2 = checkNotNull(controls2)
-        val before = shown
+        val before = shown?.state
         if (before == null) WinRt.invoke("put_IsEnabled", smtc, 11, true)
         if (before == null || before.kind != next.kind || before.title != next.title || before.subtitle != next.subtitle || before.album != next.album) {
             if (next.kind == MediaKind.MUSIC) showTrack(updater, next) else showVideo(updater, next)
@@ -184,7 +187,7 @@ public class WindowsMediaControls(
         if (before == null || before.durationSeconds != next.durationSeconds || before.positionSeconds != next.positionSeconds || before.canSeek != next.canSeek) {
             updateTimeline(controls2, next.durationSeconds, next.positionSeconds, next.canSeek)
         }
-        shown = next
+        shown = Shown(next, playback)
     }
 
     /** A video: the title and the subtitle. */
@@ -240,7 +243,7 @@ public class WindowsMediaControls(
         artwork = fetches.launch {
             val image = loader.loadBounded(url, log, TAG) ?: return@launch
             post {
-                if (shown?.artworkUrl != url) return@post
+                if (shown?.state?.artworkUrl != url) return@post
                 val current = this@WindowsMediaControls.updater ?: return@post
                 setThumbnail(current, image)
                 WinRt.invoke("Update", current, 17)

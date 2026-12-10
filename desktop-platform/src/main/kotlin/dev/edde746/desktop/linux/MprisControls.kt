@@ -88,7 +88,8 @@ internal class MprisControls(
     /** What the controls show, read by the bus's threads. */
     @Volatile private var shown: Shown? = null
 
-    private class Shown(val state: MediaState, val trackId: DBusPath, val atNanos: Long) {
+    /** What the controls show, and the [playback] its commands belong to ([MediaCommands.attach]). */
+    private class Shown(val state: MediaState, val trackId: DBusPath, val atNanos: Long, val playback: Long) {
         /** The position now: [MediaState.positionSeconds] advanced at its rate while it plays. */
         fun positionMicros(): Long {
             val np = state
@@ -100,13 +101,13 @@ internal class MprisControls(
     }
 
     override fun show(state: MediaState, onCommand: (MediaCommand) -> Unit) {
-        commands.attach(onCommand)
+        val playback = commands.attach(onCommand) ?: return
         val at = System.nanoTime()
         post {
             val previous = shown
             val sameTrack = previous != null && previous.state.sameTrack(state)
             val trackId = if (sameTrack) previous.trackId else DBusPath("$trackPath/${++track}")
-            val next = Shown(state, trackId, at)
+            val next = Shown(state, trackId, at, playback)
             shown = next
             loadArtwork(state.artworkUrl)
             val bus = connection ?: connect() ?: return@post
@@ -275,9 +276,10 @@ internal class MprisControls(
         }
     }
 
-    /** Hands [command] to the playback while the shown state [offers] it. */
+    /** Hands [command] to the playback shown while its state [offers] it. */
     private fun deliverIf(offers: (MediaState) -> Boolean, command: MediaCommand) {
-        if (shown?.state?.let(offers) == true) commands.deliver(command)
+        val s = shown ?: return
+        if (offers(s.state)) commands.deliver(command, s.playback)
     }
 
     /** The exported object: both MPRIS interfaces and their properties. Called on dbus-java's threads. */
@@ -296,8 +298,9 @@ internal class MprisControls(
         override fun Pause() = deliverIf({ it.canPlayPause }, MediaCommand.Pause)
 
         override fun PlayPause() {
-            if (shown?.state?.canPlayPause != true) throw NotSupported("$identity can't pause what it shows now")
-            commands.deliver(MediaCommand.TogglePause)
+            val s = shown
+            if (s == null || !s.state.canPlayPause) throw NotSupported("$identity can't pause what it shows now")
+            commands.deliver(MediaCommand.TogglePause, s.playback)
         }
 
         override fun Stop() = deliverIf({ true }, MediaCommand.Stop)
@@ -311,7 +314,7 @@ internal class MprisControls(
             // The spec: ignore a stale track id and a position outside the track.
             val lengthMicros = s.state.durationSeconds * 1e6
             if (!s.state.canSeek || trackId.path != s.trackId.path || position < 0 || position > lengthMicros) return
-            commands.deliver(MediaCommand.SeekTo(position / 1e6))
+            commands.deliver(MediaCommand.SeekTo(position / 1e6), s.playback)
         }
 
         override fun OpenUri(uri: String) = throw NotSupported("$identity opens no URIs from MPRIS")
@@ -333,11 +336,12 @@ internal class MprisControls(
             if (_interfaceName != PLAYER || _propertyName != "Rate") throw PropertyReadOnly("$_propertyName is read-only")
             val rate = (((_value as? Variant<*>)?.value ?: _value) as? Number)?.toDouble() ?: throw InvalidMethodArgument("Rate takes a double")
             if (!rate.isFinite()) throw InvalidMethodArgument("Rate takes a finite speed, not $rate")
-            val speeds = shown?.state?.speedRange ?: throw PropertyReadOnly("$identity can't change the speed of what it shows now")
+            val s = shown
+            val speeds = s?.state?.speedRange ?: throw PropertyReadOnly("$identity can't change the speed of what it shows now")
             when {
-                rate == 0.0 -> deliverIf({ it.canPlayPause }, MediaCommand.Pause)
+                rate == 0.0 -> if (s.state.canPlayPause) commands.deliver(MediaCommand.Pause, s.playback)
                 rate !in speeds -> throw InvalidMethodArgument("Rate takes a speed from ${speeds.start} to ${speeds.endInclusive}, not $rate")
-                else -> commands.deliver(MediaCommand.SetSpeed(rate))
+                else -> commands.deliver(MediaCommand.SetSpeed(rate), s.playback)
             }
         }
     }
