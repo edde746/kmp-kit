@@ -9,7 +9,10 @@ val kitVersion: String by extra
 kotlin { jvmToolchain(25) }
 
 dependencies {
-    implementation("dev.edde746:desktop-platform:$kitVersion")
+    // The linux feature, as a Linux build depends on it: dbus-java comes along.
+    implementation("dev.edde746:desktop-platform:$kitVersion") {
+        capabilities { requireCapability("dev.edde746:desktop-platform-linux") }
+    }
     implementation("dev.edde746:trackers:$kitVersion")
     implementation("dev.edde746:compose-focus:$kitVersion")
 }
