@@ -32,7 +32,13 @@ dependencies {
     testImplementation(libs.kotlinx.serialization.json)
 }
 
-tasks.test { jvmArgs("--enable-native-access=ALL-UNNAMED") }
+// DesktopWindow reaches the native windows through AWT's internals, as an app's JVM flags let it.
+tasks.test {
+    val os = System.getProperty("os.name")
+    jvmArgs("--enable-native-access=ALL-UNNAMED", "--add-exports=java.desktop/sun.awt=ALL-UNNAMED")
+    if (os.startsWith("Windows")) jvmArgs("--add-exports=java.desktop/sun.awt.windows=ALL-UNNAMED")
+    if (os.startsWith("Linux")) jvmArgs("--add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED")
+}
 
 mavenPublishing {
     pom {
