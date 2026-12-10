@@ -2,6 +2,7 @@
 // from the Maven repository -PkitRepo names (`./gradlew publishToMavenLocal -Dmaven.repo.local=<it>` fills it), the
 // rest from Maven Central and Google. `../gradlew -p consumer-check build -PkitRepo=<it>` compiles, tests and runs:
 // - jvm: a desktop JVM app on desktop-platform, trackers and compose-focus, with one strings locale and plurals;
+// - linux: desktop-platform's linux feature alone, its Linux secret store and media controls made at run time;
 // - kmp: a Kotlin Multiplatform library on trackers for the JVM and every Apple target (macOS only), with two locales;
 // - android: an Android app on trackers and compose-focus (AGP's AAR metadata check), with Android's built-in Kotlin.
 pluginManagement {
@@ -43,4 +44,4 @@ val kitVersion: String = java.util.Properties().apply { file("../gradle.properti
 gradle.beforeProject { extensions.extraProperties["kitVersion"] = kitVersion }
 
 rootProject.name = "kmp-kit-consumer"
-include(":jvm", ":kmp", ":android")
+include(":jvm", ":linux", ":kmp", ":android")

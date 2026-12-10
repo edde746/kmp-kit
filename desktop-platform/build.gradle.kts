@@ -20,6 +20,13 @@ java {
     }
 }
 
+// The feature's variants stand alone: a consumer asking for its capability gets the base module's dependencies too.
+configurations {
+    named("linuxApi") { extendsFrom(configurations.api.get()) }
+    named("linuxImplementation") { extendsFrom(configurations.implementation.get()) }
+    named("linuxRuntimeOnly") { extendsFrom(configurations.runtimeOnly.get()) }
+}
+
 val dbusJava = libs.versions.dbus.java.get()
 
 dependencies {
