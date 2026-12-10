@@ -11,7 +11,10 @@ import dev.edde746.trackers.client.Answer
 import dev.edde746.trackers.client.FakeCredentials
 import dev.edde746.trackers.client.ScriptedService
 import dev.edde746.trackers.client.json
+import dev.edde746.trackers.TrackerCredentials
+import dev.edde746.trackers.client.RecordingLogger
 import dev.edde746.trackers.isTransientTrackerFailure
+import kotlinx.coroutines.async
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
@@ -210,5 +213,67 @@ class SimklClientTest {
         assertEquals("simkl: sign-in failed, read-only grant", assertFailsWith<TrackerException.SignIn> { signIn.session(token) }.message)
         assertFailsWith<TrackerException.SignIn> { provider(ScriptedService(this) { json("""{"error":"invalid_client"}""", 401) }).signIn.probe(code) }
         assertIs<DevicePoll.SlowDown>(provider(ScriptedService(this) { throw IOException("offline") }).signIn.probe(code))
+    }
+
+    /** A hold covers every API-host request: sign-in, the account lookup, refresh and revoke too. */
+    @Test
+    fun aHoldKeepsSignInRefreshTheAccountAndRevokeOffSimkl() = runTest {
+        val service = ScriptedService(this) { request ->
+            if (request.url.host == "data.simkl.in") json("[]") else Answer(429, """{"error":"app_limit_exceeded"}""", mapOf("Retry-After" to "120"))
+        }
+        val simkl = provider(service)
+        val session = TrackerSession("simkl_at_1", "simkl_rt_1", 2_000_000_000, null, 1)
+        assertEquals(120, assertFailsWith<TrackerException.RateLimited> { simkl.api(FakeCredentials(TrackerService.SIMKL, token = "simkl_at_1")).get("/users/settings") }.retryAfterSeconds)
+
+        assertFailsWith<TrackerException.RateLimited> { simkl.signIn.requestCode() }
+        val poll = assertIs<DevicePoll.SlowDown>(simkl.signIn.probe(DeviceCodeGrant("dc", "UC", "https://simkl.com/pin", null, 900, 5)))
+        assertEquals(120.seconds, poll.retryAfter)
+        assertNull(simkl.signIn.account(session))
+        assertFailsWith<TrackerException.RateLimited> { simkl.refresher.refresh(session) }
+        simkl.revoke(session)
+        assertEquals(1, service.requests.size, "held requests never reach Simkl")
+
+        simkl.publicData("/discover/trending/movies/week_100.json")
+        assertEquals("data.simkl.in", service.requests.last().url.host, "the CDN isn't held")
+
+        // A refused poll waits the refusal's hold.
+        val polled = ScriptedService(this) { Answer(429, """{"error":"authorization_pending"}""", mapOf("Retry-After" to "30")) }
+        assertEquals(30.seconds, assertIs<DevicePoll.SlowDown>(provider(polled).signIn.probe(DeviceCodeGrant("dc", "UC", "https://simkl.com/pin", null, 900, 5))).retryAfter)
+    }
+
+    /** The hold is checked right before sending: a refusal while a request waited for its token holds that one too. */
+    @Test
+    fun aHoldInstalledWhileARequestAwaitsItsTokenStopsIt() = runTest {
+        val release = CompletableDeferred<Unit>()
+        val slow = object : TrackerCredentials {
+            override val service: TrackerService get() = TrackerService.SIMKL
+
+            override suspend fun accessToken(): String {
+                release.await()
+                return "simkl_at_1"
+            }
+
+            override suspend fun refreshAfterUnauthorized(rejected: String): String = error("no refresh expected")
+
+            override suspend fun invalidate(rejected: String) = Unit
+        }
+        val service = ScriptedService(this) { request -> if (request.path == "/sync/history") json("""{"error":"rate_limit"}""", 429) else json("{}") }
+        val simkl = provider(service)
+        val waiting = async { runCatching { simkl.api(slow).get("/users/settings") } }
+        runCurrent()
+        assertFailsWith<TrackerException.RateLimited> { simkl.api(FakeCredentials(TrackerService.SIMKL, token = "simkl_at_2")).post("/sync/history", empty) }
+        release.complete(Unit)
+        assertIs<TrackerException.RateLimited>(waiting.await().exceptionOrNull())
+        assertEquals(listOf("/sync/history"), service.requests.map { it.path })
+    }
+
+    /** Only a refusal's status gets its body read: an answer the caller reads as an array logs nothing unreadable. */
+    @Test
+    fun anAnswerThatIsNoRefusalIsLeftToTheCallerToRead() = runTest {
+        val logger = RecordingLogger()
+        val service = ScriptedService(this) { json("""[{"show":{"title":"x"}}]""") }
+        val simkl = SimklProvider(service.http(TrackerService.SIMKL, logger = logger), "v2-client", null, app, Duration.ZERO) { 1_900_000_000 }
+        simkl.api(FakeCredentials(TrackerService.SIMKL, token = "simkl_at_1")).get("/sync/all-items/shows/plantowatch")
+        assertEquals(emptyList(), logger.lines.filter { it.startsWith("WARN") || it.startsWith("ERROR") })
     }
 }
