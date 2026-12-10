@@ -32,6 +32,7 @@ class OverlayFocusTest {
     private var dialog by mutableStateOf(false)
     private var connected by mutableStateOf(setOf("First"))
     private var notice by mutableStateOf(false)
+    private var navigationOpens by mutableStateOf(false)
 
     @Test
     fun aClosedDialogGivesFocusBackToItsOpener() = runComposeUiTest {
@@ -81,6 +82,35 @@ class OverlayFocusTest {
         onNodeWithText("Connect Second").assertIsFocused()
     }
 
+    /** A dialog's scrim keeps a screen reader from what lies under it: the host's covered state hides the content. */
+    @Test
+    fun whileADialogCoversTheContentAScreenReaderReachesOnlyTheDialog() = runComposeUiTest {
+        screen()
+        onNodeWithText("Connect Second").requestFocus()
+        dialog = true
+        waitForIdle()
+        onNodeWithText("Connect Second").assertDoesNotExist()
+        onNodeWithText("Cancel").assertExists()
+        dialog = false
+        waitForIdle()
+        onNodeWithText("Connect Second").assertExists()
+    }
+
+    /** A control that becomes an opener while it is on screen (its part of the app turned into a screen's) is one. */
+    @Test
+    fun aControlThatBecomesAnOpenerWhileAttachedGetsFocusBack() = runComposeUiTest {
+        screen()
+        waitForIdle()
+        navigationOpens = true
+        waitForIdle()
+        onNodeWithText("Navigation").requestFocus()
+        dialog = true
+        waitForIdle()
+        dialog = false
+        waitForIdle()
+        onNodeWithText("Navigation").assertIsFocused()
+    }
+
     /**
      * The navigation (no overlay gives focus back to it), then a screen: a notice while [notice], and a row per service,
      * its Connect or Disconnect by [connected]; a dialog over them while [dialog].
@@ -88,7 +118,7 @@ class OverlayFocusTest {
     private fun ComposeUiTest.screen() = setContent {
         TestApp(Modifier.size(600.dp, 400.dp), dialog = dialog, dialogContent = { Button("Cancel", { dialog = false }) }) {
             Row {
-                CompositionLocalProvider(LocalOverlayOpeners provides false) { Button("Navigation") }
+                CompositionLocalProvider(LocalOverlayOpeners provides navigationOpens) { Button("Navigation") }
                 val screen = remember { ScreenFocus { true } }
                 Box(Modifier.fillMaxSize().then(screen.modifier).focusGate { true }) {
                     CompositionLocalProvider(LocalScreenFocus provides screen) {

@@ -10,7 +10,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusEventModifierNode
@@ -30,12 +31,14 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.ObserverModifierNode
 import androidx.compose.ui.node.TraversableNode
 import androidx.compose.ui.node.TraversableNode.Companion.TraverseDescendantsAction
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.findNearestAncestor
 import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.node.traverseDescendants
+import androidx.compose.ui.node.observeReads
 import androidx.compose.ui.semantics.clearAndSetSemantics
 
 /**
@@ -45,11 +48,26 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
  * navigation ([closed]). An overlay takes its [opener] as it opens, before anything in it takes focus, and tells
  * [closed] once it is gone.
  *
- * [overlayOpen] says whether an overlay is still open over the content (one a menu opened over, or a line over the
- * screens that has focus): focus an overlay that closes gives back then goes to an opener in it, else that overlay
- * takes it back itself.
+ * The host is the one place that knows which overlays are open, read from the app's own overlay state (both lambdas
+ * read snapshot state, so the box follows them):
+ * - [covered]: a modal overlay (a dialog, a sheet: one with a scrim that keeps touch and focus from what lies under it)
+ *   is open over the content. The content then keeps no focus of its own to restore and a screen reader doesn't reach
+ *   it ([FocusHostBox]).
+ * - [overlayFocused]: an overlay that covers nothing (a line over the screens) has focus, or is taking it.
+ *
+ * While either holds, an overlay is still open: focus an overlay that closes gives back goes to an opener in the one
+ * still open, else that overlay takes it back itself.
  */
-class FocusHost(private val overlayOpen: () -> Boolean) {
+public class FocusHost(
+    private val covered: () -> Boolean,
+    private val overlayFocused: () -> Boolean = { false },
+) {
+    /** A modal overlay covers the content ([covered]). */
+    internal val isCovered: Boolean get() = covered()
+
+    /** An overlay is still open over the content: one that covers it, or one with focus. */
+    private fun overlayOpen(): Boolean = covered() || overlayFocused()
+
     /**
      * The app under the overlays, focus's last way back to it ([home]). Its focus restorer finds only the child of the
      * app that had focus, one level deep: an element inside a group of its own (a scrolling column) isn't found again,
@@ -69,7 +87,22 @@ class FocusHost(private val overlayOpen: () -> Boolean) {
     internal val screens = mutableListOf<ScreenFocus>()
 
     /** Whether anything in the app or its overlays has focus ([focusHome]). */
-    val appFocus = AppFocus()
+    internal val appFocus = AppFocus()
+
+    /**
+     * [surface] (any key of its own: a shelf, a list) starts handing focus on itself: its focused element left and it
+     * moves focus to the element taking its place, which may take a few frames to compose. Meanwhile a [focusHome]
+     * around it doesn't take the drop as its own (for about two seconds at most), and takes it after only if the
+     * surface left focus nowhere. Call [endHandOff] once focus has moved, or the surface gave up, and as it leaves.
+     */
+    public fun startHandOff(surface: Any) {
+        appFocus.handOffs += surface
+    }
+
+    /** [surface]'s hand-off ([startHandOff]) is over. */
+    public fun endHandOff(surface: Any) {
+        appFocus.handOffs -= surface
+    }
 
     /** The control ([overlayOpener]) that has focus, while one has; focus arriving at one ends a pending [follow]. */
     internal var focusedControl: OpenerNode? = null
@@ -103,7 +136,7 @@ class FocusHost(private val overlayOpen: () -> Boolean) {
      * [FocusMemory] knows it, and as the control it is ([overlayOpener]); null when focus is on neither (the
      * navigation, nothing).
      */
-    fun opener(): FocusOpener? {
+    public fun opener(): FocusOpener? {
         val memory = memories.firstOrNull { it.focusedKey != null }
         val control = focusedControl
         if (memory == null && control == null) return null
@@ -117,7 +150,7 @@ class FocusHost(private val overlayOpen: () -> Boolean) {
      * screens under it have changed with what closed it (a Connect enabled again as its dialog closes, or turned into
      * Disconnect as the service connects), [settle] gives focus back.
      */
-    fun closed(opener: FocusOpener?, held: Boolean) {
+    public fun closed(opener: FocusOpener?, held: Boolean) {
         closing = opener
         if (held && opener?.exact(this) != true) holder.take()
         closings++
@@ -162,23 +195,25 @@ class FocusHost(private val overlayOpen: () -> Boolean) {
 }
 
 /** The [FocusHost] of the [FocusHostBox] around this. */
-val LocalFocusHost = staticCompositionLocalOf<FocusHost?> { null }
+public val LocalFocusHost: ProvidableCompositionLocal<FocusHost?> = compositionLocalOf { null }
 
 /**
  * [content] and its [overlays] (drawn over it, in order) under [host]'s focus: placed once around the app. An overlay
- * that closes gives focus back to the control that opened it ([FocusHost.closed]). While [covered] (a dialog or a sheet
- * is open over the content) the content keeps no focus of its own to restore ([FocusHost.contentFocus]) and a screen
- * reader doesn't reach it, as the overlay's scrim keeps touch and focus from it.
+ * that closes gives focus back to the control that opened it ([FocusHost.closed]). While the host says the content is
+ * covered (a dialog or a sheet is open over it) the content keeps no focus of its own to restore
+ * ([FocusHost.contentFocus]) and a screen reader doesn't reach it, as the overlay's scrim keeps touch and focus from it.
+ * [overlays] draws each open overlay; where several are open, the app keeps a screen reader on the newest (clearing the
+ * semantics of those under it), as only it knows their order.
  */
 @Composable
-fun FocusHostBox(
+public fun FocusHostBox(
     host: FocusHost,
     modifier: Modifier = Modifier,
-    covered: Boolean = false,
     overlays: @Composable () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     val contentFocused = remember { booleanArrayOf(false) }
+    val covered = host.isCovered
     Box(modifier.then(host.appFocus.modifier)) {
         CompositionLocalProvider(LocalFocusHost provides host) {
             Box(
@@ -208,14 +243,15 @@ fun FocusHostBox(
  * turned into Disconnect), to the control nearest its place on its screen ([FocusHost.closed]). Give it to every
  * control (buttons, rows, chips, icon buttons, cards, links). Place it before the control's focus target.
  */
-fun Modifier.overlayOpener(): Modifier = this then OverlayOpenerElement
+public fun Modifier.overlayOpener(): Modifier = this then OverlayOpenerElement
 
 /**
  * Whether the controls composed here are openers ([overlayOpener]). A navigation's aren't: it opens no overlay, and
  * focus that sat there as one opened (the platform puts focus on the window's first control, the navigation, when the
- * focused one leaves) goes to the screen on view as it closes, never back to the navigation.
+ * focused one leaves) goes to the screen on view as it closes, never back to the navigation. A control picks up a
+ * change of it while attached.
  */
-val LocalOverlayOpeners = staticCompositionLocalOf { true }
+public val LocalOverlayOpeners: ProvidableCompositionLocal<Boolean> = compositionLocalOf { true }
 
 private data object OverlayOpenerElement : ModifierNodeElement<OpenerNode>() {
     override fun create() = OpenerNode()
@@ -231,6 +267,7 @@ internal class OpenerNode :
     FocusEventModifierNode,
     FocusRequesterModifierNode,
     CompositionLocalConsumerModifierNode,
+    ObserverModifierNode,
     TraversableNode {
     override val traverseKey: Any get() = OpenerKey
 
@@ -249,14 +286,14 @@ internal class OpenerNode :
     var place: ControlPlace? = null
         private set
 
-    // Each is fixed for the node's life: FocusHostBox's host, a screen's openers flag and a lazy item's pinnable
-    // container don't change under a control.
-    @Suppress("SuspiciousCompositionLocalModifierRead")
-    override fun onAttach() {
-        if (!currentValueOf(LocalOverlayOpeners)) return
-        host = currentValueOf(LocalFocusHost)
-        screen = (findNearestAncestor(ScreenAnchorKey) as? ScreenAnchorNode)?.screen
-        item = currentValueOf(LocalPinnableContainer)
+    // The host, the openers flag and the lazy item, read where the control is attached and again as they change there.
+    override fun onAttach() = onObservedReadsChanged()
+
+    override fun onObservedReadsChanged() = observeReads {
+        val opener = currentValueOf(LocalOverlayOpeners)
+        host = if (opener) currentValueOf(LocalFocusHost) else null
+        screen = if (opener) (findNearestAncestor(ScreenAnchorKey) as? ScreenAnchorNode)?.screen else null
+        item = if (opener) currentValueOf(LocalPinnableContainer) else null
     }
 
     override fun onFocusEvent(focusState: FocusState) {
@@ -332,7 +369,7 @@ internal class ControlPlace(val screen: ScreenFocus?, val item: PinnableContaine
  * Where focus goes back to once an overlay closes ([FocusHost.opener]): the element that had focus as it opened, by
  * its [key] where a screen's [memory] knows it, and as the [control] it is ([overlayOpener]) with its [place].
  */
-class FocusOpener internal constructor(
+public class FocusOpener internal constructor(
     private val memory: FocusMemory?,
     private val key: String?,
     private val control: OpenerNode?,
