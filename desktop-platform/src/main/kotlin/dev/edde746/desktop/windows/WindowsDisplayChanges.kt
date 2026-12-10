@@ -22,7 +22,6 @@ import java.lang.invoke.MethodType
 import java.nio.charset.StandardCharsets.UTF_16LE
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionException
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -33,8 +32,10 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * The constructor returns once that window is up, and throws [IllegalStateException] when Windows refuses the class or
  * the window. [close] destroys the window, unregisters its class and waits for the thread to end; once it returns no
- * callback runs. The callbacks run on that thread: hand the work off. What one throws goes to [log] and never reaches
- * Windows.
+ * callback runs. A pump that fails on its own destroys its window and unregisters its class on its thread too, and
+ * [close] then has nothing left to do. The window procedure's code is freed only once Windows has let go of its class;
+ * when it won't, it stays allocated (logged). The callbacks run on that thread: hand the work off. What one throws goes
+ * to [log] and never reaches Windows.
  */
 public class WindowsDisplayChanges(
     onResume: () -> Unit,
@@ -51,7 +52,11 @@ public class WindowsDisplayChanges(
     private val arena = Arena.ofShared()
     private val windowProc = procedure.stub(arena)
     private val created = CompletableFuture<MemorySegment>()
-    private val closed = AtomicBoolean()
+    private var closed = false
+
+    /** A registered class still refers to [windowProc]; the window's thread's. */
+    private var procedureInUse = false
+
     private val thread = Thread(::run, "display-changes").apply { isDaemon = true; start() }
 
     private val window: MemorySegment = try {
@@ -61,12 +66,19 @@ public class WindowsDisplayChanges(
         throw e.cause ?: e
     }
 
-    /** Stops listening: the window and its class go, and the thread ends. Called from a callback, it doesn't wait. */
+    /**
+     * Stops listening: the window and its class go, and the thread ends. Called from a callback, it doesn't wait. When
+     * Windows refuses the request while the window is still up, it throws [IllegalStateException] and a later call tries
+     * again.
+     */
     override fun close() {
-        if (!closed.compareAndSet(false, true)) return
-        // A window is destroyed on its own thread: WM_CLOSE asks it there (DefWindowProc destroys it, and WM_DESTROY
-        // ends the pump).
-        check(Api.postMessageW.int(window, WM_CLOSE, 0L, 0L) != 0) { "PostMessageW(WM_CLOSE) failed" }
+        synchronized(this) {
+            if (closed) return
+            // A window is destroyed on its own thread: WM_CLOSE asks it there (DefWindowProc destroys it, and WM_DESTROY
+            // ends the pump). A pump that already ended took its window down itself.
+            check(Api.postMessageW.int(window, WM_CLOSE, 0L, 0L) != 0 || !thread.isAlive) { "PostMessageW(WM_CLOSE) failed" }
+            closed = true
+        }
         if (Thread.currentThread() != thread) thread.join()
     }
 
@@ -76,7 +88,7 @@ public class WindowsDisplayChanges(
         } catch (e: Throwable) {
             if (!created.completeExceptionally(e)) log.w(TAG, e) { "the display change window failed" }
         } finally {
-            arena.close()
+            if (!procedureInUse) arena.close() else log.w(TAG) { "Windows kept the window class: its window procedure stays allocated" }
         }
     }
 
@@ -92,19 +104,35 @@ public class WindowsDisplayChanges(
         if (Api.registerClassExW.invokeWithArguments(state, wc) as Short == 0.toShort()) {
             throw IllegalStateException("RegisterClassExW failed: error ${Api.lastError(state)}")
         }
+        procedureInUse = true
+        var hwnd = MemorySegment.NULL
+        var quit = false
         try {
-            val hwnd = Api.createWindowExW.invokeWithArguments(
+            hwnd = Api.createWindowExW.invokeWithArguments(
                 state, 0, className, className, 0, 0, 0, 0, 0, MemorySegment.NULL, MemorySegment.NULL, instance, MemorySegment.NULL,
             ) as MemorySegment
             if (hwnd.address() == 0L) throw IllegalStateException("CreateWindowExW failed: error ${Api.lastError(state)}")
             created.complete(hwnd)
             val msg = a.allocate(48) // MSG
-            // 0 once WM_QUIT comes, -1 on a failure.
-            while (Api.getMessageW.int(msg, MemorySegment.NULL, 0, 0) > 0) {
-                Api.dispatchMessageW.invokeWithArguments(msg)
+            while (true) {
+                // 0 once WM_QUIT comes (the window is destroyed), -1 on a failure.
+                when (Api.getMessageW.invokeWithArguments(state, msg, MemorySegment.NULL, 0, 0) as Int) {
+                    0 -> {
+                        quit = true
+                        break
+                    }
+                    -1 -> throw IllegalStateException("GetMessageW failed: error ${Api.lastError(state)}")
+                    else -> Api.dispatchMessageW.invokeWithArguments(msg)
+                }
             }
         } finally {
-            Api.unregisterClassW.int(className, instance)
+            procedureInUse = !tearDown(
+                windowLeft = !quit && hwnd.address() != 0L && Api.isWindow.int(hwnd) != 0,
+                destroy = { Api.destroyWindow.invokeWithArguments(state, hwnd) as Int != 0 },
+                unregister = { Api.unregisterClassW.invokeWithArguments(state, className, instance) as Int != 0 },
+                lastError = { Api.lastError(state) },
+                log = log,
+            )
         }
     }
 
@@ -119,13 +147,15 @@ public class WindowsDisplayChanges(
 
         val defWindowProcW: MethodHandle = user32.bind("DefWindowProcW", FunctionDescriptor.of(JAVA_LONG, ADDRESS, JAVA_INT, JAVA_LONG, JAVA_LONG))
         val registerClassExW: MethodHandle = user32.bind("RegisterClassExW", FunctionDescriptor.of(JAVA_SHORT, ADDRESS), lastError)
-        val unregisterClassW: MethodHandle = user32.bind("UnregisterClassW", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS))
+        val unregisterClassW: MethodHandle = user32.bind("UnregisterClassW", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS), lastError)
+        val destroyWindow: MethodHandle = user32.bind("DestroyWindow", FunctionDescriptor.of(JAVA_INT, ADDRESS), lastError)
+        val isWindow: MethodHandle = user32.bind("IsWindow", FunctionDescriptor.of(JAVA_INT, ADDRESS))
         val createWindowExW: MethodHandle = user32.bind(
             "CreateWindowExW",
             FunctionDescriptor.of(ADDRESS, JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS),
             lastError,
         )
-        val getMessageW: MethodHandle = user32.bind("GetMessageW", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT))
+        val getMessageW: MethodHandle = user32.bind("GetMessageW", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT), lastError)
         val dispatchMessageW: MethodHandle = user32.bind("DispatchMessageW", FunctionDescriptor.of(JAVA_LONG, ADDRESS))
         val postMessageW: MethodHandle = user32.bind("PostMessageW", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_LONG, JAVA_LONG))
         val postQuitMessage: MethodHandle = user32.bind("PostQuitMessage", FunctionDescriptor.ofVoid(JAVA_INT))
@@ -139,6 +169,18 @@ public class WindowsDisplayChanges(
         /** Numbers each instance's window class, so no instance's window gets another's window procedure. */
         val classes = AtomicInteger()
     }
+}
+
+/**
+ * The end of a display change window's pump, on its thread: a window still up ([windowLeft]: the pump failed before
+ * WM_QUIT) is destroyed first, then the class is unregistered. True once the class is gone, so its window procedure may
+ * be freed; a refusal of either is logged with [lastError].
+ */
+internal fun tearDown(windowLeft: Boolean, destroy: () -> Boolean, unregister: () -> Boolean, lastError: () -> Int, log: DesktopLog): Boolean {
+    if (windowLeft && !destroy()) log.w("display") { "DestroyWindow failed: error ${lastError()}" }
+    if (unregister()) return true
+    log.w("display") { "UnregisterClassW failed: error ${lastError()}" }
+    return false
 }
 
 /**
