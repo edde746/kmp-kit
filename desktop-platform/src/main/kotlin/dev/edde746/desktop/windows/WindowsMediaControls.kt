@@ -116,7 +116,7 @@ public class WindowsMediaControls(
     }
 
     override fun close() {
-        commands.detach()
+        commands.close()
         fetches.cancel()
         val queued = thread.offer {
             try {
