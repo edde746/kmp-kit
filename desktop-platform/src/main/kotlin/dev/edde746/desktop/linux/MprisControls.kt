@@ -149,13 +149,20 @@ internal class MprisControls(
         if (!commands.close()) return
         fetches.cancel()
         val queued = thread.offer {
-            artwork.clear()
+            // Each cleanup on its own: an artwork that can't go (its runtime directory already gone) still lets the
+            // player leave the bus.
             try {
-                connection?.close()
+                artwork.clear()
             } catch (e: Exception) {
-                log.w(TAG, e) { "MPRIS connection close failed" }
+                log.w(TAG, e) { "MPRIS artwork cleanup failed" }
+            } finally {
+                try {
+                    connection?.close()
+                } catch (e: Exception) {
+                    log.w(TAG, e) { "MPRIS connection close failed" }
+                }
+                connection = null
             }
-            connection = null
         }
         if (!queued) return
         thread.shutdown()
