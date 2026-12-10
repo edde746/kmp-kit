@@ -6,6 +6,7 @@ import dev.edde746.trackers.TrackerCredentials
 import dev.edde746.trackers.TrackerException
 import dev.edde746.trackers.TrackerService
 import io.ktor.client.HttpClient
+import kotlinx.coroutines.Job
 import io.ktor.client.plugins.expectSuccess
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareRequest
@@ -46,7 +47,8 @@ import kotlinx.serialization.json.JsonObject
  * far more than a server refreshing tokens); a longer one fails as [TrackerException.Network].
  *
  * Requests go through the app's [http] client as it is configured; a request that must not follow redirects goes
- * through a client of its own on the same engine, closed when it is answered, so the library never keeps a client.
+ * through that client's configuration (default request, plugins, engine) with redirects off: one derived client, made
+ * on first use and closed when the app closes [http], so it closes the engine exactly when the app's client would.
  * Every request names the app as [userAgent], where there is one (Simkl and MDBList ask apps to).
  *
  * Logs carry the service, method, path and status only: never a query string, header or body.
@@ -59,6 +61,13 @@ internal class TrackerHttp(
     private val userAgent: String? = null,
     val log: Log = Log(dev.edde746.trackers.TrackerLogger.NONE),
 ) {
+    /** [http]'s configuration without following redirects; see the class's KDoc for its lifetime. */
+    private val noRedirects: HttpClient by lazy {
+        http.config { followRedirects = false }.also { derived ->
+            http.coroutineContext[Job]?.invokeOnCompletion { derived.close() }
+        }
+    }
+
     /** What a 401 on an authenticated request means for the service's tokens. */
     enum class Unauthorized {
         /** Refresh the token once for every caller at a time, then retry once (Trakt, Simkl, MDBList, MyAnimeList). */
@@ -189,12 +198,7 @@ internal class TrackerHttp(
         require(method in METHODS) { "unsupported HTTP method ${method.value}" }
         val started = timeSource.markNow()
         val response = try {
-            if (followRedirects) {
-                request(http, method, url, headers, body, bearer, timeout)
-            } else {
-                // The app's client keeps its own redirect rule; this request's client shares its engine (not closed with it).
-                HttpClient(http.engine) { this.followRedirects = false }.use { request(it, method, url, headers, body, bearer, timeout) }
-            }
+            request(if (followRedirects) http else noRedirects, method, url, headers, body, bearer, timeout)
         } catch (e: CancellationException) {
             throw e
         } catch (e: TrackerException) {
