@@ -196,6 +196,17 @@ class SimklClientTest {
         assertNull(provider(ScriptedService(this) { Answer(401) }).signIn.account(TrackerSession("simkl_at_old", createdAt = 1)))
     }
 
+    /** An app tells a re-sign-in from an account switch by the id: a missing one must read as missing. */
+    @Test
+    fun aNullOrBlankAccountIdIsNoId() = runTest {
+        suspend fun account(answer: String) = provider(ScriptedService(this) { json(answer) }).signIn.account(TrackerSession("simkl_at_1", createdAt = 1))
+        assertEquals(SignedInAccount("carol", null), account("""{"user":{"name":"carol"},"account":{"id":null}}"""))
+        assertEquals(SignedInAccount("carol", null), account("""{"user":{"name":"carol"},"account":{"id":" "}}"""))
+        assertEquals(SignedInAccount(null, "abc"), account("""{"user":{},"account":{"id":"abc"}}"""))
+        assertNull(account("""{"user":{},"account":{"id":null}}"""))
+        assertNull(account("""{"user":{"name":""}}"""))
+    }
+
     @Test
     fun theCodeRequestNamesTheAppAndPromisesNoPrefill() = runTest {
         val service = ScriptedService(this) { json("""{"device_code":"dev-code","user_code":"BDWP-HQPK","verification_uri":"https://simkl.com/pin"}""") }
