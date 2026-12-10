@@ -58,8 +58,17 @@ class HitTargetTest {
         assertEquals(40f, control.height)
     }
 
-    /** A 40 dp control with a [HitTarget] between two spacers, in a window whose input is [input]. */
-    private fun ComposeUiTest.controls(input: PrimaryInput) = setContent {
+    /** Where the app provides no input, the desktop's is the pointer: a small control keeps its drawn bounds. */
+    @Test
+    fun onTheDesktopWithoutAProvidedInputASmallControlKeepsItsDrawnBounds() = runSkikoComposeUiTest(size = Size(400f, 400f), density = Density(2f)) {
+        controls(null)
+        val control = dp(hasClickAction())
+        assertEquals(40f, control.width)
+        assertEquals(40f, control.height)
+    }
+
+    /** A 40 dp control with a [HitTarget] between two spacers, in a window whose input is [input] (null: the platform's). */
+    private fun ComposeUiTest.controls(input: PrimaryInput?) = setContent {
         CompositionLocalProvider(LocalPrimaryInput provides input) {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
