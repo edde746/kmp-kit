@@ -103,6 +103,10 @@ public class MalProvider internal constructor(
  * answer throws (a 429 as [TrackerException.RateLimited], though MyAnimeList documents no limit).
  */
 internal class MalApi(private val http: TrackerHttp, private val credentials: TrackerCredentials) {
+    init {
+        http.requireAccount(credentials)
+    }
+
     val log get() = http.log
 
     suspend fun get(pathAndQuery: String): TrackerHttp.Response =

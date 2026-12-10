@@ -16,6 +16,9 @@ import kotlinx.serialization.json.JsonObject
  * its `?` (`query=dune&limit=10`). A path that isn't relative to the base, or that carries a query, a fragment or a `.`
  * or `..` segment, is refused with [IllegalArgumentException] before any request, as is a query with a fragment.
  *
+ * A provider's `client(credentials)` refuses another service's account with [IllegalArgumentException], before any
+ * request: its token would go to the wrong service.
+ *
  * Any 2xx answers. Anything else throws as the library's own requests do: [TrackerException.RateLimited] for a 429
  * (and Simkl's refusals), [TrackerException.Api] with the status otherwise, [TrackerException.Auth] when the session is
  * dead, [TrackerException.Network] on a timeout or transport failure.

@@ -21,7 +21,11 @@ public interface TrackerProvider {
     /** `null` when the service's tokens don't refresh (AniList's last a year, then the user signs in again). */
     public val refresher: TokenRefresher?
 
-    /** The write side of the account behind [credentials]. A new instance per connection (see [Tracker]). */
+    /**
+     * The write side of the account behind [credentials]. A new instance per connection (see [Tracker]).
+     *
+     * @throws IllegalArgumentException when [credentials] are another service's account.
+     */
     public fun tracker(credentials: TrackerCredentials): Tracker
 
     /** Revokes [session] at the service on disconnect, where it can be. Best effort: failures are logged, never thrown. */

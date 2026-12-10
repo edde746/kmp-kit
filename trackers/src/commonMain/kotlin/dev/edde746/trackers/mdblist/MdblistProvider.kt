@@ -144,6 +144,10 @@ public class MdblistProvider internal constructor(
  * form, so credentials never enter a URL. The scrobble endpoints answer 201, the sync endpoints 200.
  */
 internal class MdblistApi(private val http: TrackerHttp, private val credentials: TrackerCredentials) {
+    init {
+        http.requireAccount(credentials)
+    }
+
     val log get() = http.log
 
     suspend fun get(path: String): TrackerHttp.Response =

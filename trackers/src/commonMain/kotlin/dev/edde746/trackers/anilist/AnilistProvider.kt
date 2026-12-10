@@ -102,6 +102,10 @@ public class AnilistProvider internal constructor(
  * "none". A 401 signs the account out; a 429 is rate limited with `Retry-After` (docs.anilist.co/guide/rate-limiting).
  */
 internal class AnilistApi(private val http: TrackerHttp, private val credentials: TrackerCredentials) {
+    init {
+        http.requireAccount(credentials)
+    }
+
     val log get() = http.log
 
     /** The `data` object of [query]'s answer; an answer without one is [ApiFailureCategory.UNREADABLE]. */

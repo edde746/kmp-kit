@@ -356,6 +356,10 @@ internal class SimklApi(
     private val clientIdFor: (String?) -> String,
     private val app: TrackerApp,
 ) {
+    init {
+        http.requireAccount(credentials)
+    }
+
     val log get() = http.log
 
     suspend fun get(path: String, query: String = ""): TrackerHttp.Response = main(HttpMethod.Get, path, query, null)
