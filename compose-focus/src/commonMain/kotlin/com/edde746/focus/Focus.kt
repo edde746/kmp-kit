@@ -5,20 +5,20 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.CompositionLocal
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
@@ -40,8 +40,10 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.ObserverModifierNode
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.node.observeReads
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -51,27 +53,27 @@ import kotlinx.coroutines.launch
 
 /**
  * Focus on artwork (posters, thumbnails, avatars) for keyboard, D-pad and remote users: a ring drawn exactly on the
- * element's own [shape] (inside its bounds, no gap), [FocusLook.ring] wide, and where focus grows a scale-up
+ * element's own [shape] (inside its bounds, no gap), [FocusLook.ring] wide, and where artwork grows a scale-up
  * ([FocusLook.artworkScale]). Place it before the element's focus target (`clickable`, `focusable`) so it sees that
  * target's focus. Keep the element's ancestors from clipping the growth ([FocusLook.reach]; lists pad their content for
  * it). Drawn only while focus shows ([isFocusVisible]): not after a tap (Android's touch mode) or a mouse click.
  */
-fun Modifier.focusRing(shape: Shape = RoundedCornerShape(12.dp)): Modifier = this then FocusIndicationElement(shape, FocusStyle.ARTWORK)
+public fun Modifier.focusRing(shape: Shape = RoundedCornerShape(12.dp)): Modifier = this then FocusIndicationElement(shape, FocusStyle.ARTWORK)
 
 /**
  * [focusRing] on artwork inside a larger focus target (an avatar in a clickable tile): drawn while [focused], the
  * target's focus (from its interaction source).
  */
-fun Modifier.focusRing(shape: Shape, focused: Boolean): Modifier = this then FocusIndicationElement(shape, FocusStyle.ARTWORK, focused)
+public fun Modifier.focusRing(shape: Shape, focused: Boolean): Modifier = this then FocusIndicationElement(shape, FocusStyle.ARTWORK, focused)
 
 /**
- * Focus on a control (a button or a row) whose own fill shows focus (it turns a focused fill of its own): where focus
- * grows a scale-up ([FocusLook.controlScale], by at most [MaxFocusGrowth] on each side) unless [grows] is false (a row of
+ * Focus on a control (a button or a row) whose own fill shows focus (it turns a focused fill of its own): where controls
+ * grow a scale-up ([FocusLook.controlScale], by at most [MaxFocusGrowth] on each side) unless [grows] is false (a row of
  * a list). With [ring] (a control whose resting fill already is the focused fill: a primary button) a ring just outside
  * the element marks focus as well, in [FocusLook.ringColor]. Chips keep their size instead ([focusInset]). Place it
  * before the focus target.
  */
-fun Modifier.focusGrowth(shape: Shape, ring: Boolean = false, grows: Boolean = true): Modifier =
+public fun Modifier.focusGrowth(shape: Shape, ring: Boolean = false, grows: Boolean = true): Modifier =
     this then FocusIndicationElement(shape, if (ring) FocusStyle.CONTROL_RING else FocusStyle.CONTROL, grows = grows)
 
 /**
@@ -80,10 +82,13 @@ fun Modifier.focusGrowth(shape: Shape, ring: Boolean = false, grows: Boolean = t
  * fill the control shows focus in, so the ring reads on it, also on a control resting in that fill (a selected chip).
  * Place it before the focus target.
  */
-fun Modifier.focusInset(shape: Shape): Modifier = this then FocusIndicationElement(shape, FocusStyle.CONTROL_INSET, grows = false)
+public fun Modifier.focusInset(shape: Shape): Modifier = this then FocusIndicationElement(shape, FocusStyle.CONTROL_INSET, grows = false)
 
 /**
- * How focus looks ([focusRing], [focusGrowth], [focusInset]) in the window at hand ([LocalFocusLook]).
+ * How focus looks ([focusRing], [focusGrowth], [focusInset]) in the window at hand ([LocalFocusLook]). Artwork and
+ * controls grow on their own: a look can grow artwork and leave controls at their size, or the other way round. A look
+ * provided anew while an element has focus (the window turned into a 10-foot view, motion reduced) applies to that
+ * element at once.
  *
  * @param ring the width of the focus ring.
  * @param artworkScale how much focused artwork grows ([focusRing]); 1: it doesn't.
@@ -93,33 +98,58 @@ fun Modifier.focusInset(shape: Shape): Modifier = this then FocusIndicationEleme
  *   content colour, so the ring follows what it sits on (white over a video).
  * @param insetRingColor the colour of the ring inside a control ([focusInset]): the content colour of the fill a
  *   focused control takes.
+ * @param animate whether an element grows and shrinks over a few frames as focus comes and goes; false (the user asked
+ *   for reduced motion, or a device too slow to draw each frame) jumps to the grown size at once.
  */
 @Immutable
-data class FocusLook(
-    val ring: Dp = 2.dp,
-    val artworkScale: Float = 1f,
-    val controlScale: Float = 1f,
-    val ringColor: CompositionLocal<Color> = LocalFocusRingColor,
-    val insetRingColor: Color = Color.White,
+public class FocusLook(
+    public val ring: Dp = 2.dp,
+    public val artworkScale: Float = 1f,
+    public val controlScale: Float = 1f,
+    public val ringColor: CompositionLocal<Color> = LocalFocusRingColor,
+    public val insetRingColor: Color = Color.White,
+    public val animate: Boolean = true,
 ) {
-    /** Whether focused elements grow. */
-    val grows: Boolean get() = controlScale > 1f
-
     /**
-     * How far a focused element's indication reaches beyond its bounds at most (the growth, then a control's outside
-     * ring): the room to keep between the element and its neighbours or a clipping ancestor, so nothing covers or cuts
-     * it.
+     * How far a focused element's indication reaches beyond its bounds at most, of all the looks: grown artwork, whose
+     * ring lies inside it, and a control's growth with the ring just outside it. The room to keep between an element
+     * and its neighbours or a clipping ancestor, so nothing covers or cuts it.
      */
-    val reach: Dp get() = (if (grows) MaxFocusGrowth else 0.dp) + RingGap + ring
+    public val reach: Dp
+        get() {
+            val artwork = if (artworkScale > 1f) MaxFocusGrowth else 0.dp
+            val control = (if (controlScale > 1f) MaxFocusGrowth else 0.dp) + RingGap + ring
+            return maxOf(artwork, control)
+        }
+
+    override fun equals(other: Any?): Boolean =
+        other is FocusLook && ring == other.ring && artworkScale == other.artworkScale && controlScale == other.controlScale &&
+            ringColor == other.ringColor && insetRingColor == other.insetRingColor && animate == other.animate
+
+    override fun hashCode(): Int {
+        var result = ring.hashCode()
+        result = 31 * result + artworkScale.hashCode()
+        result = 31 * result + controlScale.hashCode()
+        result = 31 * result + ringColor.hashCode()
+        result = 31 * result + insetRingColor.hashCode()
+        result = 31 * result + animate.hashCode()
+        return result
+    }
+
+    override fun toString(): String =
+        "FocusLook(ring=$ring, artworkScale=$artworkScale, controlScale=$controlScale, insetRingColor=$insetRingColor, animate=$animate)"
 }
 
 /** The window's [FocusLook]: the app provides it with its sizes and colours. */
-val LocalFocusLook = staticCompositionLocalOf { FocusLook() }
+public val LocalFocusLook: ProvidableCompositionLocal<FocusLook> = compositionLocalOf { FocusLook() }
 
 /** [FocusLook.ringColor]'s default: a ring colour an app sets in one place instead of a theme's content colour. */
-val LocalFocusRingColor = compositionLocalOf { Color.Black }
+public val LocalFocusRingColor: ProvidableCompositionLocal<Color> = compositionLocalOf { Color.Black }
 
 private enum class FocusStyle { ARTWORK, CONTROL, CONTROL_RING, CONTROL_INSET }
+
+/** How much an element of [style] grows where focused, in [this] look. */
+private fun FocusLook.scaleOf(style: FocusStyle): Float = if (style == FocusStyle.ARTWORK) artworkScale else controlScale
 
 /**
  * The most a focused element grows on each side: a wide row (a setting, a recent search) grown by the whole scale would
@@ -143,6 +173,7 @@ private data class FocusIndicationElement(
         node.style = style
         node.grows = grows
         external?.let { node.focusChanged(it) }
+        node.retarget(snap = false)
         node.invalidateDraw()
     }
 }
@@ -151,9 +182,13 @@ private class FocusIndicationNode(var shape: Shape, var style: FocusStyle, var g
     Modifier.Node(),
     FocusEventModifierNode,
     DrawModifierNode,
+    ObserverModifierNode,
     CompositionLocalConsumerModifierNode {
     private var focused = false
     private var external = false
+
+    // The look, as last read while attached; observed, so a look provided anew while focused applies at once.
+    private var look = FocusLook()
 
     // 0 → 1 as the element takes focus: how much of its growth is drawn.
     private val grown = Animatable(0f)
@@ -165,21 +200,43 @@ private class FocusIndicationNode(var shape: Shape, var style: FocusStyle, var g
     /** The focus of a target elsewhere (the tile around this artwork). */
     fun focusChanged(now: Boolean) {
         external = true
-        if (isAttached) update(now) else focused = now
+        update(now)
     }
 
-    // The look at attach only says whether an element focused already starts grown; [update] and draw read it anew.
-    @Suppress("SuspiciousCompositionLocalModifierRead")
+    // An element attached focused (composed with its tile focused) starts grown.
     override fun onAttach() {
-        if (focused && currentValueOf(LocalFocusLook).grows) coroutineScope.launch { grown.snapTo(1f) }
+        observeLook()
+        retarget(snap = true)
     }
+
+    override fun onObservedReadsChanged() {
+        observeLook()
+        retarget(snap = false)
+    }
+
+    private fun observeLook() = observeReads { look = currentValueOf(LocalFocusLook) }
 
     private fun update(now: Boolean) {
         if (now == focused) return
         focused = now
+        if (!isAttached) return
         invalidateDraw()
-        val target = if (now && currentValueOf(LocalFocusLook).grows) 1f else 0f
-        if (grown.targetValue != target) coroutineScope.launch { grown.animateTo(target, tween(durationMillis = 120)) }
+        retarget(snap = false)
+    }
+
+    /**
+     * Grows or shrinks to what focus and the look ask now. Snaps where [snap] (the element just attached), or where the
+     * look doesn't animate; a detached node (losing focus as it leaves) has nothing left to draw and starts over at
+     * [onAttach].
+     */
+    fun retarget(snap: Boolean) {
+        if (!isAttached) return
+        val target = if (focused && grows && look.scaleOf(style) > 1f) 1f else 0f
+        val jump = snap || !look.animate
+        if (grown.targetValue == target && (!jump || grown.value == target)) return
+        coroutineScope.launch {
+            if (jump) grown.snapTo(target) else grown.animateTo(target, tween(durationMillis = 120))
+        }
     }
 
     // The scale is drawn, not laid out: no layer (a layer would cull what is drawn outside the bounds), and the
@@ -187,8 +244,8 @@ private class FocusIndicationNode(var shape: Shape, var style: FocusStyle, var g
     override fun ContentDrawScope.draw() {
         val look = currentValueOf(LocalFocusLook)
         val visible = focusShown()
-        val scale = if (style == FocusStyle.ARTWORK) look.artworkScale else look.controlScale
-        val growth = if (visible && grows) min(scale - 1f, 2 * MaxFocusGrowth.toPx() / max(size.width, size.height)) else 0f
+        val scale = look.scaleOf(style)
+        val growth = if (visible && grows && scale > 1f) min(scale - 1f, 2 * MaxFocusGrowth.toPx() / max(size.width, size.height)) else 0f
         scale(1f + growth * grown.value) {
             this@draw.drawContent()
             if (!focused || style == FocusStyle.CONTROL || !visible) return@scale
@@ -212,16 +269,17 @@ private class FocusIndicationNode(var shape: Shape, var style: FocusStyle, var g
 /**
  * Remembers which element of a screen had focus, so it gets focus back when the user returns (Back from the next
  * screen restores the row they left from, a destination shown again the element it left). Survives the screen leaving
- * composition while its route stays on a stack (it is saveable); keys are the screen's own stable ids.
+ * composition while its route stays on a stack (it is saveable); keys are the screen's own stable ids. Elements join it
+ * with [rememberFocus]; it holds the keys of the elements on screen, and the one focused last.
  */
 @Stable
-class FocusMemory internal constructor(initial: String?) {
+public class FocusMemory internal constructor(initial: String?) {
     /** The key of the element that had focus last. */
-    var lastFocused: String? = initial
+    public var lastFocused: String? = initial
         private set
 
     /** The key of the element that has focus now, if one of this memory's has it. */
-    var focusedKey: String? = null
+    public var focusedKey: String? = null
         private set
 
     /**
@@ -234,7 +292,14 @@ class FocusMemory internal constructor(initial: String?) {
         private set
 
     /** The key of the element that has focus where the screen placed it ([placedKey]), if it has. */
-    val placedFocus: String? get() = focusedKey?.takeIf { it == placedKey }
+    internal val placedFocus: String? get() = focusedKey?.takeIf { it == placedKey }
+
+    /**
+     * Whether focus is on one of this memory's elements ([focusedKey]) because the screen put it there itself (its
+     * [RestoreFocus] fallback), and the user hasn't moved it, pressed, touched or scrolled the screen since: focus the
+     * screen may still move as its content arrives (a list keeping its top in view while rows come in above).
+     */
+    public val focusPlaced: Boolean get() = placedFocus != null
 
     /**
      * The user has taken the screen over with the pointer (a press, a touch, the wheel; [ScreenFocus]): focus the screen
@@ -258,7 +323,7 @@ class FocusMemory internal constructor(initial: String?) {
     internal var screen: ScreenFocus? = null
 
     /** The [FocusRequester] of the element under [key] ([rememberFocus] gives it to the element). */
-    fun requester(key: String): FocusRequester = requesters.getOrPut(key) { FocusRequester() }
+    internal fun requester(key: String): FocusRequester = requesters.getOrPut(key) { FocusRequester() }
 
     internal fun onFocusChanged(key: String): (FocusState) -> Unit = callbacks.getOrPut(key) { { onFocusChanged(key, it.isFocused) } }
 
@@ -301,8 +366,11 @@ class FocusMemory internal constructor(initial: String?) {
     /** The screen's element focus falls back on ([RestoreFocus]'s fallback: a grid's first card). */
     internal var fallback: String? = null
 
-    /** Moves focus to the element under [key]; false when it is gone. */
-    fun focus(key: String): Boolean = requesters[key]?.requestFocus() == true
+    /** Whether focus may go back to the remembered element under a key ([RestoreFocus]'s `remembered`). */
+    internal var remembered: (String) -> Boolean = { true }
+
+    /** Moves focus to the element under [key]; false when none is attached under it, or it can't take focus. */
+    public fun focus(key: String): Boolean = requesters[key]?.requestFocus() == true
 
     /** Moves focus to the element under [key] as the screen's own choice ([placedKey]); false when it is gone. */
     internal fun place(key: String): Boolean {
@@ -312,11 +380,11 @@ class FocusMemory internal constructor(initial: String?) {
     }
 
     /**
-     * Moves focus to the remembered element, or to [fallback] when there is none or it is gone (focus the screen
-     * placed: [placedKey]); true if it moved.
+     * Moves focus to the remembered element, or to [fallback] when there is none, it is gone or it may not take focus
+     * back now ([RestoreFocus]'s `remembered`; focus the screen placed: [focusPlaced]); true if it moved.
      */
-    fun restore(fallback: String? = null): Boolean {
-        lastFocused?.let { key -> if (requesters[key]?.requestFocus() == true) return true }
+    public fun restore(fallback: String? = null): Boolean {
+        lastFocused?.takeIf(remembered)?.let { key -> if (requesters[key]?.requestFocus() == true) return true }
         if (fallback == null || requesters[fallback]?.requestFocus() != true) return false
         placedKey = fallback
         return true
@@ -336,7 +404,7 @@ class FocusMemory internal constructor(initial: String?) {
  * element.
  */
 @Composable
-fun rememberFocusMemory(): FocusMemory {
+public fun rememberFocusMemory(): FocusMemory {
     val memory = rememberSaveable(saver = FocusMemory.saver) { FocusMemory(null) }
     val host = LocalFocusHost.current
     val screen = LocalScreenFocus.current
@@ -356,10 +424,13 @@ fun rememberFocusMemory(): FocusMemory {
 /**
  * Makes this element's focus part of [memory] under [key]. Place it before the element's focus target. The memory keeps
  * the key while the element is attached, and after that only while it is the one focused last.
+ *
+ * [requester], where given, is the element's own: for an element the screen also points at elsewhere (a group's
+ * [focusEntry], a focus restorer's fallback, a neighbour's `focusProperties`). Else the memory gives the element one.
  */
-fun Modifier.rememberFocus(memory: FocusMemory, key: String): Modifier {
-    val requester = memory.requester(key)
-    return focusRequester(requester).onFocusChanged(memory.onFocusChanged(key)) then FocusKeyElement(memory, key, requester)
+public fun Modifier.rememberFocus(memory: FocusMemory, key: String, requester: FocusRequester? = null): Modifier {
+    val own = requester ?: memory.requester(key)
+    return focusRequester(own).onFocusChanged(memory.onFocusChanged(key)) then FocusKeyElement(memory, key, own)
 }
 
 /** Tells [memory] while an element under [key] is attached ([FocusMemory.attach], [FocusMemory.detach]). */
@@ -394,30 +465,37 @@ private class FocusKeyNode(private var memory: FocusMemory, private var key: Str
  * none in touch mode until it is on screen whole (a grid's first card): focus taken after a click or a tap never
  * scrolls the page. An overlay closing over an element that is gone gives focus to [fallback] too. On the desktop,
  * where an arrow key reaches nothing while nothing has focus (Compose moves focus with Tab only), a screen coming back
- * after a click with nothing in the app focused holds focus itself, unseen ([ScreenFocus.hold]): the first arrow key
+ * after a click with nothing in the app focused holds focus itself, unseen ([ScreenFocus]): the first arrow key
  * takes it to the remembered element, as Android's first key out of touch mode does.
  *
  * A screen that comes on view while another screen has focus (pushed over it, or popped back to) takes focus at once,
- * holding it itself until its content is [ready] ([HoldsFocusOnView]).
+ * holding it itself until its content is [ready].
  *
- * Focus a key took out of the screen since it came on view ([ScreenFocus.keyExits]: the user walked to the navigation
- * while the screen's content was on its way) stays where the user put it while it is outside the screen: on a slow TV
- * box a screen's content can arrive seconds after Back, while the remote already walks the navigation.
+ * Focus a key took out of the screen since it came on view (the user walked to the navigation while the screen's
+ * content was on its way) stays where the user put it while it is outside the screen: on a slow TV box a screen's
+ * content can arrive seconds after Back, while the remote already walks the navigation.
  *
  * A screen's content arrives in any order (rows from several sources, a page's secondary actions after its title), so
- * [fallback] can change after focus came to it. Focus the screen placed itself ([FocusMemory.placedKey]: before the
+ * [fallback] can change after focus came to it. Focus the screen placed itself ([FocusMemory.focusPlaced]: before the
  * user moved it, pressed, touched or scrolled the screen) follows to the new [fallback], as if the content had come in
  * order; left where it was, it would sit below what came above it (the first press would walk through it), or on a
  * secondary action while the main one came.
  *
  * Lazily composed items (a list's rows, a shelf's cards inside a row) can take several frames to attach, more so while
- * the window isn't in front, so it asks once per frame until an element takes focus, for up to [FOCUS_RETRY_FRAMES]
- * frames. Without that, a screen could open with nothing focused, and the arrow keys and the D-pad would do nothing.
+ * the window isn't in front, so it asks once per frame until an element takes focus, for about two seconds. Without
+ * that, a screen could open with nothing focused, and the arrow keys and the D-pad would do nothing.
+ *
+ * [remembered] says whether focus may go back to the remembered element under a key now; one it may not gives way to
+ * [fallback] (a row of a server since removed; a search field while results show, where focus would raise the keyboard
+ * over them).
  */
 @Composable
-fun RestoreFocus(memory: FocusMemory, ready: Boolean, fallback: String?) {
+public fun RestoreFocus(memory: FocusMemory, ready: Boolean, fallback: String?, remembered: (String) -> Boolean = { true }) {
     val currentFallback by rememberUpdatedState(fallback)
-    SideEffect { memory.fallback = fallback }
+    SideEffect {
+        memory.fallback = fallback
+        memory.remembered = remembered
+    }
     val inputMode = LocalInputModeManager.current
     val screen = LocalScreenFocus.current
     val onView by remember(screen) { derivedStateOf { screen?.onView?.invoke() != false } }
@@ -482,20 +560,20 @@ private fun HoldsFocusOnView(screen: ScreenFocus?, onView: Boolean) {
 }
 
 /**
- * Once per [key], moves focus into the group [requester] is on (to its first element that can take focus): for a pane
- * that replaces the element that had focus (a settings section pushed over the list), where a remote would otherwise
- * find focus back in the navigation. A screen pushed over the one that has focus holds it meanwhile
- * ([HoldsFocusOnView]). Asks once per frame until an element takes it, for up to [FOCUS_RETRY_FRAMES] frames (the
- * pane's content may still be loading). Not in touch mode, where Android focuses nothing.
+ * Once per [key] while [ready], moves focus into the group [requester] is on (to its first element that can take
+ * focus): for a pane that replaces the element that had focus (a settings section pushed over the list), where a remote
+ * would otherwise find focus back in the navigation. A screen pushed over the one that has focus holds it meanwhile, its
+ * content still loading ([ready] false: nothing for [requester] yet). Asks once per frame until an element takes it,
+ * for about two seconds. Not in touch mode, where Android focuses nothing.
  */
 @Composable
-fun FocusInto(requester: FocusRequester, key: Any?) {
+public fun FocusInto(requester: FocusRequester, key: Any?, ready: Boolean = true) {
     val inputMode = LocalInputModeManager.current
     val screen = LocalScreenFocus.current
     val onView by remember(screen) { derivedStateOf { screen?.onView?.invoke() != false } }
     HoldsFocusOnView(screen, onView)
-    LaunchedEffect(key) {
-        if (inputMode.inputMode == InputMode.Touch) return@LaunchedEffect
+    LaunchedEffect(key, ready) {
+        if (!ready || inputMode.inputMode == InputMode.Touch) return@LaunchedEffect
         repeat(FOCUS_RETRY_FRAMES) {
             withFrameNanos { }
             if (requester.requestFocus()) return@LaunchedEffect
@@ -509,11 +587,11 @@ fun FocusInto(requester: FocusRequester, key: Any?) {
  * asked for ([RestoreFocus], a card's own request) or moved to with the arrow keys, so a key pressed meanwhile never
  * lands on it; focus already in it stays until the screen on view takes it.
  */
-fun Modifier.focusGate(open: () -> Boolean): Modifier =
+public fun Modifier.focusGate(open: () -> Boolean): Modifier =
     focusProperties { onEnter = { if (!open()) cancelFocusChange() } }.focusGroup()
 
 /** The focus moves of the arrow keys and a D-pad. */
-val DirectionalMoves = setOf(FocusDirection.Left, FocusDirection.Right, FocusDirection.Up, FocusDirection.Down)
+internal val DirectionalMoves = setOf(FocusDirection.Left, FocusDirection.Right, FocusDirection.Up, FocusDirection.Down)
 
 /**
  * Makes this element a focus group that an arrow key's or a D-pad's move enters on the element that had focus in it
@@ -523,11 +601,19 @@ val DirectionalMoves = setOf(FocusDirection.Left, FocusDirection.Right, FocusDir
  * for an element in the group, and Tab, go where they would. The group competes as one rectangle in a move's search.
  */
 @Composable
-fun Modifier.focusEntry(entry: FocusRequester?): Modifier {
+public fun Modifier.focusEntry(entry: FocusRequester?): Modifier = focusEntry { entry?.requestFocus() == true }
+
+/** [focusEntry] whose entry is [memory]'s element under [key] ([rememberFocus]); null: none. */
+@Composable
+public fun Modifier.focusEntry(memory: FocusMemory, key: String?): Modifier = focusEntry { key != null && memory.focus(key) }
+
+@Composable
+private fun Modifier.focusEntry(enter: () -> Boolean): Modifier {
     val group = remember { FocusRequester() }
+    val current by rememberUpdatedState(enter)
     return focusRequester(group).focusProperties {
         onExit = { group.saveFocusedChild() }
-        onEnter = { if (requestedFocusDirection in DirectionalMoves && !group.restoreFocusedChild()) entry?.requestFocus() }
+        onEnter = { if (requestedFocusDirection in DirectionalMoves && !group.restoreFocusedChild()) current() }
     }.focusGroup()
 }
 
@@ -535,4 +621,4 @@ fun Modifier.focusEntry(entry: FocusRequester?): Modifier {
  * How many frames focus is asked for while what should take it may not be composed yet ([RestoreFocus], [FocusInto],
  * [focusHome]): about two seconds.
  */
-const val FOCUS_RETRY_FRAMES = 120
+internal const val FOCUS_RETRY_FRAMES = 120
