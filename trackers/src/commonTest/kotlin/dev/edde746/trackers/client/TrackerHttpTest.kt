@@ -165,28 +165,36 @@ class TrackerHttpTest {
         assertTrue(failure.cause === cause)
     }
 
+    /** A server's error text reaches a log only as one of the OAuth codes; anything else, however code-like, is a label. */
     @Test
-    fun aDevicePollsUnknownErrorIsLoggedOnlyAsAPlainCode() = runTest {
+    fun aDevicePollsUnknownErrorIsLoggedOnlyAsAKnownCode() = runTest {
         val logger = RecordingLogger()
         val service = ScriptedService(this) { request ->
-            if (request.path == "/odd") json("""{"error":"weird_new_code"}""", 400) else json("""{"error":"bad ${canaries[2]}"}""", 400)
+            when (request.path) {
+                "/grant" -> json("""{"error":"invalid_grant"}""", 400)
+                "/odd" -> json("""{"error":"user_carol_at_example"}""", 400)
+                else -> json("""{"error":"bad ${canaries[2]}"}""", 400)
+            }
         }
         val http = service.http(TrackerService.SIMKL, logger = logger)
-        TokenAnswers.devicePoll(http, http.send(HttpMethod.Post, "https://api.example.com/odd"))
-        TokenAnswers.devicePoll(http, http.send(HttpMethod.Post, "https://api.example.com/token"))
+        for (path in listOf("/grant", "/odd", "/token")) TokenAnswers.devicePoll(http, http.send(HttpMethod.Post, "https://api.example.com$path"))
         val polls = logger.lines.filter { "device poll" in it }
-        assertEquals(2, polls.size)
-        assertTrue("weird_new_code" in polls[0], polls[0])
-        assertTrue("unrecognised" in polls[1], polls[1])
+        assertEquals(3, polls.size)
+        assertTrue("error invalid_grant" in polls[0], polls[0])
+        assertTrue("error unrecognised" in polls[1] && "carol" !in polls[1], polls[1])
+        assertTrue("error unrecognised" in polls[2], polls[2])
         assertFree(logger.lines.joinToString("\n"))
     }
 
+    /** A 429 throttles whatever its body says, and its Retry-After is kept. */
     @Test
     fun aThrottledPollWaitsItsRetryAfter() = runTest {
-        val service = ScriptedService(this) { Answer(429, "", mapOf("Retry-After" to "42")) }
-        val http = service.http(TrackerService.MDBLIST)
-        val poll = TokenAnswers.devicePoll(http, http.send(HttpMethod.Post, "https://api.example.com/token"))
-        assertEquals(42.seconds, (poll as dev.edde746.trackers.DevicePoll.SlowDown).retryAfter)
+        for (body in listOf("", """{"error":"authorization_pending"}""", """{"error":"slow_down"}""")) {
+            val service = ScriptedService(this) { Answer(429, body, mapOf("Retry-After" to "42")) }
+            val http = service.http(TrackerService.MDBLIST)
+            val poll = TokenAnswers.devicePoll(http, http.send(HttpMethod.Post, "https://api.example.com/token"))
+            assertEquals(42.seconds, (poll as dev.edde746.trackers.DevicePoll.SlowDown).retryAfter, body)
+        }
     }
 
     @Test
