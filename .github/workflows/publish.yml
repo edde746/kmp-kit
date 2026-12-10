@@ -1,9 +1,11 @@
 name: publish
 
-# Uploads every library to Maven Central (dev.edde746:<library>) for a tag v<version>, as one deployment that Central
-# validates and holds: it goes public with the Publish button on central.sonatype.com. Only a tag whose version is
-# gradle.properties' kit.version, on a commit of main whose ci run passed, gets that far, and only through the
-# `release` environment, which holds the Central credentials and the signing key and waits for a reviewer.
+# Uploads every library to Maven Central (dev.edde746:<library>) for a tag v<version>, as one signed, user-managed
+# deployment, and ends there: Central validates it after the upload and holds it, and it goes public only with the
+# Publish button on central.sonatype.com, once the release checklist in README.md (Releases) has found the deployment
+# this run logged VALIDATED and its files the ones listed below. Only a tag whose version is gradle.properties'
+# kit.version, on a commit of main whose ci run passed, gets that far, and only through the `release` environment,
+# which holds the Central credentials and the signing key and waits for a reviewer.
 on:
   push:
     tags:
@@ -73,6 +75,7 @@ jobs:
         run: ./gradlew publishToMavenLocal "-Dmaven.repo.local=$RUNNER_TEMP/m2"
       - name: Build the consumers of the staged publications
         run: ./gradlew -p consumer-check build "-PkitRepo=$RUNNER_TEMP/m2"
+      # Its log names the deployment: "Uploaded bundle to Central Portal as USER_MANAGED, deployment id: <id>".
       - name: Upload to Maven Central
         run: ./gradlew publishToMavenCentral --no-configuration-cache
         env:
@@ -80,3 +83,8 @@ jobs:
           ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
           ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_KEY }}
           ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_KEY_PASSWORD }}
+      # The uploaded bundle's files, in the log and the run's summary: the inventory the release checklist compares
+      # with the deployment on central.sonatype.com before Publish.
+      - name: List the uploaded deployment
+        run: |
+          { echo '```'; unzip -Z1 build/publish/*.zip | sort; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"

@@ -1,4 +1,3 @@
-import com.vanniktech.maven.publish.DeploymentValidation
 import com.vanniktech.maven.publish.MavenPublishBaseExtension
 import org.jetbrains.kotlin.gradle.dsl.KotlinProjectExtension
 import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
@@ -16,11 +15,14 @@ plugins {
 }
 
 // Every library publishes as dev.edde746:<its folder>:<kit.version>. `./gradlew publishToMavenLocal` installs them in
-// the local Maven repository; `./gradlew publishToMavenCentral` uploads and signs them as one Central Portal
-// deployment and waits until Central has validated it, unpublished: it goes public with the Portal's Publish button.
-// The credentials and the signing key come from ORG_GRADLE_PROJECT_mavenCentralUsername, ..._mavenCentralPassword,
-// ..._signingInMemoryKey and ..._signingInMemoryKeyPassword (the publish workflow sets them from the `release`
-// environment's secrets). Each library names and describes itself in its own build file.
+// the local Maven repository; `./gradlew publishToMavenCentral` signs them and uploads them as one user-managed Central
+// Portal deployment, logging its id, and ends there: the plugin waits for Central's validation only on its automatic
+// release path, so nothing here waits for it. The deployment goes public with the Portal's Publish button once the
+// Portal shows it VALIDATED (README.md, Releases); the plugin's `publishAndReleaseToMavenCentral` would skip that
+// review and release at once, and nothing runs it. The credentials and the signing key come from
+// ORG_GRADLE_PROJECT_mavenCentralUsername, ..._mavenCentralPassword, ..._signingInMemoryKey and
+// ..._signingInMemoryKeyPassword (the publish workflow sets them from the `release` environment's secrets). Each
+// library names and describes itself in its own build file.
 //
 // The conventions every library shares:
 // - each archive (jars, sources and javadoc jars, AARs, klibs) holds the licence and the notice in
@@ -39,7 +41,7 @@ subprojects {
     plugins.withId("com.vanniktech.maven.publish") {
         apply(plugin = "org.jetbrains.dokka")
         extensions.configure<MavenPublishBaseExtension> {
-            publishToMavenCentral(automaticRelease = false, validateDeployment = DeploymentValidation.VALIDATED)
+            publishToMavenCentral(automaticRelease = false)
             // Central needs every file signed; without a key (publishToMavenLocal, a local build) nothing is.
             if (providers.gradleProperty("signingInMemoryKey").isPresent) {
                 signAllPublications()
