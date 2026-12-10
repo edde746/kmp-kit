@@ -655,13 +655,6 @@ final class dev.edde746.trackers/DeviceCodeGrant { // dev.edde746.trackers/Devic
     final val verificationUrlComplete // dev.edde746.trackers/DeviceCodeGrant.verificationUrlComplete|{}verificationUrlComplete[0]
         final fun <get-verificationUrlComplete>(): kotlin/String? // dev.edde746.trackers/DeviceCodeGrant.verificationUrlComplete.<get-verificationUrlComplete>|<get-verificationUrlComplete>(){}[0]
 
-    final fun component1(): kotlin/String // dev.edde746.trackers/DeviceCodeGrant.component1|component1(){}[0]
-    final fun component2(): kotlin/String // dev.edde746.trackers/DeviceCodeGrant.component2|component2(){}[0]
-    final fun component3(): kotlin/String // dev.edde746.trackers/DeviceCodeGrant.component3|component3(){}[0]
-    final fun component4(): kotlin/String? // dev.edde746.trackers/DeviceCodeGrant.component4|component4(){}[0]
-    final fun component5(): kotlin/Long // dev.edde746.trackers/DeviceCodeGrant.component5|component5(){}[0]
-    final fun component6(): kotlin/Long // dev.edde746.trackers/DeviceCodeGrant.component6|component6(){}[0]
-    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/String = ..., kotlin/String? = ..., kotlin/Long = ..., kotlin/Long = ...): dev.edde746.trackers/DeviceCodeGrant // dev.edde746.trackers/DeviceCodeGrant.copy|copy(kotlin.String;kotlin.String;kotlin.String;kotlin.String?;kotlin.Long;kotlin.Long){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // dev.edde746.trackers/DeviceCodeGrant.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // dev.edde746.trackers/DeviceCodeGrant.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // dev.edde746.trackers/DeviceCodeGrant.toString|toString(){}[0]
@@ -706,8 +699,6 @@ final class dev.edde746.trackers/HistoryItem { // dev.edde746.trackers/HistoryIt
     final val watchedAt // dev.edde746.trackers/HistoryItem.watchedAt|{}watchedAt[0]
         final fun <get-watchedAt>(): kotlin.time/Instant? // dev.edde746.trackers/HistoryItem.watchedAt.<get-watchedAt>|<get-watchedAt>(){}[0]
 
-    final fun component1(): dev.edde746.trackers/TrackerContext // dev.edde746.trackers/HistoryItem.component1|component1(){}[0]
-    final fun component2(): kotlin.time/Instant? // dev.edde746.trackers/HistoryItem.component2|component2(){}[0]
     final fun copy(dev.edde746.trackers/TrackerContext = ..., kotlin.time/Instant? = ...): dev.edde746.trackers/HistoryItem // dev.edde746.trackers/HistoryItem.copy|copy(dev.edde746.trackers.TrackerContext;kotlin.time.Instant?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // dev.edde746.trackers/HistoryItem.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // dev.edde746.trackers/HistoryItem.hashCode|hashCode(){}[0]
@@ -789,9 +780,6 @@ final class dev.edde746.trackers/ScrobblePolicy { // dev.edde746.trackers/Scrobb
     final val seekThrottle // dev.edde746.trackers/ScrobblePolicy.seekThrottle|{}seekThrottle[0]
         final fun <get-seekThrottle>(): kotlin.time/Duration? // dev.edde746.trackers/ScrobblePolicy.seekThrottle.<get-seekThrottle>|<get-seekThrottle>(){}[0]
 
-    final fun component1(): kotlin.time/Duration // dev.edde746.trackers/ScrobblePolicy.component1|component1(){}[0]
-    final fun component2(): kotlin.time/Duration? // dev.edde746.trackers/ScrobblePolicy.component2|component2(){}[0]
-    final fun copy(kotlin.time/Duration = ..., kotlin.time/Duration? = ...): dev.edde746.trackers/ScrobblePolicy // dev.edde746.trackers/ScrobblePolicy.copy|copy(kotlin.time.Duration;kotlin.time.Duration?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // dev.edde746.trackers/ScrobblePolicy.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // dev.edde746.trackers/ScrobblePolicy.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // dev.edde746.trackers/ScrobblePolicy.toString|toString(){}[0]
@@ -844,9 +832,6 @@ final class dev.edde746.trackers/TrackerApp { // dev.edde746.trackers/TrackerApp
     final val version // dev.edde746.trackers/TrackerApp.version|{}version[0]
         final fun <get-version>(): kotlin/String // dev.edde746.trackers/TrackerApp.version.<get-version>|<get-version>(){}[0]
 
-    final fun component1(): kotlin/String // dev.edde746.trackers/TrackerApp.component1|component1(){}[0]
-    final fun component2(): kotlin/String // dev.edde746.trackers/TrackerApp.component2|component2(){}[0]
-    final fun copy(kotlin/String = ..., kotlin/String = ...): dev.edde746.trackers/TrackerApp // dev.edde746.trackers/TrackerApp.copy|copy(kotlin.String;kotlin.String){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // dev.edde746.trackers/TrackerApp.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // dev.edde746.trackers/TrackerApp.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // dev.edde746.trackers/TrackerApp.toString|toString(){}[0]

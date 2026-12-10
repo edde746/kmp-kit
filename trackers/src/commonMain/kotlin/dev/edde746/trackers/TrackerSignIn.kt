@@ -12,7 +12,7 @@ import kotlin.time.TimeSource
  * code, where the service offers one); the app polls every [intervalSeconds] until [expiresInSeconds] pass.
  * [toString] leaves the codes out.
  */
-public data class DeviceCodeGrant(
+public class DeviceCodeGrant(
     public val deviceCode: String,
     public val userCode: String,
     public val verificationUrl: String,
@@ -20,6 +20,13 @@ public data class DeviceCodeGrant(
     public val expiresInSeconds: Long,
     public val intervalSeconds: Long,
 ) {
+    override fun equals(other: Any?): Boolean = other is DeviceCodeGrant && deviceCode == other.deviceCode &&
+        userCode == other.userCode && verificationUrl == other.verificationUrl &&
+        verificationUrlComplete == other.verificationUrlComplete && expiresInSeconds == other.expiresInSeconds &&
+        intervalSeconds == other.intervalSeconds
+
+    override fun hashCode(): Int = deviceCode.hashCode()
+
     override fun toString(): String = "DeviceCodeGrant(expiresIn=$expiresInSeconds, interval=$intervalSeconds)"
 }
 

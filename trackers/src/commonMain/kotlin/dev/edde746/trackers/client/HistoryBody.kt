@@ -30,9 +30,10 @@ internal fun historyBody(
     val movies = LinkedHashMap<JsonObject, JsonObject>()
     // Show ids → season → episode number → the episode's item, in first-seen order.
     val shows = LinkedHashMap<JsonObject, LinkedHashMap<Int, LinkedHashMap<Int, JsonObject>>>()
-    for ((context, watchedAt) in items) {
+    for (item in items) {
+        val context = item.context
         val itemIds = ids(context)?.takeIf { it.isNotEmpty() } ?: continue
-        val date = watchedAt?.takeIf { dated }?.toString()
+        val date = item.watchedAt?.takeIf { dated }?.toString()
         if (context.isMovie) {
             movies.getOrPut(itemIds) {
                 buildJsonObject {
@@ -79,7 +80,8 @@ internal fun notFound(answer: JsonObject, items: List<HistoryItem>, ids: (Tracke
     val movies = notFound["movies"].objects
     val shows = notFound["shows"].objects
     if (movies.isEmpty() && shows.isEmpty()) return emptyList()
-    return items.filter { (context) ->
+    return items.filter { item ->
+        val context = item.context
         val itemIds = ids(context) ?: return@filter false
         if (context.isMovie) return@filter movies.any { sharesId(it["ids"].obj, itemIds) }
         shows.any { show ->
