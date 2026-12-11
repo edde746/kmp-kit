@@ -48,29 +48,35 @@ internal object FileChooserPortal {
     fun open(parentWindow: String, title: String, directory: Boolean, folder: String?, type: FileType? = null): File? =
         request(parentWindow, title, openOptions(directory, folder, type)) { chooser, window, text, all -> chooser.OpenFile(window, text, all) }
 
-    /**
-     * OpenFile's options: `directory`, `current_folder` (a NUL-ended byte string), and for a [type] its filter as the
-     * only one in `filters` and as `current_filter` (`(sa(us))`: a name and its glob patterns, kind 0, each in lower and
-     * upper case since the portal's globs tell case apart).
-     */
+    /** OpenFile's options: `directory`, `current_folder` (a NUL-ended byte string), and [type]'s [filterOptions]. */
     internal fun openOptions(directory: Boolean, folder: String?, type: FileType?): Map<String, Variant<*>> = buildMap {
         put("directory", Variant(directory))
         folder?.let { put("current_folder", Variant((it + "\u0000").toByteArray(), "ay")) }
-        type?.let { t ->
-            val patterns = t.extensions.flatMap { listOf(it.lowercase(), it.uppercase()) }.distinct().map { PortalPattern(UInt32(0), "*.$it") }
-            val filter = PortalFilter(t.description, patterns)
-            put("filters", Variant(listOf(filter), "a(sa(us))"))
-            put("current_filter", Variant(filter, "(sa(us))"))
-        }
+        putAll(filterOptions(type))
     }
 
     /**
-     * The save dialog over [parentWindow], titled [title], [fileName] proposed. The file to write, exactly as the user
-     * named it (the document portal shares that name only), or null when the user cancelled. Needs dbus-java, as [open].
+     * The save dialog over [parentWindow], titled [title], [fileName] proposed, listing [type]'s files when given. The
+     * file to write, exactly as the user named it (the document portal shares that name only), or null when the user
+     * cancelled. Needs dbus-java, as [open].
      * @throws IOException when there's no session bus, no portal on it, or the portal failed or never answered.
      */
-    fun save(parentWindow: String, title: String, fileName: String): File? {
-        return request(parentWindow, title, mapOf("current_name" to Variant(fileName))) { chooser, window, text, all -> chooser.SaveFile(window, text, all) }
+    fun save(parentWindow: String, title: String, fileName: String, type: FileType? = null): File? =
+        request(parentWindow, title, saveOptions(fileName, type)) { chooser, window, text, all -> chooser.SaveFile(window, text, all) }
+
+    /** SaveFile's options: `current_name`, and [type]'s [filterOptions]. */
+    internal fun saveOptions(fileName: String, type: FileType?): Map<String, Variant<*>> =
+        mapOf("current_name" to Variant(fileName)) + filterOptions(type)
+
+    /**
+     * A [type] as the dialog's filter, the one in `filters` and the `current_filter` (`(sa(us))`: a name and its glob
+     * patterns, kind 0, each in lower and upper case since the portal's globs tell case apart); none without a type.
+     */
+    private fun filterOptions(type: FileType?): Map<String, Variant<*>> {
+        if (type == null) return emptyMap()
+        val patterns = type.extensions.flatMap { listOf(it.lowercase(), it.uppercase()) }.distinct().map { PortalPattern(UInt32(0), "*.$it") }
+        val filter = PortalFilter(type.description, patterns)
+        return mapOf("filters" to Variant(listOf(filter), "a(sa(us))"), "current_filter" to Variant(filter, "(sa(us))"))
     }
 
     private fun request(

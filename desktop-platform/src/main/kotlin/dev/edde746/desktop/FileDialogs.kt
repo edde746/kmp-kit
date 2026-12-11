@@ -63,15 +63,15 @@ public class FileDialogs(
 
     /**
      * A save dialog over [parent], [fileName] proposed: [answered] gets the file to write, null when the user cancels.
-     * The chooser starts in its default folder (Documents on Windows, the home folder on Linux) and, with a [type],
-     * lists that type's files and gives a name typed there without an extension the type's first; the portal's dialog
-     * starts where the desktop chooses, and its file is the one the user named (the only one the document portal
-     * shares).
+     * With a [type] both choosers list that type's files. The Swing chooser starts in its default folder (Documents on
+     * Windows, the home folder on Linux) and gives a name typed there without an extension the type's first; the
+     * portal's dialog starts where the desktop chooses, and its file is the one the user named (the only one the
+     * document portal shares).
      */
     public fun chooseSaveFile(parent: Window, fileName: String, type: FileType?, answered: (File?) -> Unit, failed: (IOException) -> Unit) {
         if (Flatpak.sandboxed) {
             val title = UIManager.getString("FileChooser.saveDialogTitleText").orEmpty()
-            return throughPortal({ portalParent(parent) }, answered, failed) { window -> FileChooserPortal.save(window, title, fileName) }
+            return throughPortal({ portalParent(parent) }, answered, failed) { window -> FileChooserPortal.save(window, title, fileName, type) }
         }
         inOwnEvent(answered, failed) {
             val chooser = inSystemLook { JFileChooser() }
