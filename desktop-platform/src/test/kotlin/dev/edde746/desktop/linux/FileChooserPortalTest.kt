@@ -52,10 +52,13 @@ class FileChooserPortalTest {
         for (response in malformed) assertFailsWith<IOException>(response.contentToString()) { FileChooserPortal.chosen(response) }
     }
 
-    /** The dialog lists the type's files: OpenFile gets it as its only filter and the current one, each case's glob. */
+    /**
+     * Both dialogs list a type's files as the Swing ones do: OpenFile and SaveFile get it as their only filter and the
+     * current one, each case's glob; without a type, no filter.
+     */
     @OptIn(ExperimentalPathApi::class)
     @Test
-    fun anOpenDialogOfATypeHandsThePortalItsFilter() {
+    fun aDialogOfATypeHandsThePortalItsFilter() {
         val folder = Files.createTempDirectory("bus")
         val address = "unix:path=${folder.resolve("bus")}"
         val previous = System.setProperty("DBUS_SESSION_BUS_ADDRESS", address)
@@ -66,11 +69,26 @@ class FileChooserPortalTest {
                     val portal = Portal(bus)
                     bus.requestBusName("org.freedesktop.portal.Desktop")
                     bus.exportObject(portal)
-                    assertNull(FileChooserPortal.open("", "Open", directory = false, folder = null, type = FileType("Fonts", listOf("ttf", "otf"))))
-                    val options = assertNotNull(portal.asked.poll(10, TimeUnit.SECONDS))
-                    val filter = listOf("Fonts", listOf(listOf(0L, "*.ttf"), listOf(0L, "*.TTF"), listOf(0L, "*.otf"), listOf(0L, "*.OTF")))
-                    assertEquals(listOf(filter), plain(options["filters"]))
-                    assertEquals(filter, plain(options["current_filter"]))
+                    val fonts = FileType("Fonts", listOf("ttf", "otf"))
+                    val fontFilter = listOf("Fonts", listOf(listOf(0L, "*.ttf"), listOf(0L, "*.TTF"), listOf(0L, "*.otf"), listOf(0L, "*.OTF")))
+                    val jsonFilter = listOf("JSON", listOf(listOf(0L, "*.json"), listOf(0L, "*.JSON")))
+
+                    assertNull(FileChooserPortal.open("", "Open", directory = false, folder = null, type = fonts))
+                    val open = assertNotNull(portal.asked.poll(10, TimeUnit.SECONDS))
+                    assertEquals("OpenFile", open.first)
+                    assertEquals(listOf(fontFilter), plain(open.second["filters"]))
+                    assertEquals(fontFilter, plain(open.second["current_filter"]))
+
+                    assertNull(FileChooserPortal.save("", "Save", "export.json", FileType("JSON", "json")))
+                    val save = assertNotNull(portal.asked.poll(10, TimeUnit.SECONDS))
+                    assertEquals("SaveFile", save.first)
+                    assertEquals("export.json", plain(save.second["current_name"]))
+                    assertEquals(listOf(jsonFilter), plain(save.second["filters"]))
+                    assertEquals(jsonFilter, plain(save.second["current_filter"]))
+
+                    assertNull(FileChooserPortal.save("", "Save", "notes.txt"))
+                    val untyped = assertNotNull(portal.asked.poll(10, TimeUnit.SECONDS))
+                    assertEquals(setOf("current_name", "handle_token"), untyped.second.keys)
                 }
             }
         } finally {
@@ -89,21 +107,22 @@ class FileChooserPortalTest {
         else -> value
     }
 
-    /** The desktop portal's file chooser: records each OpenFile's options and answers it as a cancel. */
+    /** The desktop portal's file chooser: records each request's method and options, and answers it as a cancel. */
     private class Portal(private val bus: DBusConnection) : FileChooser {
-        val asked = LinkedBlockingQueue<Map<String, Variant<*>>>()
+        val asked = LinkedBlockingQueue<Pair<String, Map<String, Variant<*>>>>()
 
-        override fun OpenFile(parentWindow: String, title: String, options: Map<String, Variant<*>>): DBusPath {
+        override fun OpenFile(parentWindow: String, title: String, options: Map<String, Variant<*>>): DBusPath = cancel("OpenFile", options)
+
+        override fun SaveFile(parentWindow: String, title: String, options: Map<String, Variant<*>>): DBusPath = cancel("SaveFile", options)
+
+        private fun cancel(method: String, options: Map<String, Variant<*>>): DBusPath {
             val sender = AbstractConnectionBase.getCallInfo().source.removePrefix(":").replace('.', '_')
             val handle = "/org/freedesktop/portal/desktop/request/$sender/${options.getValue("handle_token").value}"
-            asked += options
+            asked += method to options
             // After the reply: the caller listens for the answer from before it asks.
             thread { Thread.sleep(200); bus.sendMessage(Request.Response(handle, UInt32(1), emptyMap())) }
             return DBusPath(handle)
         }
-
-        override fun SaveFile(parentWindow: String, title: String, options: Map<String, Variant<*>>): DBusPath =
-            throw UnsupportedOperationException()
 
         override fun getObjectPath(): String = "/org/freedesktop/portal/desktop"
     }
