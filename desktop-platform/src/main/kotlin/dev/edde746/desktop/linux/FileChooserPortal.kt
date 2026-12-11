@@ -70,13 +70,28 @@ internal object FileChooserPortal {
 
     /**
      * A [type] as the dialog's filter, the one in `filters` and the `current_filter` (`(sa(us))`: a name and its glob
-     * patterns, kind 0, each in lower and upper case since the portal's globs tell case apart); none without a type.
+     * patterns, kind 0, one per extension); none without a type.
      */
     private fun filterOptions(type: FileType?): Map<String, Variant<*>> {
         if (type == null) return emptyMap()
-        val patterns = type.extensions.flatMap { listOf(it.lowercase(), it.uppercase()) }.distinct().map { PortalPattern(UInt32(0), "*.$it") }
-        val filter = PortalFilter(type.description, patterns)
+        val filter = PortalFilter(type.description, type.extensions.map { PortalPattern(UInt32(0), "*.${anyCase(it)}") })
         return mapOf("filters" to Variant(listOf(filter), "a(sa(us))"), "current_filter" to Variant(filter, "(sa(us))"))
+    }
+
+    /**
+     * [extension] as a glob of any case, as the portal's spec suggests (its globs tell case apart): `json` is
+     * `[jJ][sS][oO][nN]`. A character without case stays as it is, and a glob's own (`*`, `?`, `[`) matches itself.
+     */
+    private fun anyCase(extension: String): String = buildString {
+        for (c in extension) {
+            val lower = c.lowercaseChar()
+            val upper = c.uppercaseChar()
+            when {
+                lower != upper -> append('[').append(lower).append(upper).append(']')
+                c in "*?[" -> append('[').append(c).append(']')
+                else -> append(c)
+            }
+        }
     }
 
     private fun request(

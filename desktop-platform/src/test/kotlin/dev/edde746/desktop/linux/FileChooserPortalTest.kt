@@ -69,9 +69,11 @@ class FileChooserPortalTest {
                     val portal = Portal(bus)
                     bus.requestBusName("org.freedesktop.portal.Desktop")
                     bus.exportObject(portal)
-                    val fonts = FileType("Fonts", listOf("ttf", "otf"))
-                    val fontFilter = listOf("Fonts", listOf(listOf(0L, "*.ttf"), listOf(0L, "*.TTF"), listOf(0L, "*.otf"), listOf(0L, "*.OTF")))
-                    val jsonFilter = listOf("JSON", listOf(listOf(0L, "*.json"), listOf(0L, "*.JSON")))
+                    // One glob per extension, of any case (the portal's globs tell case apart): a mixed-case extension and
+                    // a digit, which has none, too.
+                    val fonts = FileType("Fonts", listOf("ttf", "OtF", "woff2"))
+                    val fontFilter = listOf("Fonts", listOf(listOf(0L, "*.[tT][tT][fF]"), listOf(0L, "*.[oO][tT][fF]"), listOf(0L, "*.[wW][oO][fF][fF]2")))
+                    val jsonFilter = listOf("JSON", listOf(listOf(0L, "*.[jJ][sS][oO][nN]")))
 
                     assertNull(FileChooserPortal.open("", "Open", directory = false, folder = null, type = fonts))
                     val open = assertNotNull(portal.asked.poll(10, TimeUnit.SECONDS))
