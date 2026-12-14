@@ -38,8 +38,9 @@ import javax.swing.SwingUtilities
  * scrolling with its fling and multi-finger gestures work as on a touch screen elsewhere.
  *
  * A scene takes a pointer missing from an event as lifted and a new one as pressed, so each event it gets carries all
- * of its pointers: a touch event the mouse too, and while a contact is down on a panel, the mouse events of its window
- * come through here with the contacts (an [EventQueue] of its own sees AWT's mouse events first).
+ * of its pointers down: a touch event a mouse button held too, and while a contact is down on a panel, the mouse events
+ * of its window with a button down come through here with the contacts, and those of a mouse only hovering go nowhere
+ * (an [EventQueue] of its own sees AWT's mouse events first).
  *
  * Reaching the toolkit takes the JVM flags `--add-exports=java.desktop/sun.awt=ALL-UNNAMED`,
  * `--add-exports=java.desktop/sun.awt.wl=ALL-UNNAMED` and `--enable-native-access=ALL-UNNAMED`; reaching a panel's
@@ -161,14 +162,7 @@ public object WaylandTouch {
     private fun perform(routed: Routed<ComposePanel>) {
         when (routed) {
             is Routed.Cancel -> Compose.scene(routed.target)?.cancelPointerInput()
-            is Routed.Send -> {
-                val type = when (routed.type) {
-                    RoutedType.Press -> PointerEventType.Press
-                    RoutedType.Move -> PointerEventType.Move
-                    RoutedType.Release -> PointerEventType.Release
-                }
-                send(routed.target, type, routed.pointers, routed.timeMillis)
-            }
+            is Routed.Send -> send(routed.target, routed.type.eventType, routed.pointers, routed.timeMillis)
         }
     }
 
@@ -185,9 +179,7 @@ public object WaylandTouch {
     ) {
         val scene = Compose.scene(panel) ?: return
         val buttons = pointers.firstOrNull { it.mouse }?.buttons ?: 0
-        val composePointers = pointers.map {
-            ComposeScenePointer(PointerId(it.pointer), Offset(it.x, it.y), it.pressed, if (it.mouse) PointerType.Mouse else PointerType.Touch)
-        }
+        val composePointers = pointers.map { it.scenePointer() }
         try {
             scene.sendPointerEvent(
                 type, composePointers,
@@ -211,8 +203,9 @@ public object WaylandTouch {
 
     /**
      * Sees AWT's mouse events before the components do: each one of an installed panel's window tells [router] where
-     * the panel's mouse is, and while contacts are down on the panel the event goes to its scene from here, with them,
-     * as Compose would send it.
+     * the panel's mouse is, and while contacts are down on the panel the event is the router's: one with a button down
+     * (or lifting the last) goes to the scene from here, with them, as Compose would send it; one of a hovering mouse
+     * goes nowhere.
      */
     private object MouseFirst : EventQueue() {
         override fun dispatchEvent(event: AWTEvent) {
@@ -232,6 +225,8 @@ public object WaylandTouch {
                 val density = panel.graphicsConfiguration.defaultTransform.scaleX
                 val buttons = buttons(event)
                 val pointers = router.mouse(panel, (at.x * density).toFloat(), (at.y * density).toFloat(), buttons) ?: return@guarded
+                taken = true
+                if (pointers.isEmpty()) return@guarded
                 val type = when (event.id) {
                     MouseEvent.MOUSE_PRESSED -> PointerEventType.Press
                     MouseEvent.MOUSE_RELEASED -> PointerEventType.Release
@@ -255,7 +250,6 @@ public object WaylandTouch {
                     panel, type, pointers, event.`when`, modifiers,
                     scrollDelta = if (event.isShiftDown) Offset(rotation, 0f) else Offset(0f, rotation), nativeEvent = event, button = button,
                 )
-                taken = true
             }
             return taken
         }
@@ -333,3 +327,16 @@ public object WaylandTouch {
         }
     }
 }
+
+/** Compose's type of an event of this type. */
+internal val RoutedType.eventType: PointerEventType
+    get() = when (this) {
+        RoutedType.Press -> PointerEventType.Press
+        RoutedType.Move -> PointerEventType.Move
+        RoutedType.Release -> PointerEventType.Release
+        RoutedType.Exit -> PointerEventType.Exit
+    }
+
+/** This pointer as a Compose scene's. */
+internal fun RoutedPointer.scenePointer(): ComposeScenePointer =
+    ComposeScenePointer(PointerId(pointer), Offset(x, y), pressed, if (mouse) PointerType.Mouse else PointerType.Touch)

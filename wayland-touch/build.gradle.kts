@@ -3,6 +3,8 @@
 // --enable-native-access=ALL-UNNAMED and the toolkit's --add-exports.
 plugins {
     alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.compose.multiplatform)
+    alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.maven.publish)
 }
 
@@ -16,6 +18,9 @@ dependencies {
     api(project(":desktop-platform"))
     api(libs.compose.ui)
     testImplementation(kotlin("test-junit"))
+    // Taps through a Compose scene with Foundation's clickables, on this host's Skia build.
+    testImplementation(libs.compose.foundation)
+    testImplementation(compose.desktop.currentOs)
 }
 
 mavenPublishing {
