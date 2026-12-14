@@ -1,3 +1,4 @@
+import com.vanniktech.maven.publish.JavadocJar
 import com.vanniktech.maven.publish.MavenPublishBaseExtension
 import org.jetbrains.kotlin.gradle.dsl.KotlinProjectExtension
 import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
@@ -11,23 +12,18 @@ plugins {
     alias(libs.plugins.compose.multiplatform) apply false
     alias(libs.plugins.android.kmp.library) apply false
     alias(libs.plugins.maven.publish) apply false
-    alias(libs.plugins.dokka) apply false
 }
 
 // Every library publishes as dev.edde746:<its folder>:<kit.version>. `./gradlew publishToMavenLocal` installs them in
-// the local Maven repository; `./gradlew publishToMavenCentral` signs them and uploads them as one user-managed Central
-// Portal deployment, logging its id, and ends there: the plugin waits for Central's validation only on its automatic
-// release path, so nothing here waits for it. The deployment goes public with the Portal's Publish button once the
-// Portal shows it VALIDATED (README.md, Releases); the plugin's `publishAndReleaseToMavenCentral` would skip that
-// review and release at once, and nothing runs it. The credentials and the signing key come from
-// ORG_GRADLE_PROJECT_mavenCentralUsername, ..._mavenCentralPassword, ..._signingInMemoryKey and
-// ..._signingInMemoryKeyPassword (the publish workflow sets them from the `release` environment's secrets). Each
-// library names and describes itself in its own build file.
+// the local Maven repository; `./gradlew publishAllPublicationsToPagesRepository -PpagesRepo=<folder>` publishes them
+// into the Maven repository at <folder>, a checkout of edde746/maven (served at https://edde746.github.io/maven/),
+// adding the version to each library's maven-metadata.xml there. The publish workflow does that for a release, signed
+// with the key ORG_GRADLE_PROJECT_signingInMemoryKey and ..._signingInMemoryKeyPassword hold (from the `release`
+// environment's secrets). Each library names and describes itself in its own build file.
 //
 // The conventions every library shares:
-// - each archive (jars, sources and javadoc jars, AARs, klibs) holds the licence and the notice in
-//   META-INF/licenses/<library>/;
-// - the javadoc jar is Dokka's HTML;
+// - each archive (jars, sources jars, AARs, klibs) holds the licence and the notice in META-INF/licenses/<library>/;
+// - no javadoc jars: only Maven Central asks for them;
 // - the public ABI is checked against the library's committed dump (api/) by `check`; `./gradlew updateKotlinAbi`
 //   rewrites the dumps after a deliberate API change;
 // - JVM bytecode is compiled against the class library of its target JDK (-Xjdk-release), not the toolchain's.
@@ -39,10 +35,10 @@ subprojects {
 
     val licences = "META-INF/licenses/${project.name}"
     plugins.withId("com.vanniktech.maven.publish") {
-        apply(plugin = "org.jetbrains.dokka")
         extensions.configure<MavenPublishBaseExtension> {
-            publishToMavenCentral(automaticRelease = false)
-            // Central needs every file signed; without a key (publishToMavenLocal, a local build) nothing is.
+            // The module's own plugins are applied before this one, so the plugin picks its platform from them now.
+            configureBasedOnAppliedPlugins(javadocJar = JavadocJar.None())
+            // A release signs every file; without a key (publishToMavenLocal, a local build) nothing is.
             if (providers.gradleProperty("signingInMemoryKey").isPresent) {
                 signAllPublications()
             }
@@ -67,6 +63,16 @@ subprojects {
                     url = "https://github.com/edde746/kmp-kit"
                     connection = "scm:git:https://github.com/edde746/kmp-kit.git"
                     developerConnection = "scm:git:ssh://git@github.com/edde746/kmp-kit.git"
+                }
+            }
+        }
+        providers.gradleProperty("pagesRepo").orNull?.let { pagesRepo ->
+            extensions.configure<PublishingExtension> {
+                repositories {
+                    maven {
+                        name = "pages"
+                        url = uri(pagesRepo)
+                    }
                 }
             }
         }

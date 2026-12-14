@@ -9,7 +9,7 @@ Kotlin libraries for media apps on Android, the desktop JVM and Apple platforms,
 | `compose-focus/` | `dev.edde746:compose-focus:0.1.1` | D-pad, remote and keyboard focus for Compose Multiplatform on Android and the desktop JVM; setup in [compose-focus/README.md](compose-focus/README.md) |
 | `strings-gradle-plugin/` | plugin `dev.edde746.strings` `0.1.1` (`dev.edde746:strings-gradle-plugin:0.1.1`) | Gradle plugin that generates Kotlin string accessors, with CLDR plural rules, from `<locale>.i18n.json` files ([below](#strings)) |
 
-The coordinates resolve from Maven Central.
+The coordinates resolve from the Maven repository https://edde746.github.io/maven/ ([edde746/maven](https://github.com/edde746/maven)).
 
 ## Requirements
 
@@ -17,8 +17,9 @@ The coordinates resolve from Maven Central.
   consumers to its Kotlin: a consumer builds with the Kotlin Gradle plugin 2.4.x. An Android project on AGP's built-in
   Kotlin puts `org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21` on its build classpath, or AGP's older Kotlin rejects
   the libraries (`binary version 2.4.0, expected …`).
-- **Repositories:** `mavenCentral()` and `google()`. Compose Multiplatform and AndroidX, which `compose-focus` and the
-  Android variants depend on, are partly on Google's Maven repository.
+- **Repositories:** https://edde746.github.io/maven/ for `dev.edde746`, `mavenCentral()` and `google()` for the rest.
+  Compose Multiplatform and AndroidX, which `compose-focus` and the Android variants depend on, are partly on Google's
+  Maven repository.
 - **Targets:** `trackers` has Android, the JVM and Apple's `iosArm64`, `iosSimulatorArm64`, `macosArm64`, `macosX64`,
   `tvosArm64` and `tvosSimulatorArm64` (no x64 simulators); `compose-focus` has Android and the desktop JVM;
   `desktop-platform` is a JVM library.
@@ -45,6 +46,10 @@ The coordinates resolve from Maven Central.
 // settings.gradle.kts
 dependencyResolutionManagement {
     repositories {
+        exclusiveContent {
+            forRepository { maven("https://edde746.github.io/maven/") }
+            filter { includeGroup("dev.edde746") }
+        }
         google()
         mavenCentral()
     }
@@ -59,12 +64,20 @@ dependencies {
 ## Strings
 
 The plugin reads a folder of `<locale>.i18n.json` files, in slang's layout, and generates an object with an accessor
-per string. It is on Maven Central, so `mavenCentral()` goes among the plugin repositories:
+per string. It is in the same Maven repository (its marker in the group `dev.edde746.strings`), so that goes among the
+plugin repositories:
 
 ```kotlin
 // settings.gradle.kts
 pluginManagement {
     repositories {
+        exclusiveContent {
+            forRepository { maven("https://edde746.github.io/maven/") }
+            filter {
+                includeGroup("dev.edde746")
+                includeGroup("dev.edde746.strings")
+            }
+        }
         gradlePluginPortal()
         google()
         mavenCentral()
@@ -173,29 +186,23 @@ does both for every push and pull request, and runs `desktop-platform`'s tests o
 
 ## Releases
 
-All libraries share one version, `kit.version` in `gradle.properties`. A version on Maven Central can't be removed or
-replaced, so a release goes public only by hand, at the end of these steps:
+All libraries share one version, `kit.version` in `gradle.properties`. A release is published to
+[edde746/maven](https://github.com/edde746/maven), which GitHub Pages serves, and a published version is never
+replaced:
 
 1. Set `kit.version`, merge it to `main` and wait for its `ci` run to pass.
 2. Push the tag `v<version>` on that commit (for `0.2.0`: `git tag v0.2.0 && git push origin v0.2.0`). The publish
    workflow checks that the tag is `v<kit.version>`, that the commit is on `main` and that `ci` passed for it on
    `main`.
-3. Approve the `release` environment. The workflow stages the libraries, builds the consumer check against them and
-   uploads one signed, user-managed deployment to Maven Central. It doesn't wait for Central to validate it.
-4. Take the deployment's id from the log of the run's `Upload to Maven Central` step (`Uploaded bundle to Central
-   Portal as USER_MANAGED, deployment id: <id>`), and its files from the `List the uploaded deployment` step (also in
-   the run's summary).
-5. On central.sonatype.com, Publish → Deployments, open the deployment with that id and wait until its status is
-   `VALIDATED`. If it is `FAILED`, drop it and fix the cause before uploading again: nothing of it is public.
-6. Check the deployment's files against the listed ones: the same paths and nothing else, all at `<version>`, every
-   `.jar`, `.aar`, `.klib`, `.pom` and `.module` with its `.asc` signature.
-7. Publish that deployment, the one with that id.
+3. Approve the `release` environment. The workflow stages the libraries, builds the consumer check against them, signs
+   them and publishes them into edde746/maven as the commit `dev.edde746 kmp-kit <version>`, listing the files in the
+   run's summary. Pages serves them a minute or two after the push.
 
 The repository's settings this relies on:
 
 - **Environment `release`** (Settings → Environments): required reviewers (the maintainers), deployments from tags
-  matching `v*` only, and the secrets `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `SIGNING_KEY` and
-  `SIGNING_KEY_PASSWORD` as environment secrets. No repository-level copies of them.
+  matching `v*` only, and the secrets `MAVEN_REPO_DEPLOY_KEY` (the private half of edde746/maven's write deploy key),
+  `SIGNING_KEY` and `SIGNING_KEY_PASSWORD` as environment secrets. No repository-level copies of them.
 - **Tag ruleset** on `refs/tags/v*`: restrict creation, update and deletion to the maintainers (bypass list), so no
   one else can make or move a release tag.
 - **Branch ruleset** on `main`: pull requests required, with the `ci` jobs `build`, `desktop-linux` and
