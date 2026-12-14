@@ -1,0 +1,6 @@
+public final class dev/edde746/touch/WaylandTouch {
+	public static final field INSTANCE Ldev/edde746/touch/WaylandTouch;
+	public final fun install (Landroidx/compose/ui/awt/ComposePanel;Ldev/edde746/desktop/DesktopLog;)V
+	public static synthetic fun install$default (Ldev/edde746/touch/WaylandTouch;Landroidx/compose/ui/awt/ComposePanel;Ldev/edde746/desktop/DesktopLog;ILjava/lang/Object;)V
+}
+

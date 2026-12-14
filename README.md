@@ -5,6 +5,7 @@ Kotlin libraries for media apps on Android, the desktop JVM and Apple platforms,
 | Library | Coordinates | What it is |
 |---|---|---|
 | `desktop-platform/` | `dev.edde746:desktop-platform:0.1.1` | Windows and Linux system services for JVM desktop apps, over the JDK's FFM API and D-Bus: media controls (SMTC, MPRIS), secret stores, keeping the display awake, display changes, single instance, Discord IPC and presence, file dialogs |
+| `wayland-touch/` | `dev.edde746:wayland-touch:0.1.1` | Touch screens for Compose Multiplatform's desktop panels on JetBrains Runtime's Wayland toolkit, which gives AWT no touch: read from the toolkit's own Wayland connection over the JDK's FFM API and handed to Compose as touch pointers ([below](#wayland-touch)) |
 | `trackers/` | `dev.edde746:trackers:0.1.1` | Trakt, Simkl, MyAnimeList, AniList and MDBList API clients for Kotlin Multiplatform (Android, JVM, iOS, macOS, tvOS); setup in [trackers/README.md](trackers/README.md) |
 | `compose-focus/` | `dev.edde746:compose-focus:0.1.1` | D-pad, remote and keyboard focus for Compose Multiplatform on Android and the desktop JVM; setup in [compose-focus/README.md](compose-focus/README.md) |
 | `strings-gradle-plugin/` | plugin `dev.edde746.strings` `0.1.1` (`dev.edde746:strings-gradle-plugin:0.1.1`) | Gradle plugin that generates Kotlin string accessors, with CLDR plural rules, from `<locale>.i18n.json` files ([below](#strings)) |
@@ -22,7 +23,7 @@ The coordinates resolve from the Maven repository https://edde746.github.io/mave
   Maven repository.
 - **Targets:** `trackers` has Android, the JVM and Apple's `iosArm64`, `iosSimulatorArm64`, `macosArm64`, `macosX64`,
   `tvosArm64` and `tvosSimulatorArm64` (no x64 simulators); `compose-focus` has Android and the desktop JVM;
-  `desktop-platform` is a JVM library.
+  `desktop-platform` and `wayland-touch` are JVM libraries.
 - **Android:** `minSdk` 25. Each AAR states the `compileSdk` it needs:
   `trackers` 25 or newer, `compose-focus` 37 or newer (Compose UI 1.12's own requirement).
 - **JVM:** 17 or newer for `trackers` and `compose-focus`. `desktop-platform` needs JDK 25 and an app run with
@@ -60,6 +61,29 @@ dependencies {
     implementation("dev.edde746:trackers:0.1.1")
 }
 ```
+
+## Wayland touch
+
+JetBrains Runtime's Wayland toolkit (`sun.awt.wl.WLToolkit`) asks the compositor for a seat's pointer and keyboard,
+never its touch, so a Compose app on it gets nothing from a touch screen. `WaylandTouch.install(panel)` reads the touch
+itself, on the toolkit's own `wl_display` (an event queue, a registry and a `wl_touch` per seat of its own, on a daemon
+thread), and sends each touch to the `ComposePanel` whose window it lands on as Compose's touch pointers, so taps, long
+presses, drags, scrolling with its fling and multi-finger gestures work as on any touch screen:
+
+```kotlin
+val window = JFrame()
+val panel = ComposePanel()
+window.contentPane.add(panel)
+WaylandTouch.install(panel) // on the AWT event thread; nothing outside the Wayland toolkit
+```
+
+- **JVM:** JDK 25 (JetBrains Runtime 25 for its Wayland toolkit), run with `--enable-native-access=ALL-UNNAMED`,
+  `--add-exports=java.desktop/sun.awt=ALL-UNNAMED` and `--add-exports=java.desktop/sun.awt.wl=ALL-UNNAMED`; `install`
+  fails with an `IllegalStateException` naming what the JVM lacks.
+- **Compose Multiplatform 1.12.1:** the panel's scene is Compose's internal API (`ComposeScene.sendPointerEvent`,
+  reached through the panel by reflection), checked by `install`.
+- A seat without touch costs nothing; one that gains touch later (a screen plugged in) is read from then on. A touch
+  on a window without an installed panel is dropped.
 
 ## Strings
 
