@@ -7,37 +7,48 @@ import java.lang.foreign.MemorySegment
  * Reads every seat's touch on AWT's Wayland connection [display], on the calling thread, for as long as the connection
  * lives: an event queue and a `wl_registry` of its own, each `wl_seat` bound again (a client may bind a global any
  * number of times, and the compositor sends its touch to each of the client's `wl_touch` objects), and a `wl_touch`
- * while the seat has touch. Each seat's events go through its [TouchFrames]: a frame's events to [deliver], a
- * cancelled touch's surfaces to [cancel].
+ * while the seat has touch. Each seat's events go through its [TouchFrames], whose contacts take their pointers from
+ * one counter: a frame's changes to [deliver], a cancelled seat's pointers to [cancel]. What fails is logged to [log]:
+ * a seat it can't read is left out, and touch stops with a connection it can't read.
  */
 internal class TouchReader(
     private val display: MemorySegment,
     private val log: DesktopLog,
-    private val deliver: (List<TouchEvent>) -> Unit,
+    private val deliver: (List<TouchChange>) -> Unit,
     private val cancel: (Set<Long>) -> Unit,
 ) {
-    private class Seat(val global: Int, val proxy: MemorySegment) {
+    private inner class Seat(val global: Int, val proxy: MemorySegment) {
         var touch: MemorySegment? = null
-        val frames = TouchFrames()
+        val frames = TouchFrames(nextPointer = { nextPointer++ })
     }
 
     private val seats = HashMap<Long, Seat>()
     private val touches = HashMap<Long, Seat>()
     private var registry = MemorySegment.NULL
 
+    /** Compose's id of the next contact, of any seat (the mouse is 0). */
+    private var nextPointer = 1L
+
     fun run() {
-        val (queue, wrapper) = Wl.queue(display)
-        registry = Wl.request(wrapper, GET_REGISTRY, null, newInterface = Wl.coreInterface("wl_registry"), newVersion = 1)
-        Wl.destroyWrapper(wrapper)
-        Wl.handler = ::event
-        Wl.listen(registry)
-        while (Wl.pump(display, queue)) {
-            Wl.failure?.let { failure ->
-                Wl.failure = null
-                log.write(DesktopLog.Level.ERROR, TAG, "a touch event failed", failure)
+        try {
+            val (queue, wrapper) = Wl.queue(display)
+            try {
+                registry = Wl.request(wrapper, GET_REGISTRY, null, newInterface = Wl.coreInterface("wl_registry"), newVersion = 1)
+            } finally {
+                Wl.destroyWrapper(wrapper)
             }
+            Wl.handler = ::event
+            Wl.listen(registry)
+            while (Wl.pump(display, queue)) {
+                Wl.failure?.let { failure ->
+                    Wl.failure = null
+                    log.write(DesktopLog.Level.ERROR, TAG, "a touch event failed", failure)
+                }
+            }
+            log.write(DesktopLog.Level.ERROR, TAG, "the Wayland connection failed (error ${Wl.error(display)}); touch stops", null)
+        } catch (t: Throwable) {
+            log.write(DesktopLog.Level.ERROR, TAG, "touch stops: reading it failed", t)
         }
-        log.write(DesktopLog.Level.ERROR, TAG, "the Wayland connection failed (error ${Wl.error(display)}); touch stops", null)
     }
 
     private fun event(proxy: Long, opcode: Int, args: Wl.Args) {
@@ -59,7 +70,12 @@ internal class TouchReader(
             GLOBAL -> if (args.string(1) == "wl_seat") {
                 val name = args.uint(0).toInt()
                 val version = minOf(args.uint(2).toInt(), SEAT_VERSION)
-                val proxy = Wl.request(registry, BIND, name, "wl_seat", version, null, newInterface = Wl.coreInterface("wl_seat"), newVersion = version)
+                val proxy = try {
+                    Wl.request(registry, BIND, name, "wl_seat", version, null, newInterface = Wl.coreInterface("wl_seat"), newVersion = version)
+                } catch (e: IllegalStateException) {
+                    log.write(DesktopLog.Level.WARN, TAG, "a seat is left without touch", e)
+                    return
+                }
                 seats[proxy.address()] = Seat(name, proxy)
                 Wl.listen(proxy)
             }
@@ -75,7 +91,12 @@ internal class TouchReader(
     private fun capabilities(seat: Seat, capabilities: Long) {
         val hasTouch = capabilities and CAPABILITY_TOUCH != 0L
         if (hasTouch && seat.touch == null) {
-            val touch = Wl.request(seat.proxy, GET_TOUCH, null, newInterface = Wl.coreInterface("wl_touch"))
+            val touch = try {
+                Wl.request(seat.proxy, GET_TOUCH, null, newInterface = Wl.coreInterface("wl_touch"))
+            } catch (e: IllegalStateException) {
+                log.write(DesktopLog.Level.WARN, TAG, "a seat's touch screen is left out", e)
+                return
+            }
             seat.touch = touch
             touches[touch.address()] = seat
             Wl.listen(touch)

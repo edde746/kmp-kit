@@ -78,10 +78,15 @@ WaylandTouch.install(panel) // on the AWT event thread; nothing outside the Wayl
 ```
 
 - **JVM:** JDK 25 (JetBrains Runtime 25 for its Wayland toolkit), run with `--enable-native-access=ALL-UNNAMED`,
-  `--add-exports=java.desktop/sun.awt=ALL-UNNAMED` and `--add-exports=java.desktop/sun.awt.wl=ALL-UNNAMED`; `install`
-  fails with an `IllegalStateException` naming what the JVM lacks.
+  `--add-exports=java.desktop/sun.awt=ALL-UNNAMED` and `--add-exports=java.desktop/sun.awt.wl=ALL-UNNAMED`.
 - **Compose Multiplatform 1.12.1:** the panel's scene is Compose's internal API (`ComposeScene.sendPointerEvent`,
-  reached through the panel by reflection), checked by `install`.
+  reached through the panel by reflection).
+- `install` never throws: a JVM lacking any of the above, a Wayland connection it can't read and any later failure to
+  reach the toolkit or a scene go to its `DesktopLog`, and the app runs on without touch.
+- A panel gets touch while it is displayable; once its window is disposed it is forgotten, and a gesture on it ends.
+- Each event a scene gets carries all of its pointers, as Compose expects: a touch event the mouse too, and while a
+  finger is down on a panel the mouse events of its window go to its scene with the fingers (an `EventQueue` of the
+  library's, pushed by the first `install`, sees AWT's mouse events first).
 - A seat without touch costs nothing; one that gains touch later (a screen plugged in) is read from then on. A touch
   on a window without an installed panel is dropped.
 
