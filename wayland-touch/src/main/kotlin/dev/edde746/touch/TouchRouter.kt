@@ -7,11 +7,11 @@ package dev.edde746.touch
 internal data class RoutedPointer(val pointer: Long, val x: Float, val y: Float, val pressed: Boolean, val mouse: Boolean = false, val buttons: Int = 0)
 
 /** What a [Routed.Send] tells the scene. */
-internal enum class RoutedType { Press, Move, Release }
+internal enum class RoutedType { Press, Move, Release, Exit }
 
 /** What [TouchRouter] asks of a target's Compose scene. */
 internal sealed interface Routed<T> {
-    /** One pointer event with every pointer the scene has: the mouse (once known) and each contact down on it. */
+    /** One pointer event with every pointer down on the scene: each contact, and the mouse while a button is. */
     data class Send<T>(val target: T, val type: RoutedType, val pointers: List<RoutedPointer>, val timeMillis: Long) : Routed<T>
 
     /** The scene's pointer input ends; the pointers it had are left alone until they lift. */
@@ -20,14 +20,19 @@ internal sealed interface Routed<T> {
 
 /**
  * Every seat's touch changes ([TouchChange]) and the mouse, per target (a Compose panel), as Compose's scene takes
- * pointers: each event carries every pointer the scene has, since the scene takes one missing from an event as lifted
- * and a new one as pressed. A contact belongs to the target its surface was when it went down ([resolve]), and to that
- * surface: once the target's window has another surface ([surfaceOf]: hidden and shown again) or none, or the target
- * goes ([drop]), its contacts end and the rest of their changes are dropped. [place] puts a contact's surface
- * coordinates in the target's scene pixels.
+ * pointers: each event carries every pointer down on the scene, since the scene takes one missing from an event as
+ * lifted and a new one as pressed. The mouse is in them only while a button is down: hovering, it would share each
+ * touch event, and a contact's tap on what it hovers would not be one (a tap is an event of only new downs). A gesture
+ * starting under a hovering mouse makes it leave the scene first ([RoutedType.Exit]), as the compositor hides it:
+ * Compose keeps a hovering mouse's change for what it hovers when it skips one of its events (a move that moved
+ * nothing), and hands it on with the next event there, a touch's too. A contact belongs to the target its surface was
+ * when it went down ([resolve]), and to that surface: once the target's window has another surface ([surfaceOf]:
+ * hidden and shown again) or none, or the target goes ([drop]), its contacts end and the rest of their changes are
+ * dropped. [place] puts a contact's surface coordinates in the target's scene pixels.
  *
  * In one frame a target gets one [RoutedType.Move] for its contacts down before it that moved, then one
- * [RoutedType.Press] for those that went down, then one [RoutedType.Release] for those lifted (lifted in it, not down).
+ * [RoutedType.Press] for those that went down (after the mouse's [RoutedType.Exit] when they start a gesture), then one
+ * [RoutedType.Release] for those lifted (lifted in it, not down).
  *
  * Not thread-safe: the AWT event thread calls it.
  */
@@ -70,6 +75,7 @@ internal class TouchRouter<T : Any>(
             val surface = surfaceOf(target)
             if (scenes[target]?.surface?.let { it != surface } == true) end(target)?.let(routed::add)
             val scene = scenes.getOrPut(target) { Scene(surface) }
+            val starts = scene.contacts.isEmpty()
             val added = LinkedHashSet<Long>()
             val lifted = LinkedHashSet<Long>()
             var moved = false
@@ -95,7 +101,13 @@ internal class TouchRouter<T : Any>(
             }
             val time = group.last().timeMillis
             if (moved) routed += Routed.Send(target, RoutedType.Move, snapshot(target, scene, without = added), time)
-            if (added.isNotEmpty()) routed += Routed.Send(target, RoutedType.Press, snapshot(target, scene), time)
+            if (added.isNotEmpty()) {
+                if (starts) mice[target]?.takeUnless { it.pressed }?.let { mouse ->
+                    routed += Routed.Send(target, RoutedType.Exit, listOf(mouse), time)
+                    mice -= target
+                }
+                routed += Routed.Send(target, RoutedType.Press, snapshot(target, scene), time)
+            }
             if (lifted.isNotEmpty()) {
                 routed += Routed.Send(target, RoutedType.Release, snapshot(target, scene, lifted = lifted), time)
                 for (pointer in lifted) {
@@ -128,13 +140,15 @@ internal class TouchRouter<T : Any>(
     /**
      * The mouse at ([x], [y]) in [target]'s scene pixels with [buttons] down (none: 0), as an AWT mouse event of the
      * target tells.
-     * While contacts are down on the target the scene takes the event from here, with them: answers its pointers, the
-     * mouse first; otherwise null, and the scene takes the event as it does without touch.
+     * While contacts are down on the target the scene takes the event from here: answers its pointers, the mouse first,
+     * when a button is down or this event lifts the last one, and none (the event goes nowhere) when the mouse only
+     * hovers; otherwise null, and the scene takes the event as it does without touch.
      */
     fun mouse(target: T, x: Float, y: Float, buttons: Int): List<RoutedPointer>? {
         val mouse = RoutedPointer(MOUSE, x, y, pressed = buttons != 0, mouse = true, buttons = buttons)
-        mice[target] = mouse
+        val wasPressed = mice.put(target, mouse)?.pressed == true
         val scene = scenes[target] ?: return null
+        if (!mouse.pressed && !wasPressed) return emptyList()
         return listOf(mouse) + scene.contacts.map { (pointer, contact) -> RoutedPointer(pointer, contact.x, contact.y, pressed = true) }
     }
 
@@ -149,8 +163,9 @@ internal class TouchRouter<T : Any>(
     }
 
     private fun snapshot(target: T, scene: Scene, without: Set<Long> = emptySet(), lifted: Set<Long> = emptySet()): List<RoutedPointer> =
-        listOfNotNull(mice[target]) + scene.contacts.filterKeys { it !in without }
-            .map { (pointer, contact) -> RoutedPointer(pointer, contact.x, contact.y, pressed = pointer !in lifted) }
+        scene.contacts.filterKeys { it !in without }
+            .map { (pointer, contact) -> RoutedPointer(pointer, contact.x, contact.y, pressed = pointer !in lifted) } +
+            listOfNotNull(mice[target]?.takeIf { it.pressed })
 
     private companion object {
         /** Compose's id for the mouse pointer. */

@@ -84,9 +84,11 @@ WaylandTouch.install(panel) // on the AWT event thread; nothing outside the Wayl
 - `install` never throws: a JVM lacking any of the above, a Wayland connection it can't read and any later failure to
   reach the toolkit or a scene go to its `DesktopLog`, and the app runs on without touch.
 - A panel gets touch while it is displayable; once its window is disposed it is forgotten, and a gesture on it ends.
-- Each event a scene gets carries all of its pointers, as Compose expects: a touch event the mouse too, and while a
-  finger is down on a panel the mouse events of its window go to its scene with the fingers (an `EventQueue` of the
-  library's, pushed by the first `install`, sees AWT's mouse events first).
+- Each event a scene gets carries all of its pointers down, as Compose expects: a touch event a mouse button held too.
+  While a finger is down on a panel, the mouse events of its window with a button down go to its scene with the
+  fingers, and those of a mouse only hovering go nowhere (an `EventQueue` of the library's, pushed by the first
+  `install`, sees AWT's mouse events first). A touch starting under a hovering mouse has the mouse leave the scene, as
+  the compositor hides it; it comes back with its next move.
 - A seat without touch costs nothing; one that gains touch later (a screen plugged in) is read from then on. A touch
   on a window without an installed panel is dropped.
 
