@@ -15,10 +15,10 @@ kotlin {
 
     android {
         namespace = "dev.edde746.focus"
-        // Compose UI and Foundation 1.12, which this library's API exposes, require compileSdk 37 of their consumers
-        // (their AARs' minCompileSdk); the library itself asks for nothing newer.
-        compileSdk = 37
-        aarMetadata { minCompileSdk = 37 }
+        // Compose UI and Foundation 1.13, which this library's API exposes, require compileSdk 37.1 of their consumers
+        // (their AARs' minCompileSdk); the library itself asks for nothing newer. It builds on 37.2.
+        compileSdk { version = release(37) { minorApiLevel = 2 } }
+        aarMetadata { minCompileSdk { version = release(37) { minorApiLevel = 1 } } }
         minSdk = 25
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
     }

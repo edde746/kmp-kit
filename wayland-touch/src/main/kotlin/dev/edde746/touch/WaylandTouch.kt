@@ -1,4 +1,4 @@
-// A panel's ComposeScene and its pointers are Compose's internal API, pinned with Compose (1.12.1); a panel's
+// A panel's ComposeScene and its pointers are Compose's internal API, pinned with Compose (1.13.0); a panel's
 // exceptionHandler is experimental.
 @file:OptIn(InternalComposeUiApi::class, ExperimentalComposeUiApi::class)
 
@@ -44,7 +44,7 @@ import javax.swing.SwingUtilities
  *
  * Reaching the toolkit takes the JVM flags `--add-exports=java.desktop/sun.awt=ALL-UNNAMED`,
  * `--add-exports=java.desktop/sun.awt.wl=ALL-UNNAMED` and `--enable-native-access=ALL-UNNAMED`; reaching a panel's
- * scene takes Compose Multiplatform 1.12's `ComposePanel` internals, by reflection. A JVM without any of them gets no
+ * scene takes Compose Multiplatform 1.13's `ComposePanel` internals, by reflection. A JVM without any of them gets no
  * touch: the log says what it lacks, and the app runs on.
  */
 public object WaylandTouch {
@@ -117,7 +117,7 @@ public object WaylandTouch {
         if (!library.isNativeAccessEnabled) add("the JVM flag --enable-native-access=ALL-UNNAMED")
         for ((what, reach) in listOf(
             "JetBrains Runtime's Wayland toolkit (sun.awt.wl)" to Jbr::reach,
-            "Compose Multiplatform 1.12's ComposePanel internals" to Compose::reach,
+            "Compose Multiplatform 1.13's ComposePanel internals" to Compose::reach,
         )) {
             try {
                 reach()
