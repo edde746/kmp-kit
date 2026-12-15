@@ -6,7 +6,7 @@ shows only while the user moves by keys.
 
 ```kotlin
 dependencies {
-    implementation("dev.edde746:compose-focus:0.2.0")
+    implementation("dev.edde746:compose-focus:0.2.1")
 }
 ```
 
