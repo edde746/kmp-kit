@@ -25,7 +25,7 @@ The coordinates resolve from the Maven repository https://edde746.github.io/mave
   `tvosArm64` and `tvosSimulatorArm64` (no x64 simulators); `compose-focus` has Android and the desktop JVM;
   `desktop-platform` and `wayland-touch` are JVM libraries.
 - **Android:** `minSdk` 25. Each AAR states the `compileSdk` it needs:
-  `trackers` 25 or newer, `compose-focus` 37 or newer (Compose UI 1.12's own requirement).
+  `trackers` 25 or newer, `compose-focus` 37.1 or newer (Compose UI 1.13's own requirement).
 - **JVM:** 17 or newer for `trackers` and `compose-focus`. `desktop-platform` needs JDK 25 and an app run with
   `--enable-native-access=ALL-UNNAMED`. `DesktopWindow`, and `FileDialogs`' portal dialogs in a Flatpak, reach AWT's
   native windows and need `--add-exports=java.desktop/sun.awt=ALL-UNNAMED` too, plus
@@ -39,7 +39,7 @@ The coordinates resolve from the Maven repository https://edde746.github.io/mave
   missing.
 - **Maven or other non-Gradle JVM builds** don't read Gradle's module metadata, so they name the JVM artifact of a
   multiplatform library themselves: `dev.edde746:trackers-jvm`, `dev.edde746:compose-focus-jvm`.
-- **Compose Multiplatform 1.12.1** for `compose-focus`, whose API includes Compose's types.
+- **Compose Multiplatform 1.13.0** for `compose-focus`, whose API includes Compose's types.
 - **The strings plugin:** Gradle 9.0 or newer, on JDK 17 or newer.
 - **GPL-3.0-only**, as below: an app that ships a library is under the GPL too.
 
@@ -79,7 +79,7 @@ WaylandTouch.install(panel) // on the AWT event thread; nothing outside the Wayl
 
 - **JVM:** JDK 25 (JetBrains Runtime 25 for its Wayland toolkit), run with `--enable-native-access=ALL-UNNAMED`,
   `--add-exports=java.desktop/sun.awt=ALL-UNNAMED` and `--add-exports=java.desktop/sun.awt.wl=ALL-UNNAMED`.
-- **Compose Multiplatform 1.12.1:** the panel's scene is Compose's internal API (`ComposeScene.sendPointerEvent`,
+- **Compose Multiplatform 1.13.0:** the panel's scene is Compose's internal API (`ComposeScene.sendPointerEvent`,
   reached through the panel by reflection).
 - `install` never throws: a JVM lacking any of the above, a Wayland connection it can't read and any later failure to
   reach the toolkit or a scene go to its `DesktopLog`, and the app runs on without touch.

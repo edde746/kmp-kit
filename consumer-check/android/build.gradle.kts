@@ -7,8 +7,8 @@ val kitVersion: String by extra
 
 android {
     namespace = "consumer.android"
-    // compose-focus's AAR requires 37 (Compose's own AARs do); trackers' requires 25. Both libraries' minSdk.
-    compileSdk = 37
+    // compose-focus's AAR requires 37.1 (Compose's own AARs do); trackers' requires 25. Both libraries' minSdk.
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
     defaultConfig {
         applicationId = "consumer.android"
         minSdk = 25
