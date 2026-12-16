@@ -204,9 +204,10 @@ public val LocalFocusHost: ProvidableCompositionLocal<FocusHost?> = compositionL
  * that closes gives focus back to the control that opened it ([FocusHost.closed]). While the host says the content is
  * covered (a dialog or a sheet is open over it) the content keeps no focus of its own to restore
  * ([FocusHost.contentFocus]) and a screen reader doesn't reach it, as the overlay's scrim keeps touch and focus from it.
- * Nor does it while the host holds focus on its way back ([FocusHost.closed]): focus that left the content for the
- * holder from the navigation (a column's Right giving it back to an element gone with its screen) would else be sent
- * back to the navigation as the host gives it to the screen on view.
+ * While the host holds focus on its way back ([FocusHost.closed]) the content also keeps no focus of its own to
+ * restore (a screen reader still reaches it): focus that left the content for the holder from the navigation (a
+ * column's Right giving it back to an element gone with its screen) would else be sent back to the navigation as the
+ * host gives it to the screen on view.
  * [overlays] draws each open overlay; where several are open, the app keeps a screen reader on the newest (clearing the
  * semantics of those under it), as only it knows their order.
  */
