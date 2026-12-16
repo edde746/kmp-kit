@@ -66,7 +66,7 @@ public class FocusHost(
     internal val isCovered: Boolean get() = covered()
 
     /** An overlay is still open over the content: one that covers it, or one with focus. */
-    private fun overlayOpen(): Boolean = covered() || overlayFocused()
+    internal fun overlayOpen(): Boolean = covered() || overlayFocused()
 
     /**
      * The app under the overlays, focus's last way back to it ([home]). Its focus restorer finds only the child of the

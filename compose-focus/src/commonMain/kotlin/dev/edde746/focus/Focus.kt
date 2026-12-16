@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
@@ -49,6 +50,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.max
 import kotlin.math.min
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
@@ -496,6 +498,14 @@ private class FocusKeyNode(
  * after a click with nothing in the app focused holds focus itself, unseen ([ScreenFocus]): the first arrow key
  * takes it to the remembered element, as Android's first key out of touch mode does.
  *
+ * Once the input leaves touch mode (Android's first key after a touch, which puts focus on the window's first element,
+ * the navigation; a desktop key after a click) with nothing of the screen focused, focus comes to the screen as it
+ * would have as it came on view, not to the navigation: unless focus was outside the screen as the touch began (the
+ * user had walked to the navigation), or that key itself took focus out of the screen. A change of the input mode ends
+ * any request still waiting, and none outlasts the screen leaving view, an overlay opening or closing, or the user's
+ * key or press taking focus to one of its elements (a field the user went to while the content was on its way); focus
+ * the platform gave one of its elements (the window's first) is the screen's to replace.
+ *
  * A screen that comes on view while another screen has focus (pushed over it, or popped back to) takes focus at once,
  * holding it itself until its content is [ready].
  *
@@ -533,31 +543,73 @@ public fun RestoreFocus(memory: FocusMemory, ready: Boolean, fallback: String?, 
     HoldsFocusOnView(screen, onView)
     LaunchedEffect(ready && onView) {
         if (!ready || !onView) return@LaunchedEffect
-        if (inputMode.inputMode == InputMode.Touch && memory.lastFocused != null) {
-            if (!desktopApp || screen == null) return@LaunchedEffect
+        // Focus to the remembered element, else the fallback, once per frame until one takes it, for as long as the
+        // input stays as it is ([touch]); in Android's touch mode, where the screen's elements can't take focus, asked
+        // once. Given up once the screen is off view, an overlay opens or closes (it gives focus back itself), a key
+        // takes focus out of the screen since [exits] keys had, or one of the screen's elements has focus that isn't
+        // the platform's: after the user's input (a field the user went to while the content was on its way), or at
+        // all while the screen is getting its focus back after a touch ([afterTouch]), which any input of the user's
+        // after that touch's last key ends too, wherever focus is.
+        suspend fun restore(exits: Int?, touch: Boolean, afterTouch: Boolean) {
+            val inputs = host?.appFocus?.inputs
+            val closings = host?.closings
+            fun mayRestore(): Boolean {
+                if (screen?.onView?.invoke() == false || (inputMode.inputMode == InputMode.Touch) != touch) return false
+                if (host != null && (host.overlayOpen() || host.closings != closings)) return false
+                if (afterTouch && host?.appFocus?.inputs != inputs) return false
+                if (screen?.onElement ?: (memory.focusedKey != null)) return !afterTouch && host?.appFocus?.inputs == inputs
+                return screen == null || screen.focused || screen.keyExits == exits
+            }
+            repeat(if (touch && !desktopApp) 1 else FOCUS_RETRY_FRAMES) {
+                withFrameNanos { }
+                if (!mayRestore()) return
+                if (!memory.restore(currentFallback)) return@repeat
+                // Asked from outside the app's content (a closing sheet still holds focus while it slides away), focus
+                // can go where the content's focus restorer saw it last (the navigation) instead; asked again from
+                // there, it moves to the element.
+                if (memory.focusedKey == null) {
+                    withFrameNanos { }
+                    if (mayRestore()) memory.restore(currentFallback)
+                }
+                return
+            }
+        }
+
+        // On the desktop, a screen coming back after a click holds focus itself for the first arrow key.
+        suspend fun holdAfterClick() {
+            if (!desktopApp || screen == null) return
             // The screen it came back from may hold focus for a frame or more as it leaves.
             repeat(FOCUS_RETRY_FRAMES) {
                 withFrameNanos { }
-                if (screen.focused || inputMode.inputMode != InputMode.Touch) return@LaunchedEffect
+                if (screen.focused || inputMode.inputMode != InputMode.Touch) return
                 if (host?.appFocus?.held != true) {
                     screen.hold()
-                    return@LaunchedEffect
+                    return
                 }
             }
-            return@LaunchedEffect
         }
-        repeat(FOCUS_RETRY_FRAMES) {
-            withFrameNanos { }
-            if (screen != null && !screen.focused && screen.keyExits != exitsOnView) return@LaunchedEffect
-            if (!memory.restore(currentFallback)) return@repeat
-            // Asked from outside the app's content (a closing sheet still holds focus while it slides away), focus can
-            // go where the content's focus restorer saw it last (the navigation) instead; asked again from there, it
-            // moves to the element.
-            if (memory.focusedKey == null) {
-                withFrameNanos { }
-                memory.restore(currentFallback)
+
+        // Where focus was as the input last went into touch mode: the keys that had taken it out of the screen, and
+        // whether it was outside the screen (the navigation).
+        var exits = exitsOnView
+        var elsewhere = false
+        var was: Boolean? = null
+        // Each change of the input mode ends what the last one started.
+        snapshotFlow { inputMode.inputMode == InputMode.Touch }.collectLatest { touch ->
+            val first = was == null
+            val left = was == true && !touch
+            was = touch
+            when {
+                first -> if (touch && memory.lastFocused != null) holdAfterClick() else restore(exitsOnView, touch, false)
+                touch -> {
+                    exits = screen?.keyExits
+                    elsewhere = host?.appFocus?.held == true && !(screen?.focused ?: (memory.focusedKey != null))
+                }
+                // The key that ends a touch (on Android it puts focus on the window's first element, the navigation)
+                // brings the screen's focus, as it would have come on view, where nothing of the screen has it: unless
+                // focus was outside the screen before the touch, or that key took it out.
+                left -> if (!elsewhere && !(screen?.focused ?: (memory.focusedKey != null))) restore(exits, false, true)
             }
-            return@LaunchedEffect
         }
     }
     LaunchedEffect(fallback) {

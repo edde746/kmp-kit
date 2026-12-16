@@ -4,6 +4,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -12,20 +13,28 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -39,7 +48,174 @@ class FocusMemoryTest {
     private var onView by mutableStateOf(true)
     private var rows by mutableStateOf(listOf("One", "Two", "Three"))
     private var remembered by mutableStateOf<(String) -> Boolean>({ true })
+    private var dialog by mutableStateOf(false)
     private lateinit var memory: FocusMemory
+    private lateinit var input: InputModeManager
+    private val navigation = FocusRequester()
+
+    /**
+     * A screen that came on view in touch mode, where its elements can't take focus: the key that ends the touch (on
+     * Android it leaves touch mode and puts focus on the window's first element, the navigation) brings focus to the
+     * screen's fallback.
+     */
+    @Test
+    fun leavingTouchModeWithNothingOfTheScreenFocusedBringsItsFocus() = runComposeUiTest {
+        onView = false
+        screen(androidTouch = true)
+        touch()
+        onView = true
+        waitForIdle()
+        onNodeWithText("One").assertIsNotFocused()
+        androidKeyAfterTouch()
+        onNodeWithText("One").assertIsFocused()
+    }
+
+    /** A key the user presses after the one that ended a touch, while the fallback is on its way, keeps focus its own. */
+    @Test
+    fun aKeyAfterTheOneThatEndedATouchKeepsFocusWhereItWent() = runComposeUiTest {
+        rows = emptyList()
+        onView = false
+        mainClock.autoAdvance = false
+        screen(androidTouch = true)
+        frames(2)
+        touch()
+        onView = true
+        frames(2)
+        androidKeyAfterTouch()
+        frames(2)
+        onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        onNodeWithText("Settings").assertIsFocused()
+        rows = listOf("One", "Two")
+        frames(10)
+        onNodeWithText("Settings").assertIsFocused()
+    }
+
+    /** The element that had focus before a touch took it (as Android's touch mode does) has it again after. */
+    @Test
+    fun leavingTouchModeGivesFocusBackToTheElementItHadBefore() = runComposeUiTest {
+        screen(androidTouch = true)
+        onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        onNodeWithText("Two").assertIsFocused()
+        touch()
+        onNodeWithText("Two").assertIsNotFocused()
+        androidKeyAfterTouch()
+        onNodeWithText("Two").assertIsFocused()
+    }
+
+    /** On the desktop focus stays on the card through a click beside it; the arrow that ends the touch moves it on. */
+    @Test
+    fun theKeyThatEndsATouchMovesFocusWhereItGoes() = runComposeUiTest {
+        screen()
+        onNodeWithText("One").assertIsFocused()
+        touch()
+        onNodeWithText("One").assertIsFocused()
+        onRoot().performKeyInput { pressKey(Key.DirectionLeft) }
+        waitForIdle()
+        onNodeWithText("Navigation").assertIsFocused()
+    }
+
+    /** Focus the user had walked to the navigation before a click moves on in it with the next key. */
+    @Test
+    fun focusOutsideTheScreenAsATouchBeganStaysOutside() = runComposeUiTest {
+        screen()
+        onRoot().performKeyInput { pressKey(Key.DirectionLeft) }
+        onNodeWithText("Navigation").assertIsFocused()
+        touch()
+        onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        waitForIdle()
+        onNodeWithText("Settings").assertIsFocused()
+    }
+
+    /** A field the user went to by key while the screen's rows were on their way keeps focus as they come. */
+    @Test
+    fun anElementFocusedWhileTheFallbackIsOnItsWayKeepsFocus() = runComposeUiTest {
+        rows = emptyList()
+        mainClock.autoAdvance = false
+        screen(field = true)
+        frames(2)
+        onNodeWithText("Navigation").requestFocus()
+        onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+        onNodeWithText("Field").assertIsFocused()
+        rows = listOf("One", "Two")
+        frames(10)
+        onNodeWithText("Field").assertIsFocused()
+    }
+
+    /** A field the user clicked while the screen's rows were on their way keeps focus as they come, in touch mode. */
+    @Test
+    fun aFieldClickedWhileTheFallbackIsOnItsWayKeepsFocus() = runComposeUiTest {
+        rows = emptyList()
+        onView = false
+        mainClock.autoAdvance = false
+        screen(field = true)
+        frames(2)
+        touch()
+        onView = true
+        frames(2)
+        onNodeWithText("Field").performMouseInput { click() }
+        runOnIdle { assertEquals(InputMode.Touch, input.inputMode) }
+        onNodeWithText("Field").assertIsFocused()
+        rows = listOf("One", "Two")
+        frames(10)
+        onNodeWithText("Field").assertIsFocused()
+    }
+
+    /** A dialog opening and closing while the screen's rows are on their way leaves focus where it gave it back. */
+    @Test
+    fun anOverlayClosingWhileTheFallbackIsOnItsWayEndsTheRequest() = runComposeUiTest {
+        rows = emptyList()
+        mainClock.autoAdvance = false
+        screen(field = true)
+        frames(2)
+        onNodeWithText("Field").requestFocus()
+        dialog = true
+        frames(5)
+        dialog = false
+        frames(5)
+        onNodeWithText("Field").assertIsFocused()
+        rows = listOf("One", "Two")
+        frames(10)
+        onNodeWithText("Field").assertIsFocused()
+    }
+
+    /** A touch after the key that ended the last one ends the request that key started. */
+    @Test
+    fun aTouchEndsTheRequestTheKeyBeforeItStarted() = runComposeUiTest {
+        rows = emptyList()
+        onView = false
+        mainClock.autoAdvance = false
+        screen()
+        frames(2)
+        touch()
+        onView = true
+        frames(2)
+        onNodeWithText("Navigation").requestFocus()
+        onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        frames(2)
+        touch()
+        rows = listOf("One", "Two")
+        frames(10)
+        onNodeWithText("One").assertIsNotFocused()
+    }
+
+    /** Focus an overlay gave back as it closed stays there as the screen's rows come in after. */
+    @Test
+    fun focusAnOverlayGaveBackStaysWhereItWent() = runComposeUiTest {
+        rows = emptyList()
+        mainClock.autoAdvance = false
+        screen()
+        frames(2)
+        onNodeWithText("Settings").requestFocus()
+        dialog = true
+        frames(5)
+        onNodeWithText("Dialog").assertIsFocused()
+        dialog = false
+        frames(5)
+        onNodeWithText("Settings").assertIsFocused()
+        rows = listOf("One", "Two")
+        frames(10)
+        onNodeWithText("Settings").assertIsFocused()
+    }
 
     /** A server removed while its row was the one remembered: coming back, focus goes to the fallback, not the row. */
     @Test
@@ -198,17 +374,49 @@ class FocusMemoryTest {
         runOnIdle { assertTrue(memory.lastFocused == "play") }
     }
 
-    /** The navigation, then a screen of [rows] in a focus memory, its first the fallback, on view while [onView]. */
-    private fun ComposeUiTest.screen() = setContent {
-        TestApp {
-            Column(Modifier.arrowKeyFocus()) {
-                CompositionLocalProvider(LocalOverlayOpeners provides false) { Button("Navigation") }
+    /** A click beside the elements: the input in touch mode. */
+    private fun ComposeUiTest.touch() {
+        onRoot().performMouseInput { click(Offset(width - 1f, height - 1f)) }
+        runOnIdle { assertEquals(InputMode.Touch, input.inputMode) }
+    }
+
+    /**
+     * Android's first key after a touch, which reaches no element (none has focus): the platform leaves touch mode and
+     * puts focus on the window's first element, the navigation.
+     */
+    private fun ComposeUiTest.androidKeyAfterTouch() {
+        runOnIdle {
+            input.requestInputMode(InputMode.Keyboard)
+            navigation.requestFocus()
+        }
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.frames(count: Int) = repeat(count) { mainClock.advanceTimeByFrame() }
+
+    /**
+     * The navigation (Navigation over Settings, an overlay opener), then a screen of [rows] in a focus memory, its first
+     * the fallback, on view while [onView], and a text [field] above the rows. A key moving through it by focus ends
+     * touch mode, as on the desktop ([trackFocusVisibility]); with [androidTouch] the rows take no focus in touch mode,
+     * as Android's clickable elements. A dialog opens over it while [dialog].
+     */
+    private fun ComposeUiTest.screen(androidTouch: Boolean = false, field: Boolean = false) = setContent {
+        TestApp(dialog = dialog, dialogContent = { Button("Dialog") }) {
+            input = LocalInputModeManager.current
+            val visibility = remember { FocusVisibility(false) }
+            Row(Modifier.trackFocusVisibility(visibility, tv = false).arrowKeyFocus()) {
+                Column {
+                    CompositionLocalProvider(LocalOverlayOpeners provides false) { Button("Navigation", modifier = Modifier.focusRequester(navigation)) }
+                    Button("Settings")
+                }
                 val screen = remember { ScreenFocus { onView } }
                 Box(screen.modifier.focusGate { onView }) {
                     CompositionLocalProvider(LocalScreenFocus provides screen) {
                         memory = rememberFocusMemory()
                         Column {
-                            for (row in rows) key(row) { Button(row, modifier = Modifier.rememberFocus(memory, row)) }
+                            if (field) BasicTextField("Field", {})
+                            val keys = Modifier.focusProperties { canFocus = !androidTouch || input.inputMode != InputMode.Touch }
+                            for (row in rows) key(row) { Button(row, modifier = Modifier.rememberFocus(memory, row).then(keys)) }
                         }
                         RestoreFocus(memory, ready = true, fallback = rows.firstOrNull(), remembered = remembered)
                     }
