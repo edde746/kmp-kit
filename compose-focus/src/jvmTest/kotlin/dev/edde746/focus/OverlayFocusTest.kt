@@ -1,5 +1,6 @@
 package dev.edde746.focus
 
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,14 +10,24 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -109,6 +120,63 @@ class OverlayFocusTest {
         dialog = false
         waitForIdle()
         onNodeWithText("Navigation").assertIsFocused()
+    }
+
+    /**
+     * Focus walked to the navigation from a screen's row, and the screen changed meanwhile (another one pushed): given
+     * back to the row, which is gone with its screen, it goes into the screen on view, which keeps no focus memory.
+     */
+    @Test
+    fun focusGivenBackToAnOpenerGoneWithItsScreenEntersTheScreenOnView() = runComposeUiTest {
+        var top by mutableStateOf("Video Playback")
+        var opener: FocusOpener? = null
+        setContent {
+            TestApp(Modifier.size(600.dp, 400.dp)) {
+                val host = LocalFocusHost.current
+                Row {
+                    CompositionLocalProvider(LocalOverlayOpeners provides false) {
+                        // As an app's navigation gives Right back to the element focus left the screen from.
+                        Button("Navigation", modifier = Modifier.onPreviewKeyEvent { event ->
+                            val back = opener
+                            if (event.type != KeyEventType.KeyDown || event.key != Key.DirectionRight || host == null || back == null) return@onPreviewKeyEvent false
+                            opener = null
+                            host.closed(back, held = true)
+                            true
+                        })
+                    }
+                    Box(Modifier.fillMaxSize().focusProperties { onExit = { opener = host?.opener() } }.focusGroup()) {
+                        key(top) {
+                            val screen = remember { ScreenFocus { true } }
+                            Box(Modifier.fillMaxSize().then(screen.modifier).focusGate { true }) {
+                                CompositionLocalProvider(LocalScreenFocus provides screen) {
+                                    if (top == "Video Playback") {
+                                        val memory = rememberFocusMemory()
+                                        Button("mpv.conf", modifier = Modifier.rememberFocus(memory, "mpv.conf"))
+                                        RestoreFocus(memory, ready = true, fallback = "mpv.conf")
+                                    } else {
+                                        Column {
+                                            Button("Line")
+                                            Button("Add line")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        onNodeWithText("mpv.conf").requestFocus()
+        waitForIdle()
+        onNodeWithText("Navigation").requestFocus()
+        waitForIdle()
+        top = "mpv.conf page"
+        waitForIdle()
+        onNodeWithText("Navigation").assertIsFocused()
+
+        onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+        waitForIdle()
+        onNodeWithText("Line").assertIsFocused()
     }
 
     /**
