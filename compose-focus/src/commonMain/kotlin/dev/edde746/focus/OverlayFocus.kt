@@ -76,7 +76,7 @@ public class FocusHost(
      * content and the [holder] doesn't hold focus: it sends any focus coming into the app to the child it kept, and
      * focus passes through the app while an overlay is open (Android drops focus on the navigation, the window's first
      * element, as the focused control in a sheet leaves), or leaves it for the holder from the navigation, which it
-     * would keep, sending the opener's focus there as it comes back. So an overlay that closes
+     * would keep, sending focus there as it comes back to the screen on view. So an overlay that closes
      * with its opener gone and no screen on view able to take focus leaves focus on the app's first element, the
      * navigation, not on the part of the app the restorer had kept.
      */
@@ -205,8 +205,8 @@ public val LocalFocusHost: ProvidableCompositionLocal<FocusHost?> = compositionL
  * covered (a dialog or a sheet is open over it) the content keeps no focus of its own to restore
  * ([FocusHost.contentFocus]) and a screen reader doesn't reach it, as the overlay's scrim keeps touch and focus from it.
  * Nor does it while the host holds focus on its way back ([FocusHost.closed]): focus that left the content for the
- * holder from the navigation (a column's Right giving it back to an element of the screen) would else be sent back to
- * the navigation as it comes into the content again, wherever the host gives it.
+ * holder from the navigation (a column's Right giving it back to an element gone with its screen) would else be sent
+ * back to the navigation as the host gives it to the screen on view.
  * [overlays] draws each open overlay; where several are open, the app keeps a screen reader on the newest (clearing the
  * semantics of those under it), as only it knows their order.
  */
