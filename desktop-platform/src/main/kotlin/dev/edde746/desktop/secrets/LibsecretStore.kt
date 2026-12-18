@@ -165,14 +165,7 @@ public class LibsecretStore(private val schemaName: String, private val label: (
             val domain = (quarkToString.invokeWithArguments(gError.get(JAVA_INT, 0)) as MemorySegment).text()
             val message = gError.get(ADDRESS, 8).text()
             errorFree.invokeWithArguments(error)
-            // D-Bus and I/O errors: no session bus, no provider, or a provider without a usable default collection.
-            if (domain == "g-dbus-error-quark" || domain == "g-io-error-quark") {
-                throw SecretServiceUnavailableException(
-                    "No usable Secret Service (org.freedesktop.secrets) on the D-Bus session bus: GNOME Keyring, KWallet or " +
-                        "KeePassXC must be running with a default collection. libsecret $operation: $message",
-                )
-            }
-            throw IllegalStateException("libsecret $operation failed ($domain): $message")
+            throw libsecretFailure(operation, domain, message)
         }
 
         private fun MemorySegment.text(): String = if (address() == 0L) "" else reinterpret(Long.MAX_VALUE).getString(0)
@@ -200,3 +193,19 @@ public class LibsecretStore(private val schemaName: String, private val label: (
         }
     }
 }
+
+/**
+ * What a libsecret call's `GError` in [domain] means. D-Bus and I/O errors: no session bus, no provider, or a provider
+ * without a usable default collection. Spawn errors (GLib's `g-exec-error-quark`): without a session bus address GLib
+ * starts one through `dbus-launch`, which a system without D-Bus's X11 tools lacks ("Failed to execute child process
+ * “dbus-launch”"), so there is no session bus either. Any other error fails the call.
+ */
+internal fun libsecretFailure(operation: String, domain: String, message: String): Exception =
+    if (domain == "g-dbus-error-quark" || domain == "g-io-error-quark" || domain == "g-exec-error-quark") {
+        SecretServiceUnavailableException(
+            "No usable Secret Service (org.freedesktop.secrets) on the D-Bus session bus: GNOME Keyring, KWallet or " +
+                "KeePassXC must be running with a default collection. libsecret $operation: $message",
+        )
+    } else {
+        IllegalStateException("libsecret $operation failed ($domain): $message")
+    }
