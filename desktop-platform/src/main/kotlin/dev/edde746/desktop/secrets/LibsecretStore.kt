@@ -163,9 +163,10 @@ public class LibsecretStore(private val schemaName: String, private val label: (
             // GError: GQuark domain; gint code; gchar *message.
             val gError = error.reinterpret(16)
             val domain = (quarkToString.invokeWithArguments(gError.get(JAVA_INT, 0)) as MemorySegment).text()
+            val code = gError.get(JAVA_INT, 4)
             val message = gError.get(ADDRESS, 8).text()
             errorFree.invokeWithArguments(error)
-            throw libsecretFailure(operation, domain, message)
+            throw libsecretFailure(operation, domain, code, message)
         }
 
         private fun MemorySegment.text(): String = if (address() == 0L) "" else reinterpret(Long.MAX_VALUE).getString(0)
@@ -195,17 +196,45 @@ public class LibsecretStore(private val schemaName: String, private val label: (
 }
 
 /**
- * What a libsecret call's `GError` in [domain] means. D-Bus and I/O errors: no session bus, no provider, or a provider
- * without a usable default collection. Spawn errors (GLib's `g-exec-error-quark`): without a session bus address GLib
- * starts one through `dbus-launch`, which a system without D-Bus's X11 tools lacks ("Failed to execute child process
- * “dbus-launch”"), so there is no session bus either. Any other error fails the call.
+ * What a libsecret call's `GError` ([domain], [code]) means: a [SecretServiceUnavailableException] when no Secret Service
+ * can be reached, which [LinuxSecretStore] answers from its file; an [IllegalStateException], failing the call, for
+ * anything else, a refusal among them (D-Bus's ACCESS_DENIED and AUTH_FAILED, I/O's PERMISSION_DENIED). Unreachable
+ * means:
+ * - D-Bus: no provider owns or can be started for `org.freedesktop.secrets`, the bus is gone, or the call timed out
+ *   (a service down for a moment); [UNREACHABLE_DBUS].
+ * - I/O: no session bus to connect to ([UNREACHABLE_IO]). Its generic failure counts too: GLib reports a session bus it
+ *   can't autolaunch without an X11 display that way, as it does an authentication with the bus that ran out of
+ *   mechanisms.
+ * - Spawn (`g-exec-error-quark`) only when the program is missing ([G_SPAWN_ERROR_NOENT]): without a session bus address
+ *   GLib starts one through `dbus-launch`, which a system without D-Bus's X11 tools lacks ("Failed to execute child
+ *   process “dbus-launch”"). Any other spawn failure (fork, permissions, pipes) fails the call.
  */
-internal fun libsecretFailure(operation: String, domain: String, message: String): Exception =
-    if (domain == "g-dbus-error-quark" || domain == "g-io-error-quark" || domain == "g-exec-error-quark") {
+internal fun libsecretFailure(operation: String, domain: String, code: Int, message: String): Exception {
+    val unreachable = when (domain) {
+        "g-dbus-error-quark" -> code in UNREACHABLE_DBUS
+        "g-io-error-quark" -> code in UNREACHABLE_IO
+        "g-exec-error-quark" -> code == G_SPAWN_ERROR_NOENT
+        else -> false
+    }
+    return if (unreachable) {
         SecretServiceUnavailableException(
             "No usable Secret Service (org.freedesktop.secrets) on the D-Bus session bus: GNOME Keyring, KWallet or " +
                 "KeePassXC must be running with a default collection. libsecret $operation: $message",
         )
     } else {
-        IllegalStateException("libsecret $operation failed ($domain): $message")
+        IllegalStateException("libsecret $operation failed ($domain $code): $message")
     }
+}
+
+/** GSpawnError's NOENT (gspawn.h): the program to run doesn't exist. */
+private const val G_SPAWN_ERROR_NOENT = 8
+
+/**
+ * GDBusError (gioenums.h): SERVICE_UNKNOWN, NAME_HAS_NO_OWNER, NO_REPLY, NO_SERVER, TIMEOUT, DISCONNECTED, TIMED_OUT,
+ * the service's activation failing (SPAWN_EXEC_FAILED through SPAWN_FILE_INVALID), and UNKNOWN_OBJECT (no default
+ * collection).
+ */
+private val UNREACHABLE_DBUS: Set<Int> = setOf(2, 3, 4, 11, 12, 15, 20, 41) + (23..33)
+
+/** GIOErrorEnum (gioenums.h): FAILED, NOT_FOUND, CLOSED, TIMED_OUT, CONNECTION_REFUSED, BROKEN_PIPE, NOT_CONNECTED. */
+private val UNREACHABLE_IO: Set<Int> = setOf(0, 1, 18, 24, 39, 44, 45)
