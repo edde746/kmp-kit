@@ -23,14 +23,15 @@ import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * The file dialogs inside a Flatpak ([Flatpak.sandboxed]): the desktop portal's file chooser (xdg-desktop-portal's
+ * The file dialogs on Linux ([dev.edde746.desktop.FileDialogs]): the desktop portal's file chooser (xdg-desktop-portal's
  * `org.freedesktop.portal.FileChooser` on the D-Bus session bus, which every Flatpak may talk to). The dialog is the
- * desktop's own, outside the sandbox, so it shows the user's real folders; what the user picks is shared with the
- * sandbox, through the document portal (`/run/user/<uid>/doc/…`, kept across restarts) unless the sandbox sees it
- * already. Each dialog is a request: its answer comes as the `Response` signal on the request's own object path,
- * listened for before asking. One connection per dialog. The calls block until the user answers, for an hour at most
- * (a portal that never answers, its backend gone, then closes the dialog and fails): call them off the AWT event
- * thread. An answer that isn't what the portal's API describes fails as an [IOException] like any other portal failure.
+ * desktop's own, outside any sandbox, so it shows the user's real folders; inside a Flatpak ([Flatpak.sandboxed]) what
+ * the user picks is shared with the sandbox, through the document portal (`/run/user/<uid>/doc/…`, kept across
+ * restarts) unless the sandbox sees it already. Each dialog is a request: its answer comes as the `Response` signal on
+ * the request's own object path, listened for before asking. One connection per dialog. The calls block until the user
+ * answers, for an hour at most (a portal that never answers, its backend gone, then closes the dialog and fails): call
+ * them on a thread of their own. An answer that isn't what the portal's API describes fails as an [IOException] like
+ * any other portal failure.
  */
 internal object FileChooserPortal {
     private const val SERVICE = "org.freedesktop.portal.Desktop"
