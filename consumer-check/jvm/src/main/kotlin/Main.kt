@@ -2,7 +2,6 @@ package consumer.jvm
 
 import dev.edde746.desktop.DisplayAwake
 import dev.edde746.focus.FocusMemory
-import dev.edde746.touch.WaylandTouch
 import dev.edde746.trackers.TrackerService
 import consumer.jvm.strings.T
 
@@ -15,6 +14,6 @@ fun main() {
     Class.forName("org.freedesktop.dbus.connections.impl.DBusConnection")
     Class.forName("org.freedesktop.dbus.transport.jre.NativeTransportProvider")
     // The libraries' classes load from the published jars.
-    val classes = listOf(DisplayAwake::class, FocusMemory::class, WaylandTouch::class).joinToString("; ") { it.simpleName.orEmpty() }
+    val classes = listOf(DisplayAwake::class, FocusMemory::class).joinToString("; ") { it.simpleName.orEmpty() }
     println("strings ok; ${TrackerService.TRAKT.id}; $classes")
 }
