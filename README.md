@@ -5,7 +5,6 @@ Kotlin libraries for media apps on Android, the desktop JVM and Apple platforms,
 | Library | Coordinates | What it is |
 |---|---|---|
 | `desktop-platform/` | `dev.edde746:desktop-platform:0.3.0` | Windows and Linux (Wayland) system services for JVM desktop apps, over the JDK's FFM API and D-Bus, on a window's native handles and without AWT: media controls (SMTC, MPRIS), secret stores, keeping the display awake, display changes, single instance, Discord IPC and presence, file dialogs ([below](#desktop-platform)) |
-| `wayland-touch/` | `dev.edde746:wayland-touch:0.3.0` | Touch screens for Compose Multiplatform's AWT desktop panels on JetBrains Runtime's Wayland toolkit, which gives AWT no touch: read from the toolkit's own Wayland connection over the JDK's FFM API and handed to Compose as touch pointers ([below](#wayland-touch)) |
 | `trackers/` | `dev.edde746:trackers:0.3.0` | Trakt, Simkl, MyAnimeList, AniList and MDBList API clients for Kotlin Multiplatform (Android, JVM, iOS, macOS, tvOS); setup in [trackers/README.md](trackers/README.md) |
 | `compose-focus/` | `dev.edde746:compose-focus:0.3.0` | D-pad, remote and keyboard focus for Compose Multiplatform on Android and the desktop JVM; setup in [compose-focus/README.md](compose-focus/README.md) |
 | `strings-gradle-plugin/` | plugin `dev.edde746.strings` `0.3.0` (`dev.edde746:strings-gradle-plugin:0.3.0`) | Gradle plugin that generates Kotlin string accessors, with CLDR plural rules, from `<locale>.i18n.json` files ([below](#strings)) |
@@ -23,7 +22,7 @@ The coordinates resolve from the Maven repository https://maven.edde746.dev/ ([e
   Maven repository.
 - **Targets:** `trackers` has Android, the JVM and Apple's `iosArm64`, `iosSimulatorArm64`, `macosArm64`, `macosX64`,
   `tvosArm64` and `tvosSimulatorArm64` (no x64 simulators); `compose-focus` has Android and the desktop JVM;
-  `desktop-platform` and `wayland-touch` are JVM libraries.
+  `desktop-platform` is a JVM library.
 - **Android:** `minSdk` 25. Each AAR states the `compileSdk` it needs:
   `trackers` 25 or newer, `compose-focus` 37.1 or newer (Compose UI 1.13's own requirement).
 - **JVM:** 17 or newer for `trackers` and `compose-focus`. `desktop-platform` needs JDK 25 and an app run with
@@ -91,37 +90,6 @@ val awake: DisplayAwake = if (windows) WindowsDisplayAwake() else LinuxDisplayAw
 - **Media controls** take the dispatcher of their commands; there is no default thread.
 - **`WindowsDisplayAwake`** sets the execution state on a thread of its own that lives as long as the process (the
   state is a thread's), as `LinuxDisplayAwake` calls the bus on its own; both take calls from any thread.
-
-## Wayland touch
-
-For AWT apps; a window host that reads `wl_touch` itself (compose-dcomp) needs nothing of it. JetBrains Runtime's
-Wayland toolkit (`sun.awt.wl.WLToolkit`) asks the compositor for a seat's pointer and keyboard,
-never its touch, so a Compose app on it gets nothing from a touch screen. `WaylandTouch.install(panel)` reads the touch
-itself, on the toolkit's own `wl_display` (an event queue, a registry and a `wl_touch` per seat of its own, on a daemon
-thread), and sends each touch to the `ComposePanel` whose window it lands on as Compose's touch pointers, so taps, long
-presses, drags, scrolling with its fling and multi-finger gestures work as on any touch screen:
-
-```kotlin
-val window = JFrame()
-val panel = ComposePanel()
-window.contentPane.add(panel)
-WaylandTouch.install(panel) // on the AWT event thread; nothing outside the Wayland toolkit
-```
-
-- **JVM:** JDK 25 (JetBrains Runtime 25 for its Wayland toolkit), run with `--enable-native-access=ALL-UNNAMED`,
-  `--add-exports=java.desktop/sun.awt=ALL-UNNAMED` and `--add-exports=java.desktop/sun.awt.wl=ALL-UNNAMED`.
-- **Compose Multiplatform 1.13.0:** the panel's scene is Compose's internal API (`ComposeScene.sendPointerEvent`,
-  reached through the panel by reflection).
-- `install` never throws: a JVM lacking any of the above, a Wayland connection it can't read and any later failure to
-  reach the toolkit or a scene go to its `DesktopLog`, and the app runs on without touch.
-- A panel gets touch while it is displayable; once its window is disposed it is forgotten, and a gesture on it ends.
-- Each event a scene gets carries all of its pointers down, as Compose expects: a touch event a mouse button held too.
-  While a finger is down on a panel, the mouse events of its window with a button down go to its scene with the
-  fingers, and those of a mouse only hovering go nowhere (an `EventQueue` of the library's, pushed by the first
-  `install`, sees AWT's mouse events first). A touch starting under a hovering mouse has the mouse leave the scene, as
-  the compositor hides it; it comes back with its next move.
-- A seat without touch costs nothing; one that gains touch later (a screen plugged in) is read from then on. A touch
-  on a window without an installed panel is dropped.
 
 ## Strings
 

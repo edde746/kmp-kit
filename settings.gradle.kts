@@ -20,4 +20,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "kmp-kit"
 
-include(":desktop-platform", ":wayland-touch", ":trackers", ":compose-focus", ":strings-gradle-plugin")
+include(":desktop-platform", ":trackers", ":compose-focus", ":strings-gradle-plugin")

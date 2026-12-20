@@ -13,7 +13,6 @@ dependencies {
     implementation("dev.edde746:desktop-platform:$kitVersion") {
         capabilities { requireCapability("dev.edde746:desktop-platform-linux") }
     }
-    implementation("dev.edde746:wayland-touch:$kitVersion")
     implementation("dev.edde746:trackers:$kitVersion")
     implementation("dev.edde746:compose-focus:$kitVersion")
 }
