@@ -54,25 +54,28 @@ class MissingDBusJavaTest {
         assertTrue("dev.edde746:desktop-platform-linux" in failure.message.orEmpty(), failure.message)
     }
 
+    /** A dialog out of reach answers with a failure, through the app's executor, never not at all. */
     @Test
     fun aPortalOutOfReachAnswersWithAFailure() {
         val failed = CompletableFuture<IOException>()
-        FileDialogs(portalParent = { "" }, log = { _, _, _, _ -> }).throughPortal(
-            window = { "" },
+        val answers = Executor { task -> Thread(task, "answers").start() }
+        FileDialogs(answers, log = { _, _, _, _ -> }).onOwnThread(
             answered = { failed.completeExceptionally(AssertionError("answered $it")) },
-            failed = { failed.complete(it) },
+            failed = {
+                if (Thread.currentThread().name == "answers") failed.complete(it)
+                else failed.completeExceptionally(AssertionError("answered on ${Thread.currentThread().name}"))
+            },
         ) { throw NoClassDefFoundError("org/freedesktop/dbus/exceptions/DBusException") }
         assertIs<NoClassDefFoundError>(failed.get(5, TimeUnit.SECONDS).cause)
     }
 
     @Test
-    fun aParentWindowAwtWontGiveAnswersWithAFailure() {
+    fun aFailingDialogAnswersWithAFailure() {
         val failed = CompletableFuture<IOException>()
-        FileDialogs(log = { _, _, _, _ -> }).throughPortal(
-            window = { throw ExceptionInInitializerError("java.desktop does not export sun.awt") },
+        FileDialogs(Executor(Runnable::run), log = { _, _, _, _ -> }).onOwnThread(
             answered = { failed.completeExceptionally(AssertionError("answered $it")) },
             failed = { failed.complete(it) },
-        ) { _ -> throw AssertionError("the portal isn't reached") }
-        assertIs<ExceptionInInitializerError>(failed.get(5, TimeUnit.SECONDS).cause)
+        ) { throw IllegalStateException("the compositor sent no handle for the export") }
+        assertIs<IllegalStateException>(failed.get(5, TimeUnit.SECONDS).cause)
     }
 }

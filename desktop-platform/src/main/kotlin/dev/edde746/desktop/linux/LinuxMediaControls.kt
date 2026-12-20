@@ -43,6 +43,6 @@ public class LinuxMediaControls(
     identity: String,
     loader: ArtworkLoader,
     raise: () -> Unit,
-    dispatcher: Executor = MediaSession.onEventThread,
+    dispatcher: Executor,
     log: DesktopLog = DesktopLog.SystemLogger,
 ) : MediaSession by mprisControls(appId, identity, loader, raise, dispatcher, log)

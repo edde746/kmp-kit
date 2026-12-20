@@ -50,7 +50,7 @@ import java.util.concurrent.TimeUnit
 public class WindowsMediaControls(
     private val loader: ArtworkLoader,
     private val window: () -> Long,
-    dispatcher: Executor = MediaSession.onEventThread,
+    dispatcher: Executor,
     private val log: DesktopLog = DesktopLog.SystemLogger,
 ) : MediaSession {
     private val thread = worker("smtc")

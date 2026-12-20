@@ -8,7 +8,7 @@ import dev.edde746.desktop.DisplayAwake
  * (`org.freedesktop.ScreenSaver`, which KDE, GNOME and most desktops provide; a Flatpak may talk to it): Inhibit while
  * awake, as [application] for [reason], UnInhibit with its cookie after. The service drops an inhibition when the
  * connection that made it closes, so [close] and the process's end, however it ends, let the display sleep. Bus calls
- * run on their own thread, off the event thread. Without a session bus or the service the display isn't held, logged
+ * run on their own thread. Without a session bus or the service the display isn't held, logged
  * once to [log].
  *
  * Needs dbus-java at run time (the `linux` feature variant): the constructor throws [IllegalStateException] naming

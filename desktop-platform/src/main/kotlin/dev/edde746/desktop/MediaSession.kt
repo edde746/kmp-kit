@@ -2,7 +2,6 @@ package dev.edde746.desktop
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
-import java.awt.EventQueue
 import java.util.concurrent.Executor
 
 /**
@@ -13,8 +12,8 @@ import java.util.concurrent.Executor
  * Each loads the bytes through the app's [ArtworkLoader] and gives the OS the bytes or a private copy.
  *
  * Commands: the OS's commands arrive on the OS's or the bus's threads, and each runs the playback's handler (the
- * `onCommand` of the latest [show]) through the session's dispatcher: the AWT event thread unless the app gives
- * another ([onEventThread]). Only commands the shown state offers come through (play and pause while
+ * `onCommand` of the latest [show]) through the session's dispatcher, which the app gives (its UI thread: compose-dcomp's
+ * `runOnUiThread`). Only commands the shown state offers come through (play and pause while
  * [MediaState.canPlayPause], a seek while [MediaState.canSeek], …). A command belongs to the playback whose controls
  * the session had published to the OS when the command arrived: once [hide] or [close] has begun, no command of that
  * playback starts, even under a later [show]'s handler; a command arriving while the controls still show the hidden
@@ -22,8 +21,8 @@ import java.util.concurrent.Executor
  * handler the commands still queued. The OS tells nothing of what its user saw: a command the user gave on the old
  * controls that arrives only once a new [show]'s are published goes to the new playback. [show], [hide] and [close]
  * never wait for a handler, so a handler may call them and may wait for the thread that does. A command the dispatcher
- * had already taken up when [hide] began can still be running as it returns; called on the dispatcher's thread (the
- * event thread by default), [hide] has none running then. What a handler throws is logged.
+ * had already taken up when [hide] began can still be running as it returns; called on the dispatcher's thread, [hide]
+ * has none running then. What a handler throws is logged.
  */
 public interface MediaSession : AutoCloseable {
     /**
@@ -40,11 +39,6 @@ public interface MediaSession : AutoCloseable {
      * first call releases them: a later or concurrent one returns at once.
      */
     override fun close()
-
-    public companion object {
-        /** The dispatcher of the commands by default: the AWT event thread (Compose Desktop's main thread). */
-        public val onEventThread: Executor = Executor { EventQueue.invokeLater(it) }
-    }
 }
 
 /**

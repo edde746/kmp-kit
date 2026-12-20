@@ -28,19 +28,31 @@ public final class dev/edde746/desktop/DesktopNetwork : java/lang/AutoCloseable 
 	public final fun start ()V
 }
 
-public final class dev/edde746/desktop/DesktopWindow {
-	public static final field Companion Ldev/edde746/desktop/DesktopWindow$Companion;
-	public fun <init> (Ljavax/swing/JFrame;)V
-	public final fun isFullscreen ()Z
-	public final fun setFullscreen (Z)V
+public abstract interface class dev/edde746/desktop/DialogParent {
 }
 
-public final class dev/edde746/desktop/DesktopWindow$Companion {
-	public final fun getUiScale ()F
-	public final fun portalParent (Ljava/awt/Window;)Ljava/lang/String;
-	public final fun useAppId ()V
-	public final fun useChrome (ZLdev/edde746/desktop/DesktopLog;)V
-	public static synthetic fun useChrome$default (Ldev/edde746/desktop/DesktopWindow$Companion;ZLdev/edde746/desktop/DesktopLog;ILjava/lang/Object;)V
+public final class dev/edde746/desktop/DialogParent$Wayland : dev/edde746/desktop/DialogParent {
+	public fun <init> (JJ)V
+	public final fun component1 ()J
+	public final fun component2 ()J
+	public final fun copy (JJ)Ldev/edde746/desktop/DialogParent$Wayland;
+	public static synthetic fun copy$default (Ldev/edde746/desktop/DialogParent$Wayland;JJILjava/lang/Object;)Ldev/edde746/desktop/DialogParent$Wayland;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDisplay ()J
+	public final fun getSurface ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/edde746/desktop/DialogParent$Win32 : dev/edde746/desktop/DialogParent {
+	public fun <init> (J)V
+	public final fun component1 ()J
+	public final fun copy (J)Ldev/edde746/desktop/DialogParent$Win32;
+	public static synthetic fun copy$default (Ldev/edde746/desktop/DialogParent$Win32;JILjava/lang/Object;)Ldev/edde746/desktop/DialogParent$Win32;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getHwnd ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public abstract interface class dev/edde746/desktop/DisplayAwake : java/lang/AutoCloseable {
@@ -49,13 +61,11 @@ public abstract interface class dev/edde746/desktop/DisplayAwake : java/lang/Aut
 }
 
 public final class dev/edde746/desktop/FileDialogs {
-	public fun <init> ()V
-	public fun <init> (Lkotlin/jvm/functions/Function1;Ldev/edde746/desktop/DesktopLog;)V
-	public synthetic fun <init> (Lkotlin/jvm/functions/Function1;Ldev/edde746/desktop/DesktopLog;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun chooseDirectory (Ljava/awt/Window;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)V
-	public final fun chooseOpenFile (Ljava/awt/Window;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Ldev/edde746/desktop/FileType;)V
-	public static synthetic fun chooseOpenFile$default (Ldev/edde746/desktop/FileDialogs;Ljava/awt/Window;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Ldev/edde746/desktop/FileType;ILjava/lang/Object;)V
-	public final fun chooseSaveFile (Ljava/awt/Window;Ljava/lang/String;Ldev/edde746/desktop/FileType;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)V
+	public fun <init> (Ljava/util/concurrent/Executor;Ldev/edde746/desktop/DesktopLog;)V
+	public synthetic fun <init> (Ljava/util/concurrent/Executor;Ldev/edde746/desktop/DesktopLog;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun chooseDirectory (Ldev/edde746/desktop/DialogParent;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)V
+	public final fun chooseOpenFile (Ldev/edde746/desktop/DialogParent;Ljava/lang/String;Ldev/edde746/desktop/FileType;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)V
+	public final fun chooseSaveFile (Ldev/edde746/desktop/DialogParent;Ljava/lang/String;Ljava/lang/String;Ldev/edde746/desktop/FileType;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)V
 }
 
 public final class dev/edde746/desktop/FileType {
@@ -160,14 +170,9 @@ public final class dev/edde746/desktop/MediaKind : java/lang/Enum {
 }
 
 public abstract interface class dev/edde746/desktop/MediaSession : java/lang/AutoCloseable {
-	public static final field Companion Ldev/edde746/desktop/MediaSession$Companion;
 	public abstract fun close ()V
 	public abstract fun hide ()V
 	public abstract fun show (Ldev/edde746/desktop/MediaState;Lkotlin/jvm/functions/Function1;)V
-}
-
-public final class dev/edde746/desktop/MediaSession$Companion {
-	public final fun getOnEventThread ()Ljava/util/concurrent/Executor;
 }
 
 public final class dev/edde746/desktop/MediaState {
@@ -326,7 +331,8 @@ public final class dev/edde746/desktop/secrets/WindowsCredentialStore : dev/edde
 }
 
 public final class dev/edde746/desktop/windows/WindowsDisplayAwake : dev/edde746/desktop/DisplayAwake {
-	public fun <init> ()V
+	public fun <init> (Ldev/edde746/desktop/DesktopLog;)V
+	public synthetic fun <init> (Ldev/edde746/desktop/DesktopLog;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun close ()V
 	public fun keepAwake (Z)V
 }

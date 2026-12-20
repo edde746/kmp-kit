@@ -1,55 +1,87 @@
 package dev.edde746.desktop.windows
 
-import dev.edde746.desktop.windows.EventThreadState.Companion.ES_CONTINUOUS
-import dev.edde746.desktop.windows.EventThreadState.Companion.ES_DISPLAY_REQUIRED
-import dev.edde746.desktop.windows.EventThreadState.Companion.ES_SYSTEM_REQUIRED
-import java.awt.EventQueue
+import dev.edde746.desktop.DesktopLog
+import dev.edde746.desktop.windows.ExecutionState.Companion.ES_CONTINUOUS
+import dev.edde746.desktop.windows.ExecutionState.Companion.ES_DISPLAY_REQUIRED
+import dev.edde746.desktop.windows.ExecutionState.Companion.ES_SYSTEM_REQUIRED
+import java.util.concurrent.Executor
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 class WindowsDisplayAwakeTest {
     private val awake = ES_CONTINUOUS or ES_DISPLAY_REQUIRED or ES_SYSTEM_REQUIRED
 
-    /** The event thread's execution state as SetThreadExecutionState sets it, and every call. */
+    /** The thread's execution state as SetThreadExecutionState sets it, and every call. */
     private val calls = mutableListOf<Int>()
-    private val state = EventThreadState { flags -> calls += flags; 1 }
+    private val state = ExecutionState { flags -> calls += flags; 1 }
 
-    private fun onEventThread(block: () -> Unit) = EventQueue.invokeAndWait(block)
+    /** The state's thread: its work waits here until [runQueued]. */
+    private val queued = ArrayDeque<Runnable>()
+    private val thread = Executor { queued += it }
+
+    private fun runQueued() {
+        while (queued.isNotEmpty()) queued.removeFirst().run()
+    }
+
+    private val warnings = mutableListOf<String>()
+    private val log = DesktopLog { _, _, message, _ -> warnings += message }
+
+    private fun holder() = WindowsDisplayAwake(thread, state, log)
 
     @Test
-    fun theDisplayStaysAwakeWhileAnyHolderWantsIt() = onEventThread {
-        val player = WindowsDisplayAwake(state)
-        val preview = WindowsDisplayAwake(state)
+    fun theDisplayStaysAwakeWhileAnyHolderWantsIt() {
+        val player = holder()
+        val preview = holder()
         player.keepAwake(true)
         preview.keepAwake(true)
         player.keepAwake(true)
+        runQueued()
         assertEquals(listOf(awake), calls, "one request, however many hold it")
         player.keepAwake(false)
+        runQueued()
         assertEquals(listOf(awake), calls, "the preview still holds it")
         preview.keepAwake(false)
+        runQueued()
         assertEquals(listOf(awake, ES_CONTINUOUS), calls)
     }
 
     @Test
-    fun closingAHolderReleasesItsHoldOnce() = onEventThread {
-        val player = WindowsDisplayAwake(state)
-        val preview = WindowsDisplayAwake(state)
+    fun closingAHolderReleasesItsHoldOnce() {
+        val player = holder()
+        val preview = holder()
         player.keepAwake(true)
         preview.keepAwake(true)
         player.close()
         player.close()
+        runQueued()
         assertEquals(listOf(awake), calls, "the preview's hold stays")
         preview.close()
+        player.keepAwake(true)
+        runQueued()
+        assertEquals(listOf(awake, ES_CONTINUOUS), calls, "a closed holder holds nothing again")
+    }
+
+    /** The execution state is a thread's: every call only hands its work to the state's thread. */
+    @Test
+    fun theStateChangesOnlyOnItsThread() {
+        val player = holder()
+        player.keepAwake(true)
+        player.close()
+        assertEquals(emptyList(), calls)
+        runQueued()
         assertEquals(listOf(awake, ES_CONTINUOUS), calls)
-        assertFailsWith<IllegalStateException> { player.keepAwake(true) }
     }
 
     @Test
-    fun closeFromAnotherThreadReleasesOnTheEventThread() {
-        val player = WindowsDisplayAwake(state)
-        onEventThread { player.keepAwake(true) }
-        player.close()
-        onEventThread { assertEquals(listOf(awake, ES_CONTINUOUS), calls) }
+    fun aStateWindowsRefusesIsLoggedAndAskedForAgain() {
+        var refuse = true
+        val refusing = ExecutionState { flags -> calls += flags; if (refuse) 0 else 1 }
+        val player = WindowsDisplayAwake(Executor(Runnable::run), refusing, log)
+        player.keepAwake(true)
+        assertTrue(warnings.isNotEmpty(), "logged")
+        refuse = false
+        player.keepAwake(true)
+        assertEquals(listOf(awake, awake), calls)
     }
 }

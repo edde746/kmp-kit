@@ -4,11 +4,11 @@ Kotlin libraries for media apps on Android, the desktop JVM and Apple platforms,
 
 | Library | Coordinates | What it is |
 |---|---|---|
-| `desktop-platform/` | `dev.edde746:desktop-platform:0.2.1` | Windows and Linux system services for JVM desktop apps, over the JDK's FFM API and D-Bus: media controls (SMTC, MPRIS), secret stores, keeping the display awake, display changes, single instance, Discord IPC and presence, file dialogs |
-| `wayland-touch/` | `dev.edde746:wayland-touch:0.2.1` | Touch screens for Compose Multiplatform's desktop panels on JetBrains Runtime's Wayland toolkit, which gives AWT no touch: read from the toolkit's own Wayland connection over the JDK's FFM API and handed to Compose as touch pointers ([below](#wayland-touch)) |
-| `trackers/` | `dev.edde746:trackers:0.2.1` | Trakt, Simkl, MyAnimeList, AniList and MDBList API clients for Kotlin Multiplatform (Android, JVM, iOS, macOS, tvOS); setup in [trackers/README.md](trackers/README.md) |
-| `compose-focus/` | `dev.edde746:compose-focus:0.2.1` | D-pad, remote and keyboard focus for Compose Multiplatform on Android and the desktop JVM; setup in [compose-focus/README.md](compose-focus/README.md) |
-| `strings-gradle-plugin/` | plugin `dev.edde746.strings` `0.2.1` (`dev.edde746:strings-gradle-plugin:0.2.1`) | Gradle plugin that generates Kotlin string accessors, with CLDR plural rules, from `<locale>.i18n.json` files ([below](#strings)) |
+| `desktop-platform/` | `dev.edde746:desktop-platform:0.3.0` | Windows and Linux (Wayland) system services for JVM desktop apps, over the JDK's FFM API and D-Bus, on a window's native handles and without AWT: media controls (SMTC, MPRIS), secret stores, keeping the display awake, display changes, single instance, Discord IPC and presence, file dialogs ([below](#desktop-platform)) |
+| `wayland-touch/` | `dev.edde746:wayland-touch:0.3.0` | Touch screens for Compose Multiplatform's AWT desktop panels on JetBrains Runtime's Wayland toolkit, which gives AWT no touch: read from the toolkit's own Wayland connection over the JDK's FFM API and handed to Compose as touch pointers ([below](#wayland-touch)) |
+| `trackers/` | `dev.edde746:trackers:0.3.0` | Trakt, Simkl, MyAnimeList, AniList and MDBList API clients for Kotlin Multiplatform (Android, JVM, iOS, macOS, tvOS); setup in [trackers/README.md](trackers/README.md) |
+| `compose-focus/` | `dev.edde746:compose-focus:0.3.0` | D-pad, remote and keyboard focus for Compose Multiplatform on Android and the desktop JVM; setup in [compose-focus/README.md](compose-focus/README.md) |
+| `strings-gradle-plugin/` | plugin `dev.edde746.strings` `0.3.0` (`dev.edde746:strings-gradle-plugin:0.3.0`) | Gradle plugin that generates Kotlin string accessors, with CLDR plural rules, from `<locale>.i18n.json` files ([below](#strings)) |
 
 The coordinates resolve from the Maven repository https://maven.edde746.dev/ ([edde746/maven](https://github.com/edde746/maven)).
 
@@ -27,14 +27,11 @@ The coordinates resolve from the Maven repository https://maven.edde746.dev/ ([e
 - **Android:** `minSdk` 25. Each AAR states the `compileSdk` it needs:
   `trackers` 25 or newer, `compose-focus` 37.1 or newer (Compose UI 1.13's own requirement).
 - **JVM:** 17 or newer for `trackers` and `compose-focus`. `desktop-platform` needs JDK 25 and an app run with
-  `--enable-native-access=ALL-UNNAMED`. `DesktopWindow`, and `FileDialogs`' portal dialogs in a Flatpak, reach AWT's
-  native windows and need `--add-exports=java.desktop/sun.awt=ALL-UNNAMED` too, plus
-  `--add-exports=java.desktop/sun.awt.windows=ALL-UNNAMED` on Windows and `--add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED`
-  on Linux; without them those calls fail with an `IllegalStateException` naming the missing flag. On Linux the media
+  `--enable-native-access=ALL-UNNAMED`; it uses nothing of `java.desktop`. On Linux the media
   controls (MPRIS), the screen saver inhibition and the file chooser portal need dbus-java 5.2: depend on the library's
   `linux` feature, which brings `dbus-java-core` and
   `dbus-java-transport-native-unixsocket` (the POM lists both as optional):
-  `implementation("dev.edde746:desktop-platform:0.2.1") { capabilities { requireCapability("dev.edde746:desktop-platform-linux") } }`.
+  `implementation("dev.edde746:desktop-platform:0.3.0") { capabilities { requireCapability("dev.edde746:desktop-platform-linux") } }`.
   A Windows-only build depends on it plainly and ships without dbus-java; the Linux classes' constructors name what is
   missing.
 - **Maven or other non-Gradle JVM builds** don't read Gradle's module metadata, so they name the JVM artifact of a
@@ -58,13 +55,47 @@ dependencyResolutionManagement {
 
 // build.gradle.kts
 dependencies {
-    implementation("dev.edde746:trackers:0.2.1")
+    implementation("dev.edde746:trackers:0.3.0")
 }
 ```
 
+## Desktop platform
+
+`desktop-platform` works on a window's native handles, which a window host gives (compose-dcomp's
+`DirectCompositionWindowScope`: `hwnd` on Windows; `nativeDisplayHandle` and `nativeSurfaceHandle` under Wayland), and
+answers the app on the thread it names (compose-dcomp's `runOnUiThread`):
+
+```kotlin
+val onUiThread = Executor { task -> scope.runOnUiThread(task::run) }
+val window = if (windows) DialogParent.Win32(scope.hwnd) else DialogParent.Wayland(scope.nativeDisplayHandle, scope.nativeSurfaceHandle)
+
+// The system's file dialogs, modal over the window; any thread, the answer comes on onUiThread.
+FileDialogs(answers = onUiThread).chooseSaveFile(window, "Export", "library.json", FileType("JSON", "json"),
+    answered = { file -> /* null: cancelled */ }, failed = { error -> })
+
+// The OS media controls; their commands run on onUiThread.
+val controls: MediaSession = if (windows) WindowsMediaControls(artwork, window = { scope.hwnd }, dispatcher = onUiThread)
+else LinuxMediaControls("org.example.app", "Example", artwork, raise = {}, dispatcher = onUiThread)
+
+// The display stays awake while a video plays; any thread.
+val awake: DisplayAwake = if (windows) WindowsDisplayAwake() else LinuxDisplayAwake("Example", "Playing a video")
+```
+
+- **File dialogs** are the system's own. On Windows the common item dialog (`IFileOpenDialog`, `IFileSaveDialog`, COM
+  over FFM) runs on a thread of its own, owned by the window's HWND, which it disables while it shows; the window's
+  thread keeps pumping its messages. On Linux the desktop portal's file chooser (`org.freedesktop.portal.FileChooser`),
+  inside a Flatpak and outside it alike, parented to the window by its xdg-foreign handle (`zxdg_exporter_v2` on the
+  app's own Wayland connection, an event queue of its own); a compositor without xdg-foreign shows the dialog on its
+  own. X11 isn't supported. A dialog with a type lists that type's files; Windows gives a save dialog's name typed
+  without an extension the type's first.
+- **Media controls** take the dispatcher of their commands; there is no default thread.
+- **`WindowsDisplayAwake`** sets the execution state on a thread of its own that lives as long as the process (the
+  state is a thread's), as `LinuxDisplayAwake` calls the bus on its own; both take calls from any thread.
+
 ## Wayland touch
 
-JetBrains Runtime's Wayland toolkit (`sun.awt.wl.WLToolkit`) asks the compositor for a seat's pointer and keyboard,
+For AWT apps; a window host that reads `wl_touch` itself (compose-dcomp) needs nothing of it. JetBrains Runtime's
+Wayland toolkit (`sun.awt.wl.WLToolkit`) asks the compositor for a seat's pointer and keyboard,
 never its touch, so a Compose app on it gets nothing from a touch screen. `WaylandTouch.install(panel)` reads the touch
 itself, on the toolkit's own `wl_display` (an event queue, a registry and a `wl_touch` per seat of its own, on a daemon
 thread), and sends each touch to the `ComposePanel` whose window it lands on as Compose's touch pointers, so taps, long
@@ -120,7 +151,7 @@ pluginManagement {
 // build.gradle.kts of a Kotlin Multiplatform, Kotlin JVM or Android module
 plugins {
     kotlin("multiplatform") version "2.4.21"
-    id("dev.edde746.strings") version "0.2.1"
+    id("dev.edde746.strings") version "0.3.0"
 }
 
 strings {
