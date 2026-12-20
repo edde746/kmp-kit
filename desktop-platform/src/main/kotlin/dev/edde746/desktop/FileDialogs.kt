@@ -6,88 +6,154 @@ import dev.edde746.desktop.linux.requireDBusJava
 import dev.edde746.desktop.windows.WindowsFileDialog
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
 import kotlin.concurrent.thread
 
 /**
- * The desktop's file dialogs, the system's own, each modal over the app's window ([DialogParent]):
+ * The system's file dialogs over one window ([parent]), each modal over it:
  * - on Windows the common item dialog (`IFileOpenDialog`, `IFileSaveDialog`) owned by the window's HWND, which it
  *   disables while it shows;
  * - on Linux (Wayland) the desktop portal's file chooser (xdg-desktop-portal's `org.freedesktop.portal.FileChooser` on
  *   the D-Bus session bus; [FileChooserPortal]), inside a Flatpak and outside it alike, parented to the window through
- *   its xdg-foreign handle (`wayland:<handle>`, [XdgForeign]). A compositor without xdg-foreign shows it on its own.
- *   Inside a Flatpak the portal shares the chosen file with the sandbox.
+ *   its xdg-foreign handle (`wayland:<handle>`, [XdgForeign]: one exporter on the window's Wayland connection for all
+ *   of its dialogs). A compositor without xdg-foreign shows it on its own. Inside a Flatpak the portal shares the
+ *   chosen file with the sandbox.
  *
  * They choose a file or folder, nothing more: reading and writing it (a size limit, its encoding, its failures) is the
  * app's.
  *
  * Call each from any thread; it returns at once, and the dialog runs on a thread of its own until the user answers.
- * The answer comes once, through [answers] (the app's UI thread: compose-dcomp's `runOnUiThread`): `answered` with the
- * choice or null when the user cancelled, or `failed` with the cause when no dialog could answer (Windows refused the
- * dialog; the portal failed or is out of reach: no session bus, no portal, no dbus-java, the `linux` feature variant).
- * None logs a path; failures go to [log] too.
+ * One dialog at a time per window, whichever [FileDialogs] asks for it: a call while another is open over the same
+ * window fails with [DialogAlreadyOpenException]. Each call is answered once, through [answers] (the app's UI thread:
+ * compose-dcomp's `runOnUiThread`): `answered` with the choice or null when the user cancelled, or `failed` with the
+ * cause when no dialog could answer (Windows refused the dialog; the portal failed or is out of reach: no session bus,
+ * no portal, no dbus-java, the `linux` feature variant). None logs a path; failures go to [log] too.
+ *
+ * [close] before the window goes (before its Wayland connection closes, before its HWND is destroyed): it ends the
+ * dialog that is open (its call fails, handed to [answers] before [close] returns, and the dialog is cancelled without
+ * waiting for it) and releases the window's exporter. A call after [close] throws [IllegalStateException]. [answers]
+ * runs every task handed to it until [close] has returned.
  */
 public class FileDialogs(
+    private val parent: DialogParent,
     private val answers: Executor,
     private val log: DesktopLog = DesktopLog.SystemLogger,
-) {
+) : AutoCloseable {
+    private val lock = Any()
+
+    /** The dialog open over [parent] through this instance; null while none is. Guarded by [lock]. */
+    private var open: Request? = null
+
+    /** The dialog open over [parent] through this instance; null while none is. */
+    internal val openRequest: Request? get() = synchronized(lock) { open }
+
+    /** [close] has begun. Guarded by [lock]. */
+    private var closed = false
+
+    /** The window's xdg-foreign exporter, under Wayland. */
+    private val foreign = (parent as? DialogParent.Wayland)?.let { XdgForeign(it.display, log) }
+
     /**
-     * A folder picker over [parent], titled [title], opened at [initial] where that folder exists: [answered] gets the
-     * picked folder, null when the user cancels.
+     * A folder picker titled [title], opened at [initial] where that folder exists: [answered] gets the picked folder,
+     * null when the user cancels.
      */
-    public fun chooseDirectory(parent: DialogParent, title: String, initial: String?, answered: (File?) -> Unit, failed: (IOException) -> Unit) {
-        val folder = initial?.takeIf { File(it).isDirectory }
-        onOwnThread(answered, failed) {
+    public fun chooseDirectory(title: String, initial: String?, answered: (File?) -> Unit, failed: (IOException) -> Unit) {
+        ask(answered, failed) { request ->
+            val folder = initial?.takeIf { File(it).isDirectory }
             when (parent) {
-                is DialogParent.Win32 -> WindowsFileDialog.chooseFolder(parent.hwnd, title, folder)
-                is DialogParent.Wayland -> throughPortal(parent) { window -> FileChooserPortal.open(window, title, directory = true, folder = folder) }
+                is DialogParent.Win32 -> WindowsFileDialog.chooseFolder(parent.hwnd, title, folder, request)
+                is DialogParent.Wayland -> throughPortal(parent, request) { window, cancelled ->
+                    FileChooserPortal.open(window, title, directory = true, folder = folder, cancelled = cancelled)
+                }
             }
         }
     }
 
     /**
-     * A save dialog over [parent], titled [title], [fileName] proposed: [answered] gets the file to write, null when the
-     * user cancels. With a [type] the dialog lists that type's files; Windows gives a name typed without an extension
-     * the type's first and asks before replacing a file, and the portal's file is exactly the one the user named (the
-     * only one the document portal shares). The dialog starts where the system chooses.
+     * A save dialog titled [title], [fileName] proposed: [answered] gets the file to write, null when the user cancels.
+     * With a [type] the dialog lists that type's files; Windows gives a name typed without an extension the type's
+     * first and asks before replacing a file; the portal's file is the one the desktop's dialog answers, which may or may
+     * not have the type's extension added. The dialog starts where the system chooses.
      */
-    public fun chooseSaveFile(parent: DialogParent, title: String, fileName: String, type: FileType?, answered: (File?) -> Unit, failed: (IOException) -> Unit) {
-        onOwnThread(answered, failed) {
+    public fun chooseSaveFile(title: String, fileName: String, type: FileType?, answered: (File?) -> Unit, failed: (IOException) -> Unit) {
+        ask(answered, failed) { request ->
             when (parent) {
-                is DialogParent.Win32 -> WindowsFileDialog.chooseSave(parent.hwnd, title, fileName, type)
-                is DialogParent.Wayland -> throughPortal(parent) { window -> FileChooserPortal.save(window, title, fileName, type) }
+                is DialogParent.Win32 -> WindowsFileDialog.chooseSave(parent.hwnd, title, fileName, type, request)
+                is DialogParent.Wayland -> throughPortal(parent, request) { window, cancelled ->
+                    FileChooserPortal.save(window, title, fileName, type, cancelled)
+                }
             }
         }
     }
 
     /**
-     * An open dialog over [parent], titled [title]: [answered] gets the chosen file, null when the user cancels. With a
-     * [type] it lists that type's files; without one, every file.
+     * An open dialog titled [title]: [answered] gets the chosen file, null when the user cancels. With a [type] it lists
+     * that type's files; without one, every file.
      */
-    public fun chooseOpenFile(parent: DialogParent, title: String, type: FileType?, answered: (File?) -> Unit, failed: (IOException) -> Unit) {
-        onOwnThread(answered, failed) {
+    public fun chooseOpenFile(title: String, type: FileType?, answered: (File?) -> Unit, failed: (IOException) -> Unit) {
+        ask(answered, failed) { request ->
             when (parent) {
-                is DialogParent.Win32 -> WindowsFileDialog.chooseOpen(parent.hwnd, title, type)
-                is DialogParent.Wayland -> throughPortal(parent) { window -> FileChooserPortal.open(window, title, directory = false, folder = null, type = type) }
+                is DialogParent.Win32 -> WindowsFileDialog.chooseOpen(parent.hwnd, title, type, request)
+                is DialogParent.Wayland -> throughPortal(parent, request) { window, cancelled ->
+                    FileChooserPortal.open(window, title, directory = false, folder = null, type = type, cancelled = cancelled)
+                }
             }
         }
     }
 
-    /** The portal's dialog [show], given [parent] as the portal names it (dbus-java checked before its classes load). */
-    private fun throughPortal(parent: DialogParent.Wayland, show: (String) -> File?): File? {
+    /**
+     * Ends the open dialog (its call fails through [answers] before this returns; the dialog itself is cancelled
+     * without waiting for it) and releases the window's xdg-foreign exporter. Call it before the window's native
+     * window goes. A second call does nothing.
+     */
+    override fun close() {
+        val ended = synchronized(lock) {
+            if (closed) return
+            closed = true
+            open?.also { end(it) }
+        }
+        if (ended != null) {
+            ended.cancel()
+            answers.execute { ended.failed(IOException("the window's file dialogs were closed")) }
+        }
+        foreign?.close()
+    }
+
+    /** The portal's dialog [show], given the window's `wayland:` handle ("" without an exporter) and its cancellation. */
+    private fun throughPortal(parent: DialogParent.Wayland, request: Request, show: (String, CompletableFuture<Unit>) -> File?): File? {
         requireDBusJava("The file chooser portal")
-        return XdgForeign.withHandle(parent.display, parent.surface, log) { handle -> show(handle?.let { "wayland:$it" }.orEmpty()) }
+        val cancelled = CompletableFuture<Unit>()
+        request.whenCancelled { cancelled.complete(Unit) }
+        val export = checkNotNull(foreign).export(parent.surface)
+        try {
+            return show(export?.let { "wayland:${it.handle}" }.orEmpty(), cancelled)
+        } finally {
+            export?.let(foreign::unexport)
+        }
     }
 
     /**
-     * Runs [show], a dialog that blocks until the user answers, on a thread of its own: what the user chose (null when
-     * cancelled) goes to [answered], or [failed] gets why no dialog could answer, through [answers]. A dialog out of reach
-     * (dbus-java missing: a class that fails to load) is a failure too, never a call left unanswered.
+     * Takes [parent] for one dialog and runs [show], a dialog that blocks until the user answers, on a thread of its
+     * own: what the user chose (null when cancelled) goes to [answered], or [failed] gets why no dialog could answer,
+     * through [answers]. A dialog out of reach (dbus-java missing: a class that fails to load) is a failure too, never
+     * a call left unanswered. A window with a dialog open already fails at once ([DialogAlreadyOpenException]). The
+     * window is free again as the call is answered, or as [close] ends it.
      */
-    internal fun onOwnThread(answered: (File?) -> Unit, failed: (IOException) -> Unit, show: () -> File?) {
+    internal fun ask(answered: (File?) -> Unit, failed: (IOException) -> Unit, show: (Request) -> File?) {
+        val request = Request(answered, failed)
+        val taken = synchronized(lock) {
+            check(!closed) { "the file dialogs of this window were closed" }
+            busy.add(parent).also { if (it) open = request }
+        }
+        if (!taken) {
+            answers.execute { failed(DialogAlreadyOpenException()) }
+            return
+        }
         thread(name = "Files.dialog", isDaemon = true) {
             val result = try {
-                Result.success(show())
+                Result.success(show(request))
             } catch (e: IOException) {
                 Result.failure(e)
             } catch (e: RuntimeException) {
@@ -95,19 +161,64 @@ public class FileDialogs(
             } catch (e: LinkageError) {
                 Result.failure(IOException("the file dialog is out of reach", e))
             }
+            // A dialog close() ended was answered there.
+            val current = synchronized(lock) { (open === request).also { if (it) end(request) } }
+            if (!current) return@thread
             result.exceptionOrNull()?.let { log.w(TAG, it.cause) { "The file dialog couldn't answer: ${it.message}" } }
-            answers.execute { result.fold(answered) { failed(it as IOException) } }
+            answers.execute { result.fold(request.answered) { request.failed(it as IOException) } }
+        }
+    }
+
+    /** Ends [request], the open one: the window is free again. Under [lock]. */
+    private fun end(request: Request) {
+        check(open === request)
+        open = null
+        busy.remove(parent)
+    }
+
+    /** One call's dialog: its answers, and its cancellation by [close]. */
+    internal class Request(val answered: (File?) -> Unit, val failed: (IOException) -> Unit) {
+        /** On Windows, the dialog's window once the dialog has opened its first folder and takes input. */
+        val shown = CompletableFuture<Long>()
+
+        private var cancelled = false
+        private var onCancel: (() -> Unit)? = null
+
+        /**
+         * Runs [action] once the request is cancelled: at once if it is already, else on [cancel]'s thread. The
+         * dialog's thread names how it ends its dialog, once it can.
+         */
+        fun whenCancelled(action: () -> Unit) {
+            val now = synchronized(this) {
+                if (!cancelled) onCancel = action
+                cancelled
+            }
+            if (now) action()
+        }
+
+        fun cancel() {
+            val action = synchronized(this) {
+                cancelled = true
+                onCancel.also { onCancel = null }
+            }
+            action?.invoke()
         }
     }
 
     private companion object {
         const val TAG = "Files"
+
+        /** The windows with a dialog open, across every [FileDialogs]. */
+        val busy: MutableSet<DialogParent> = ConcurrentHashMap.newKeySet()
     }
 }
 
+/** A file dialog was asked for over a window that has one open already: the open one stays, and this one isn't shown. */
+public class DialogAlreadyOpenException : IOException("a file dialog is open over this window already")
+
 /**
  * The window a file dialog belongs to, by its native handles (compose-dcomp's `DirectCompositionWindowScope`: `hwnd` on
- * Windows; `nativeDisplayHandle` and `nativeSurfaceHandle` under Wayland). The window stays open while its dialog shows.
+ * Windows; `nativeDisplayHandle` and `nativeSurfaceHandle` under Wayland).
  */
 public sealed interface DialogParent {
     /** A Win32 top-level window: its `HWND`. */
@@ -119,7 +230,7 @@ public sealed interface DialogParent {
 
 /**
  * A file type a dialog lists: its [description] and the [extensions] (without their dots, compared without regard to
- * case) its files have. A save dialog gives a name typed without an extension the first, [extension].
+ * case) its files have. On Windows a save dialog gives a name typed without an extension the first, [extension].
  */
 public data class FileType(val description: String, val extensions: List<String>) {
     /** A type of one [extension]. */
@@ -131,6 +242,6 @@ public data class FileType(val description: String, val extensions: List<String>
         }
     }
 
-    /** The first of [extensions]: the one a save dialog gives a name typed without one. */
+    /** The first of [extensions]: the one a Windows save dialog gives a name typed without one. */
     public val extension: String get() = extensions.first()
 }

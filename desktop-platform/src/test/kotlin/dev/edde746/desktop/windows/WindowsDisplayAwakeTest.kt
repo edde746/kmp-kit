@@ -84,4 +84,32 @@ class WindowsDisplayAwakeTest {
         player.keepAwake(true)
         assertEquals(listOf(awake, awake), calls)
     }
+
+    /**
+     * A release Windows refuses as the last holder lets go ends the state's thread (which drops the request), and the
+     * holders' count stays right: the next holder asks for the display again.
+     */
+    @Test
+    fun aRefusedFinalReleaseEndsTheThreadAndTheNextHolderAsksAgain() {
+        var refuseRelease = true
+        val state = ExecutionState { flags -> calls += flags; if (flags == ES_CONTINUOUS && refuseRelease) 0 else 1 }
+        var threadsEnded = 0
+        val thread = Executor { task ->
+            try {
+                task.run()
+            } catch (_: ExecutionState.ThreadEnds) {
+                threadsEnded++
+            }
+        }
+        val player = WindowsDisplayAwake(thread, state, log)
+        player.keepAwake(true)
+        player.close()
+        assertEquals(1, threadsEnded)
+        refuseRelease = false
+        val next = WindowsDisplayAwake(thread, state, log)
+        next.keepAwake(true)
+        next.keepAwake(false)
+        assertEquals(listOf(awake, ES_CONTINUOUS, awake, ES_CONTINUOUS), calls)
+        assertEquals(1, threadsEnded)
+    }
 }

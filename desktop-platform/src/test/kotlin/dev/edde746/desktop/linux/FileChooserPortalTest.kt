@@ -15,6 +15,8 @@ import org.freedesktop.dbus.types.Variant
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -25,6 +27,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class FileChooserPortalTest {
     private fun answer(code: Any?, vararg uris: String): Array<Any?> = arrayOf(code, mapOf("uris" to Variant(uris.toList(), "as")))
@@ -53,12 +56,54 @@ class FileChooserPortalTest {
     }
 
     /**
-     * Both dialogs list a type's files as the Swing ones do: OpenFile and SaveFile get it as their only filter and the
-     * current one, each case's glob; without a type, no filter.
+     * Both dialogs list a type's files: OpenFile and SaveFile get it as their only filter and the current one, each
+     * case's glob; without a type, no filter.
      */
-    @OptIn(ExperimentalPathApi::class)
     @Test
-    fun aDialogOfATypeHandsThePortalItsFilter() {
+    fun aDialogOfATypeHandsThePortalItsFilter() = onPortal { portal ->
+        // One glob per extension, of any case (the portal's globs tell case apart): a mixed-case extension and
+        // a digit, which has none, too.
+        val fonts = FileType("Fonts", listOf("ttf", "OtF", "woff2"))
+        val fontFilter = listOf("Fonts", listOf(listOf(0L, "*.[tT][tT][fF]"), listOf(0L, "*.[oO][tT][fF]"), listOf(0L, "*.[wW][oO][fF][fF]2")))
+        val jsonFilter = listOf("JSON", listOf(listOf(0L, "*.[jJ][sS][oO][nN]")))
+
+        assertNull(FileChooserPortal.open("", "Open", directory = false, folder = null, type = fonts, cancelled = CompletableFuture()))
+        val open = assertNotNull(portal.asked.poll(10, TimeUnit.SECONDS))
+        assertEquals("OpenFile", open.first)
+        assertEquals(listOf(fontFilter), plain(open.second["filters"]))
+        assertEquals(fontFilter, plain(open.second["current_filter"]))
+
+        assertNull(FileChooserPortal.save("", "Save", "export.json", FileType("JSON", "json"), CompletableFuture()))
+        val save = assertNotNull(portal.asked.poll(10, TimeUnit.SECONDS))
+        assertEquals("SaveFile", save.first)
+        assertEquals("export.json", plain(save.second["current_name"]))
+        assertEquals(listOf(jsonFilter), plain(save.second["filters"]))
+        assertEquals(jsonFilter, plain(save.second["current_filter"]))
+
+        assertNull(FileChooserPortal.save("", "Save", "notes.txt", null, CompletableFuture()))
+        val untyped = assertNotNull(portal.asked.poll(10, TimeUnit.SECONDS))
+        assertEquals(setOf("current_name", "handle_token"), untyped.second.keys)
+        assertTrue(Regex("dialog_[0-9a-f]{32}").matches(untyped.second.getValue("handle_token").value as String))
+    }
+
+    /**
+     * A dialog cancelled while the portal shows it (its window closing) asks the portal to close it, and returns
+     * without waiting for the portal's reply: this portal's Close never returns until the test ends.
+     */
+    @Test
+    fun aCancelledDialogIsClosedWithoutWaitingForThePortal() = onPortal(answers = false) { portal ->
+        val cancelled = CompletableFuture<Unit>()
+        val returned = CompletableFuture<File?>()
+        thread { returned.complete(FileChooserPortal.open("", "Open", directory = false, folder = null, cancelled = cancelled)) }
+        assertNotNull(portal.asked.poll(10, TimeUnit.SECONDS))
+        cancelled.complete(Unit)
+        assertNull(returned.get(10, TimeUnit.SECONDS))
+        assertNotNull(portal.closed.poll(10, TimeUnit.SECONDS))
+    }
+
+    /** Runs [block] with a fake portal on a session bus of its own; it answers each dialog as cancelled if [answers]. */
+    @OptIn(ExperimentalPathApi::class)
+    private fun onPortal(answers: Boolean = true, block: (Portal) -> Unit) {
         val folder = Files.createTempDirectory("bus")
         val address = "unix:path=${folder.resolve("bus")}"
         val previous = System.setProperty("DBUS_SESSION_BUS_ADDRESS", address)
@@ -66,31 +111,14 @@ class FileChooserPortalTest {
             EmbeddedDBusDaemon("$address,listen=true").use { daemon ->
                 daemon.startInBackgroundAndWait(10_000)
                 DBusConnectionBuilder.forAddress(address).withShared(false).build().use { bus ->
-                    val portal = Portal(bus)
+                    val portal = Portal(bus, answers)
                     bus.requestBusName("org.freedesktop.portal.Desktop")
                     bus.exportObject(portal)
-                    // One glob per extension, of any case (the portal's globs tell case apart): a mixed-case extension and
-                    // a digit, which has none, too.
-                    val fonts = FileType("Fonts", listOf("ttf", "OtF", "woff2"))
-                    val fontFilter = listOf("Fonts", listOf(listOf(0L, "*.[tT][tT][fF]"), listOf(0L, "*.[oO][tT][fF]"), listOf(0L, "*.[wW][oO][fF][fF]2")))
-                    val jsonFilter = listOf("JSON", listOf(listOf(0L, "*.[jJ][sS][oO][nN]")))
-
-                    assertNull(FileChooserPortal.open("", "Open", directory = false, folder = null, type = fonts))
-                    val open = assertNotNull(portal.asked.poll(10, TimeUnit.SECONDS))
-                    assertEquals("OpenFile", open.first)
-                    assertEquals(listOf(fontFilter), plain(open.second["filters"]))
-                    assertEquals(fontFilter, plain(open.second["current_filter"]))
-
-                    assertNull(FileChooserPortal.save("", "Save", "export.json", FileType("JSON", "json")))
-                    val save = assertNotNull(portal.asked.poll(10, TimeUnit.SECONDS))
-                    assertEquals("SaveFile", save.first)
-                    assertEquals("export.json", plain(save.second["current_name"]))
-                    assertEquals(listOf(jsonFilter), plain(save.second["filters"]))
-                    assertEquals(jsonFilter, plain(save.second["current_filter"]))
-
-                    assertNull(FileChooserPortal.save("", "Save", "notes.txt"))
-                    val untyped = assertNotNull(portal.asked.poll(10, TimeUnit.SECONDS))
-                    assertEquals(setOf("current_name", "handle_token"), untyped.second.keys)
+                    try {
+                        block(portal)
+                    } finally {
+                        portal.release.countDown()
+                    }
                 }
             }
         } finally {
@@ -109,9 +137,14 @@ class FileChooserPortalTest {
         else -> value
     }
 
-    /** The desktop portal's file chooser: records each request's method and options, and answers it as a cancel. */
-    private class Portal(private val bus: DBusConnection) : FileChooser {
+    /**
+     * The desktop portal's file chooser: records each request's method and options, and answers it as a cancel when it
+     * [answers]; records each request's Close, which returns only once [release] is counted down.
+     */
+    private class Portal(private val bus: DBusConnection, private val answers: Boolean) : FileChooser {
         val asked = LinkedBlockingQueue<Pair<String, Map<String, Variant<*>>>>()
+        val closed = LinkedBlockingQueue<String>()
+        val release = CountDownLatch(1)
 
         override fun OpenFile(parentWindow: String, title: String, options: Map<String, Variant<*>>): DBusPath = cancel("OpenFile", options)
 
@@ -120,9 +153,17 @@ class FileChooserPortalTest {
         private fun cancel(method: String, options: Map<String, Variant<*>>): DBusPath {
             val sender = AbstractConnectionBase.getCallInfo().source.removePrefix(":").replace('.', '_')
             val handle = "/org/freedesktop/portal/desktop/request/$sender/${options.getValue("handle_token").value}"
+            bus.exportObject(object : Request {
+                override fun Close() {
+                    closed += handle
+                    release.await()
+                }
+
+                override fun getObjectPath(): String = handle
+            })
             asked += method to options
             // After the reply: the caller listens for the answer from before it asks.
-            thread { Thread.sleep(200); bus.sendMessage(Request.Response(handle, UInt32(1), emptyMap())) }
+            if (answers) thread { Thread.sleep(200); bus.sendMessage(Request.Response(handle, UInt32(1), emptyMap())) }
             return DBusPath(handle)
         }
 
@@ -131,6 +172,8 @@ class FileChooserPortalTest {
 
     @DBusInterfaceName("org.freedesktop.portal.Request")
     interface Request : DBusInterface {
+        fun Close()
+
         class Response(path: String, code: UInt32, results: Map<String, @JvmSuppressWildcards Variant<*>>) : DBusSignal(path, code, results)
     }
 }

@@ -68,9 +68,12 @@ answers the app on the thread it names (compose-dcomp's `runOnUiThread`):
 val onUiThread = Executor { task -> scope.runOnUiThread(task::run) }
 val window = if (windows) DialogParent.Win32(scope.hwnd) else DialogParent.Wayland(scope.nativeDisplayHandle, scope.nativeSurfaceHandle)
 
-// The system's file dialogs, modal over the window; any thread, the answer comes on onUiThread.
-FileDialogs(answers = onUiThread).chooseSaveFile(window, "Export", "library.json", FileType("JSON", "json"),
+// The system's file dialogs, modal over the window; any thread, the answer comes on onUiThread. Closed before the
+// window goes (before its Wayland connection closes): it ends the open dialog.
+val dialogs = FileDialogs(window, answers = onUiThread)
+dialogs.chooseSaveFile("Export", "library.json", FileType("JSON", "json"),
     answered = { file -> /* null: cancelled */ }, failed = { error -> })
+dialogs.close()
 
 // The OS media controls; their commands run on onUiThread.
 val controls: MediaSession = if (windows) WindowsMediaControls(artwork, window = { scope.hwnd }, dispatcher = onUiThread)
@@ -84,12 +87,16 @@ val awake: DisplayAwake = if (windows) WindowsDisplayAwake() else LinuxDisplayAw
   over FFM) runs on a thread of its own, owned by the window's HWND, which it disables while it shows; the window's
   thread keeps pumping its messages. On Linux the desktop portal's file chooser (`org.freedesktop.portal.FileChooser`),
   inside a Flatpak and outside it alike, parented to the window by its xdg-foreign handle (`zxdg_exporter_v2` on the
-  app's own Wayland connection, an event queue of its own); a compositor without xdg-foreign shows the dialog on its
-  own. X11 isn't supported. A dialog with a type lists that type's files; Windows gives a save dialog's name typed
+  app's own Wayland connection, an event queue of its own, bound once per `FileDialogs`); a compositor without
+  xdg-foreign shows the dialog on its own. X11 isn't supported. One dialog at a time per window: another call while one
+  is open fails with `DialogAlreadyOpenException`. `close()` ends the open dialog (its call fails before `close`
+  returns; the dialog is cancelled without waiting for it) and releases the exporter; the answer executor must run what
+  it is handed until then. A dialog with a type lists that type's files; Windows gives a save dialog's name typed
   without an extension the type's first.
 - **Media controls** take the dispatcher of their commands; there is no default thread.
-- **`WindowsDisplayAwake`** sets the execution state on a thread of its own that lives as long as the process (the
-  state is a thread's), as `LinuxDisplayAwake` calls the bus on its own; both take calls from any thread.
+- **`WindowsDisplayAwake`** sets the execution state on a thread of its own (the state is a thread's), as
+  `LinuxDisplayAwake` calls the bus on its own; both take calls from any thread. Should Windows refuse to drop the
+  request as the last holder lets go, that thread ends, which drops it.
 
 ## Strings
 

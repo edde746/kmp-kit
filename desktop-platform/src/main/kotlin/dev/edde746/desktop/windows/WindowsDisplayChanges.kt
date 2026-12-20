@@ -26,9 +26,9 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Calls [onChange] on every `WM_DISPLAYCHANGE` (a display's mode changed, or one came or went) and [onResume] on every
- * `WM_POWERBROADCAST` that says the system woke from sleep. Windows broadcasts both to top-level windows only, and AWT
- * keeps its own window procedure, so each instance has a hidden top-level window of its own, of a window class of its
- * own, on a thread of its own with its own message pump.
+ * `WM_POWERBROADCAST` that says the system woke from sleep. Windows broadcasts both to top-level windows only, and the
+ * app's window host keeps its own window procedure, so each instance has a hidden top-level window of its own, of a
+ * window class of its own, on a thread of its own with its own message pump.
  *
  * The constructor returns once that window is up, and throws [IllegalStateException] when Windows refuses the class or
  * the window. [close] destroys the window, unregisters its class and waits for the thread to end; once it returns no

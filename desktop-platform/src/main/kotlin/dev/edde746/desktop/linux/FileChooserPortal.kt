@@ -4,6 +4,7 @@ import dev.edde746.desktop.FileType
 import org.freedesktop.dbus.DBusPath
 import org.freedesktop.dbus.Struct
 import org.freedesktop.dbus.annotations.DBusInterfaceName
+import org.freedesktop.dbus.annotations.MethodNoReply
 import org.freedesktop.dbus.annotations.Position
 import org.freedesktop.dbus.connections.impl.DBusConnectionBuilder
 import org.freedesktop.dbus.exceptions.DBusException
@@ -16,11 +17,12 @@ import java.io.File
 import java.io.IOException
 import java.net.URI
 import java.net.URISyntaxException
+import java.security.SecureRandom
+import java.util.HexFormat
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The file dialogs on Linux ([dev.edde746.desktop.FileDialogs]): the desktop portal's file chooser (xdg-desktop-portal's
@@ -38,16 +40,17 @@ internal object FileChooserPortal {
     private const val OBJECT_PATH = "/org/freedesktop/portal/desktop"
     private const val REQUEST = "org.freedesktop.portal.Request"
     private const val ANSWER_TIMEOUT_MINUTES = 60L
-    private val tokens = AtomicInteger()
+    private val random = SecureRandom()
 
     /**
      * The open dialog over [parentWindow], titled [title]: any file, or a folder when [directory], starting in [folder]
-     * where given, listing [type]'s files when given. The chosen file or folder, or null when the user cancelled. Needs
-     * dbus-java: its caller checks ([requireDBusJava]) before it touches this object, which fails to load without it.
+     * where given, listing [type]'s files when given. The chosen file or folder, or null when the user cancelled or
+     * [cancelled] completed first (the dialog is then closed, without waiting for the portal). Needs dbus-java: its
+     * caller checks ([requireDBusJava]) before it touches this object, which fails to load without it.
      * @throws IOException when there's no session bus, no portal on it, or the portal failed or never answered.
      */
-    fun open(parentWindow: String, title: String, directory: Boolean, folder: String?, type: FileType? = null): File? =
-        request(parentWindow, title, openOptions(directory, folder, type)) { chooser, window, text, all -> chooser.OpenFile(window, text, all) }
+    fun open(parentWindow: String, title: String, directory: Boolean, folder: String?, type: FileType? = null, cancelled: CompletableFuture<Unit>): File? =
+        request(parentWindow, title, openOptions(directory, folder, type), cancelled) { chooser, window, text, all -> chooser.OpenFile(window, text, all) }
 
     /** OpenFile's options: `directory`, `current_folder` (a NUL-ended byte string), and [type]'s [filterOptions]. */
     internal fun openOptions(directory: Boolean, folder: String?, type: FileType?): Map<String, Variant<*>> = buildMap {
@@ -59,11 +62,11 @@ internal object FileChooserPortal {
     /**
      * The save dialog over [parentWindow], titled [title], [fileName] proposed, listing [type]'s files when given. The
      * file to write, exactly as the user named it (the document portal shares that name only), or null when the user
-     * cancelled. Needs dbus-java, as [open].
+     * cancelled or [cancelled] completed first. Needs dbus-java, as [open].
      * @throws IOException when there's no session bus, no portal on it, or the portal failed or never answered.
      */
-    fun save(parentWindow: String, title: String, fileName: String, type: FileType? = null): File? =
-        request(parentWindow, title, saveOptions(fileName, type)) { chooser, window, text, all -> chooser.SaveFile(window, text, all) }
+    fun save(parentWindow: String, title: String, fileName: String, type: FileType?, cancelled: CompletableFuture<Unit>): File? =
+        request(parentWindow, title, saveOptions(fileName, type), cancelled) { chooser, window, text, all -> chooser.SaveFile(window, text, all) }
 
     /** SaveFile's options: `current_name`, and [type]'s [filterOptions]. */
     internal fun saveOptions(fileName: String, type: FileType?): Map<String, Variant<*>> =
@@ -99,10 +102,11 @@ internal object FileChooserPortal {
         parentWindow: String,
         title: String,
         options: Map<String, Variant<*>>,
+        cancelled: CompletableFuture<Unit>,
         ask: (FileChooser, String, String, Map<String, Variant<*>>) -> DBusPath,
     ): File? = try {
         DBusConnectionBuilder.forSessionBus().withShared(false).build().use { bus ->
-            val token = "dialog${tokens.incrementAndGet()}"
+            val token = token()
             val handle = "$OBJECT_PATH/request/${bus.uniqueName.removePrefix(":").replace('.', '_')}/$token"
             val answer = CompletableFuture<Array<Any?>>()
             val rule = DBusMatchRuleBuilder.create().withType("signal").withPath(handle).withInterface(REQUEST).withMember("Response").build()
@@ -116,13 +120,16 @@ internal object FileChooserPortal {
                 val chooser = bus.getRemoteObject(SERVICE, OBJECT_PATH, FileChooser::class.java)
                 val asked = ask(chooser, parentWindow, title, options + ("handle_token" to Variant(token)))
                 if (asked.path != handle) throw IOException("the portal answers on ${asked.path}, not on $handle")
-                val response = try {
-                    answer.get(ANSWER_TIMEOUT_MINUTES, TimeUnit.MINUTES)
+                try {
+                    CompletableFuture.anyOf(answer, cancelled).get(ANSWER_TIMEOUT_MINUTES, TimeUnit.MINUTES)
                 } catch (e: TimeoutException) {
                     bus.getRemoteObject(SERVICE, handle, PortalRequest::class.java).Close()
                     throw IOException("the file chooser portal didn't answer within $ANSWER_TIMEOUT_MINUTES minutes", e)
                 }
-                chosen(response)
+                if (answer.isDone) return@use chosen(answer.get())
+                // Cancelled: the dialog closes, and nothing waits for the portal to say so.
+                bus.getRemoteObject(SERVICE, handle, PortalRequest::class.java).Close()
+                null
             }
         }
     } catch (e: DBusException) {
@@ -132,6 +139,9 @@ internal object FileChooserPortal {
     } catch (e: ExecutionException) {
         throw IOException("the file chooser portal's answer couldn't be read: ${e.cause?.message}", e)
     }
+
+    /** A request's `handle_token`: unpredictable, as the portal's API asks, and a valid object path element. */
+    private fun token(): String = "dialog_" + HexFormat.of().formatHex(ByteArray(16).also(random::nextBytes))
 
     /**
      * The `Response` signal's arguments (`ua{sv}`): the one file chosen, null when the user cancelled.
@@ -169,10 +179,11 @@ internal interface FileChooser : DBusInterface {
     fun SaveFile(parentWindow: String, title: String, options: Map<String, @JvmSuppressWildcards Variant<*>>): DBusPath
 }
 
-/** A portal request: [Close] ends its dialog with no answer. */
+/** A portal request: [Close] ends its dialog with no answer; nothing waits for its reply. */
 @Suppress("FunctionName")
 @DBusInterfaceName("org.freedesktop.portal.Request")
 internal interface PortalRequest : DBusInterface {
+    @MethodNoReply
     fun Close()
 }
 
