@@ -19,126 +19,191 @@ import java.lang.invoke.MethodType
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * A Wayland toplevel's handle for another client (xdg-foreign-unstable-v2's `zxdg_exporter_v2`), which a desktop portal
- * takes as a dialog's parent (`wayland:<handle>`), over libwayland-client through FFM on the app's own connection.
+ * A window's toplevel handles for other clients (xdg-foreign-unstable-v2's `zxdg_exporter_v2`), which a desktop portal
+ * takes as a dialog's parent (`wayland:<handle>`), over libwayland-client through FFM on the app's own connection
+ * ([display], a `wl_display*`).
  *
- * Everything of an export lives on an event queue of its own, read by the calling thread alone
- * (`wl_display_roundtrip_queue`, safe beside the connection's own reader), so the window's events are untouched.
- * Requests go through `wl_proxy_marshal_array_flags` and events through one `wl_proxy_add_dispatcher` upcall; the two
- * xdg-foreign interfaces' tables are built here, exactly as the protocol's XML has them.
+ * One per window: its first [export] binds the compositor's exporter, through one registry, on an event queue of its
+ * own (`wl_display_roundtrip_queue`, read by the exporting thread alone, safe beside the connection's own reader), and
+ * every later export reuses them. [close] destroys all of it, and must come before the connection closes; nothing here
+ * touches [display] after it. Every call holds the instance's lock while it talks to the compositor (a round trip),
+ * never while a dialog is open. Requests go through `wl_proxy_marshal_array_flags` and events through one
+ * `wl_proxy_add_dispatcher` upcall; the two xdg-foreign interfaces' tables are built here, exactly as the protocol's
+ * XML has them.
  */
-internal object XdgForeign {
-    private const val EXPORTER = "zxdg_exporter_v2"
+internal class XdgForeign(private val display: Long, private val log: DesktopLog) : AutoCloseable {
+    /** A surface's export: its [handle], until [unexport] or [close]. */
+    class Export(val handle: String, val proxy: MemorySegment)
+
+    private val lock = Any()
+
+    // Guarded by lock.
+    private var closed = false
+    private var bound: Bound? = null
+    private val exports = mutableSetOf<Export>()
+
+    /** The queue, the display's wrapper on it, the registry and the exporter (NULL where the compositor has none). */
+    private class Bound(val queue: MemorySegment, val wrapper: MemorySegment, val registry: MemorySegment, val exporter: MemorySegment)
 
     /**
-     * Runs [use] with the handle of [surface] (an `xdg_toplevel`'s `wl_surface*` on the connection [display]), exported
-     * for as long as [use] runs; with null when the compositor has no exporter (logged to [log]). Blocks for the
-     * compositor's answers.
-     * @throws IOException when the connection fails.
+     * Exports [surface] (an `xdg_toplevel`'s `wl_surface*` on [display]) until [unexport]: its handle, or null when the
+     * compositor has no exporter (logged once). Blocks for the compositor's answers.
+     * @throws IOException when the connection fails or the exporter was closed.
      */
-    fun <T> withHandle(display: Long, surface: Long, log: DesktopLog, use: (String?) -> T): T {
+    fun export(surface: Long): Export? = synchronized(lock) {
+        if (closed) throw IOException("the window's dialogs were closed")
+        val bound = bound ?: bind().also { bound = it }
+        if (bound.exporter.address() == 0L) return null
+        var handle: String? = null
+        val exported = request(bound.exporter, 1, null, MemorySegment.ofAddress(surface), made = Interfaces.exported)
+        listen(exported) { opcode, args -> if (opcode == 0) handle = string(args, 0) }
+        try {
+            roundtrip(bound.queue)
+        } catch (e: IOException) {
+            destroy(exported)
+            throw e
+        }
+        val export = Export(checkNotNull(handle) { "the compositor sent no handle for the export" }, exported)
+        exports += export
+        export
+    }
+
+    /** Ends [export]; nothing once [close] ended it. */
+    fun unexport(export: Export) {
+        synchronized(lock) {
+            if (exports.remove(export)) {
+                destroy(export.proxy)
+                Api.flush.invokeWithArguments(MemorySegment.ofAddress(display))
+            }
+        }
+    }
+
+    /** Destroys every export, the exporter, the registry and the queue. Before the connection closes; once. */
+    override fun close() {
+        synchronized(lock) {
+            if (closed) return
+            closed = true
+            exports.forEach { destroy(it.proxy) }
+            exports.clear()
+            val bound = bound ?: return
+            if (bound.exporter.address() != 0L) destroy(bound.exporter)
+            forget(bound.registry)
+            Api.wrapperDestroy.invokeWithArguments(bound.wrapper)
+            Api.flush.invokeWithArguments(MemorySegment.ofAddress(display))
+            Api.destroyQueue.invokeWithArguments(bound.queue)
+        }
+    }
+
+    /** The queue, its wrapper and the registry, and the exporter bound when the compositor lists one. Under [lock]. */
+    private fun bind(): Bound {
         val connection = MemorySegment.ofAddress(display)
         val queue = Api.createQueue.invokeWithArguments(connection) as MemorySegment
         val wrapper = Api.createWrapper.invokeWithArguments(connection) as MemorySegment
         check(queue.address() != 0L && wrapper.address() != 0L) { "libwayland couldn't make an event queue" }
-        var registry = MemorySegment.NULL
-        var exporter = MemorySegment.NULL
-        var exported = MemorySegment.NULL
+        Api.setQueue.invokeWithArguments(wrapper, queue)
+        var name = -1
+        val registry = request(wrapper, 1, null, made = Api.coreInterface("wl_registry"))
+        listen(registry) { opcode, args ->
+            if (opcode == 0 && string(args, 1) == EXPORTER && name == -1) name = args.get(JAVA_INT, 0)
+        }
         try {
-            Api.setQueue.invokeWithArguments(wrapper, queue)
-            var exporterName = -1
-            registry = request(wrapper, 1, null, made = Api.coreInterface("wl_registry"))
-            listen(registry) { opcode, args ->
-                if (opcode == 0 && string(args, 1) == EXPORTER && exporterName == -1) exporterName = args.get(JAVA_INT, 0)
-            }
-            roundtrip(connection, queue)
-            if (exporterName == -1) {
-                log.i(TAG) { "the compositor has no $EXPORTER: the dialog opens on its own" }
-                return use(null)
-            }
-            exporter = request(registry, 0, exporterName, EXPORTER, 1, null, made = Interfaces.exporter, version = 1)
-            var handle: String? = null
-            exported = request(exporter, 1, null, MemorySegment.ofAddress(surface), made = Interfaces.exported)
-            listen(exported) { opcode, args -> if (opcode == 0) handle = string(args, 0) }
-            roundtrip(connection, queue)
-            return use(checkNotNull(handle) { "the compositor sent no handle for the export" })
-        } finally {
-            if (exported.address() != 0L) destroy(exported)
-            if (exporter.address() != 0L) destroy(exporter)
-            if (registry.address() != 0L) forget(registry)
+            roundtrip(queue)
+        } catch (e: IOException) {
+            forget(registry)
             Api.wrapperDestroy.invokeWithArguments(wrapper)
-            Api.flush.invokeWithArguments(connection)
             Api.destroyQueue.invokeWithArguments(queue)
+            throw e
         }
+        if (name == -1) log.i(TAG) { "the compositor has no $EXPORTER: file dialogs open on their own" }
+        val exporter = if (name == -1) MemorySegment.NULL else request(registry, 0, name, EXPORTER, 1, null, made = Interfaces.exporter, version = 1)
+        return Bound(queue, wrapper, registry, exporter)
     }
 
-    private fun roundtrip(display: MemorySegment, queue: MemorySegment) {
-        if (Api.roundtripQueue.int(display, queue) < 0) throw IOException("the Wayland connection failed")
+    private fun roundtrip(queue: MemorySegment) {
+        if (Api.roundtripQueue.int(MemorySegment.ofAddress(display), queue) < 0) throw IOException("the Wayland connection failed")
     }
 
-    /**
-     * Sends request [opcode] of [proxy] with [args] (Int for `i`/`u`/`n`'s version, String for `s`, a MemorySegment for
-     * `o`, null for the `new_id` placeholder); one that makes an object of the interface [made], at [version] (the
-     * proxy's own when 0), returns it.
-     */
-    private fun request(proxy: MemorySegment, opcode: Int, vararg args: Any?, made: MemorySegment? = null, version: Int = 0, destroy: Boolean = false): MemorySegment =
-        Arena.ofConfined().use { a ->
-            val array = a.allocate(ARGUMENT * maxOf(1, args.size))
-            args.forEachIndexed { i, value ->
-                when (value) {
-                    null -> array.set(ADDRESS, ARGUMENT * i, MemorySegment.NULL)
-                    is Int -> array.set(JAVA_INT, ARGUMENT * i, value)
-                    is String -> array.set(ADDRESS, ARGUMENT * i, a.allocateFrom(value))
-                    is MemorySegment -> array.set(ADDRESS, ARGUMENT * i, value)
-                    else -> error("no wl_argument for ${value::class}")
+    private companion object {
+        const val TAG = "Files"
+        const val EXPORTER = "zxdg_exporter_v2"
+
+        /** `WL_MARSHAL_FLAG_DESTROY`: the request is the proxy's destructor. */
+        const val MARSHAL_DESTROY = 1
+
+        /** A `union wl_argument`, a `struct wl_interface`, a `struct wl_message`. */
+        const val ARGUMENT = 8L
+        const val INTERFACE = 40L
+        const val MESSAGE = 24L
+
+        /** The most arguments an event read here carries (`wl_registry.global`: 3). */
+        const val MAX_ARGUMENTS = 3L
+
+        /**
+         * Sends request [opcode] of [proxy] with [args] (Int for `i`/`u`, String for `s`, a MemorySegment for `o`, null
+         * for the `new_id` placeholder); one that makes an object of the interface [made], at [version] (the proxy's
+         * own when 0), returns it.
+         */
+        fun request(proxy: MemorySegment, opcode: Int, vararg args: Any?, made: MemorySegment? = null, version: Int = 0, destroy: Boolean = false): MemorySegment =
+            Arena.ofConfined().use { a ->
+                val array = a.allocate(ARGUMENT * maxOf(1, args.size))
+                args.forEachIndexed { i, value ->
+                    when (value) {
+                        null -> array.set(ADDRESS, ARGUMENT * i, MemorySegment.NULL)
+                        is Int -> array.set(JAVA_INT, ARGUMENT * i, value)
+                        is String -> array.set(ADDRESS, ARGUMENT * i, a.allocateFrom(value))
+                        is MemorySegment -> array.set(ADDRESS, ARGUMENT * i, value)
+                        else -> error("no wl_argument for ${value::class}")
+                    }
                 }
+                val at = if (version > 0) version else Api.proxyVersion.int(proxy)
+                val result = Api.marshal.invokeWithArguments(proxy, opcode, made ?: MemorySegment.NULL, at, if (destroy) MARSHAL_DESTROY else 0, array) as MemorySegment
+                check(made == null || result.address() != 0L) { "libwayland couldn't make the object of request $opcode" }
+                result
             }
-            val at = if (version > 0) version else Api.proxyVersion.int(proxy)
-            val result = Api.marshal.invokeWithArguments(proxy, opcode, made ?: MemorySegment.NULL, at, if (destroy) MARSHAL_DESTROY else 0, array) as MemorySegment
-            check(made == null || result.address() != 0L) { "libwayland couldn't make the object of request $opcode" }
-            result
+
+        /** Sends [proxy]'s destructor request (opcode 0 of both xdg-foreign interfaces), which frees it. */
+        fun destroy(proxy: MemorySegment) {
+            handlers.remove(proxy.address())
+            request(proxy, 0, destroy = true)
         }
 
-    /** Sends [proxy]'s destructor request (opcode 0 of both xdg-foreign interfaces), which frees it. */
-    private fun destroy(proxy: MemorySegment) {
-        handlers.remove(proxy.address())
-        request(proxy, 0, destroy = true)
-    }
-
-    /** Frees [proxy] without a request (`wl_registry` has none). */
-    private fun forget(proxy: MemorySegment) {
-        handlers.remove(proxy.address())
-        Api.proxyDestroy.invokeWithArguments(proxy)
-    }
-
-    private fun string(args: MemorySegment, i: Int): String? =
-        args.get(ADDRESS, ARGUMENT * i).takeIf { it.address() != 0L }?.reinterpret(Long.MAX_VALUE)?.getString(0)
-
-    /** Each listened proxy's events, by its address: the opcode and the `wl_argument` array. */
-    private val handlers = ConcurrentHashMap<Long, (Int, MemorySegment) -> Unit>()
-
-    private fun listen(proxy: MemorySegment, handler: (opcode: Int, args: MemorySegment) -> Unit) {
-        handlers[proxy.address()] = handler
-        check(Api.addDispatcher.int(proxy, dispatcher, MemorySegment.NULL, MemorySegment.NULL) == 0) { "wl_proxy_add_dispatcher failed" }
-    }
-
-    /** `int (*)(const void *, void *, uint32_t, const struct wl_message *, union wl_argument *)`; nothing leaves it. */
-    @JvmStatic
-    @Suppress("unused") // the upcall's target
-    private fun dispatch(implementation: MemorySegment, proxy: MemorySegment, opcode: Int, message: MemorySegment, args: MemorySegment): Int =
-        upcall(DesktopLog.SystemLogger, TAG, "an xdg-foreign event", 0) {
-            handlers[proxy.address()]?.invoke(opcode, args.reinterpret(ARGUMENT * MAX_ARGUMENTS))
-            0
+        /** Frees [proxy] without a request (`wl_registry` has none). */
+        fun forget(proxy: MemorySegment) {
+            handlers.remove(proxy.address())
+            Api.proxyDestroy.invokeWithArguments(proxy)
         }
 
-    private val dispatcher: MemorySegment = Linker.nativeLinker().upcallStub(
-        MethodHandles.lookup().findStatic(
-            XdgForeign::class.java, "dispatch",
-            MethodType.methodType(Int::class.java, MemorySegment::class.java, MemorySegment::class.java, Int::class.java, MemorySegment::class.java, MemorySegment::class.java),
-        ),
-        FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS),
-        Arena.global(),
-    )
+        fun string(args: MemorySegment, i: Int): String? =
+            args.get(ADDRESS, ARGUMENT * i).takeIf { it.address() != 0L }?.reinterpret(Long.MAX_VALUE)?.getString(0)
+
+        /** Each listened proxy's events, by its address: the opcode and the `wl_argument` array. */
+        val handlers = ConcurrentHashMap<Long, (Int, MemorySegment) -> Unit>()
+
+        fun listen(proxy: MemorySegment, handler: (opcode: Int, args: MemorySegment) -> Unit) {
+            handlers[proxy.address()] = handler
+            check(Api.addDispatcher.int(proxy, Upcall.stub, MemorySegment.NULL, MemorySegment.NULL) == 0) { "wl_proxy_add_dispatcher failed" }
+        }
+    }
+
+    /** The dispatcher upcall: `int (*)(const void *, void *, uint32_t, const struct wl_message *, union wl_argument *)`. */
+    private object Upcall {
+        @JvmStatic
+        @Suppress("unused") // the upcall's target
+        fun dispatch(implementation: MemorySegment, proxy: MemorySegment, opcode: Int, message: MemorySegment, args: MemorySegment): Int =
+            upcall(DesktopLog.SystemLogger, TAG, "an xdg-foreign event", 0) {
+                handlers[proxy.address()]?.invoke(opcode, args.reinterpret(ARGUMENT * MAX_ARGUMENTS))
+                0
+            }
+
+        val stub: MemorySegment = Linker.nativeLinker().upcallStub(
+            MethodHandles.lookup().findStatic(
+                Upcall::class.java, "dispatch",
+                MethodType.methodType(Int::class.java, MemorySegment::class.java, MemorySegment::class.java, Int::class.java, MemorySegment::class.java, MemorySegment::class.java),
+            ),
+            FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS),
+            Arena.global(),
+        )
+    }
 
     /**
      * The interface tables of xdg-foreign-unstable-v2's exporter side (`struct wl_interface`: name, version, requests,
@@ -201,17 +266,4 @@ internal object XdgForeign {
         val roundtripQueue: MethodHandle = lib.bind("wl_display_roundtrip_queue", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS))
         val flush: MethodHandle = lib.bind("wl_display_flush", FunctionDescriptor.of(JAVA_INT, ADDRESS))
     }
-
-    private const val TAG = "Files"
-
-    /** `WL_MARSHAL_FLAG_DESTROY`: the request is the proxy's destructor. */
-    private const val MARSHAL_DESTROY = 1
-
-    /** A `union wl_argument`, a `struct wl_interface`, a `struct wl_message`. */
-    private const val ARGUMENT = 8L
-    private const val INTERFACE = 40L
-    private const val MESSAGE = 24L
-
-    /** The most arguments an event read here carries (`wl_registry.global`: 3). */
-    private const val MAX_ARGUMENTS = 3L
 }

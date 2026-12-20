@@ -21,68 +21,77 @@ import java.nio.file.Files
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.TimeoutException
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
  * The common item dialog over a window of another thread, as an app's UI thread has it: modal over its owner, which it
- * disables until it closes, and answering what the user chose. Windows only, on an interactive desktop.
+ * disables until it closes, and answering what the user chose. Each test waits for the dialog to have opened its first
+ * folder (its request's `shown`), then presses one button. Windows only, on an interactive desktop.
  */
 class WindowsFileDialogTest {
     @BeforeTest
     fun windowsOnly() = assumeTrue("Windows", System.getProperty("os.name").startsWith("Windows"))
 
     private val answer = CompletableFuture<Result<File?>>()
-    private val dialogs = FileDialogs(Executor(Runnable::run), log = { _, _, _, _ -> })
     private val answered: (File?) -> Unit = { answer.complete(Result.success(it)) }
     private val failed: (IOException) -> Unit = { answer.complete(Result.failure(it)) }
 
+    private fun dialogs(owner: OwnerWindow) = FileDialogs(DialogParent.Win32(owner.hwnd), Executor(Runnable::run), log = { _, _, _, _ -> })
+
+    /** The open dialog's window, once it takes input. */
+    private fun FileDialogs.shown(): Long = checkNotNull(openRequest).shown.get(30, TimeUnit.SECONDS)
+
+    private fun answer(): File? = answer.get(30, TimeUnit.SECONDS).getOrThrow()
+
     @Test
     fun aCancelledSaveDialogAnswersNullAndGivesItsOwnerBack() = OwnerWindow().use { owner ->
-        dialogs.chooseSaveFile(DialogParent.Win32(owner.hwnd), "Export", "export", FileType("JSON", "json"), answered, failed)
-        val dialog = owner.awaitDialog()
+        val dialogs = dialogs(owner)
+        dialogs.chooseSaveFile("Export", "export", FileType("JSON", "json"), answered, failed)
+        val dialog = dialogs.shown()
         assertEquals("Export", Win32.text(dialog))
         assertFalse(Win32.isEnabled(owner.hwnd), "the owner is disabled while its dialog shows")
-        assertNull(press(dialog, IDCANCEL))
+        Win32.press(dialog, IDCANCEL)
+        assertNull(answer())
         assertTrue(Win32.isEnabled(owner.hwnd), "the owner takes input again")
     }
 
     @Test
     fun aNameSavedWithoutAnExtensionGetsTheTypes() = OwnerWindow().use { owner ->
         val name = "kit-dialog-${System.nanoTime()}"
-        dialogs.chooseSaveFile(DialogParent.Win32(owner.hwnd), "Export", name, FileType("JSON", "json"), answered, failed)
-        assertEquals("$name.json", press(owner.awaitDialog(), IDOK)?.name)
+        val dialogs = dialogs(owner)
+        dialogs.chooseSaveFile("Export", name, FileType("JSON", "json"), answered, failed)
+        Win32.press(dialogs.shown(), IDOK)
+        assertEquals("$name.json", answer()?.name)
     }
 
     @Test
     fun theFolderPickerOpensAtTheInitialFolder() = OwnerWindow().use { owner ->
         val folder = Files.createTempDirectory("kit-dialog").toFile()
         try {
-            dialogs.chooseDirectory(DialogParent.Win32(owner.hwnd), "Downloads", folder.path, answered, failed)
-            assertEquals(folder.canonicalFile, press(owner.awaitDialog(), IDOK)?.canonicalFile)
+            val dialogs = dialogs(owner)
+            dialogs.chooseDirectory("Downloads", folder.path, answered, failed)
+            Win32.press(dialogs.shown(), IDOK)
+            assertEquals(folder.canonicalFile, answer()?.canonicalFile)
         } finally {
             folder.delete()
         }
     }
 
-    /**
-     * Presses [dialog]'s button [id] until the dialog answers (a press before it has taken in its folder does nothing),
-     * for 30 s at most, and returns the answer.
-     */
-    private fun press(dialog: Long, id: Int): File? {
-        val deadline = System.nanoTime() + 30_000_000_000L
-        while (true) {
-            Win32.press(dialog, id)
-            try {
-                return answer.get(250, TimeUnit.MILLISECONDS).getOrThrow()
-            } catch (_: TimeoutException) {
-                assertTrue(System.nanoTime() < deadline, "the dialog answers within 30 s")
-            }
+    /** Closing the window's dialogs while one shows fails its call at once and cancels the dialog. */
+    @Test
+    fun closingTheDialogsEndsTheOpenOne() {
+        OwnerWindow().use { owner ->
+            val dialogs = dialogs(owner)
+            dialogs.chooseOpenFile("Open", null, answered, failed)
+            dialogs.shown()
+            dialogs.close()
+            assertIs<IOException>(answer.get(0, TimeUnit.SECONDS).exceptionOrNull())
         }
     }
 
@@ -96,16 +105,6 @@ class WindowsFileDialogTest {
         }, "owner").apply { isDaemon = true; start() }
         private val window = created.get(10, TimeUnit.SECONDS)
         val hwnd: Long = window.first
-
-        /** The dialog [hwnd] owns, once it shows. */
-        fun awaitDialog(): Long {
-            val deadline = System.nanoTime() + 30_000_000_000L
-            while (true) {
-                Win32.ownedDialog(hwnd)?.let { return it }
-                assertTrue(System.nanoTime() < deadline, "the dialog shows within 30 s")
-                Thread.sleep(50)
-            }
-        }
 
         override fun close() {
             Win32.close(hwnd, window.second)
@@ -125,8 +124,6 @@ class WindowsFileDialogTest {
         private val dispatchMessageW = user32.bind("DispatchMessageW", FunctionDescriptor.of(JAVA_LONG, ADDRESS))
         private val postMessageW = user32.bind("PostMessageW", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_LONG, JAVA_LONG))
         private val postThreadMessageW = user32.bind("PostThreadMessageW", FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT, JAVA_LONG, JAVA_LONG))
-        private val findWindowExW = user32.bind("FindWindowExW", FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS))
-        private val getWindow = user32.bind("GetWindow", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT))
         private val getDlgItem = user32.bind("GetDlgItem", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT))
         private val isWindowEnabled = user32.bind("IsWindowEnabled", FunctionDescriptor.of(JAVA_INT, ADDRESS))
         private val getWindowTextW = user32.bind("GetWindowTextW", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT))
@@ -134,7 +131,6 @@ class WindowsFileDialogTest {
 
         private const val WS_OVERLAPPEDWINDOW = 0x00CF0000
         private const val WS_VISIBLE = 0x10000000
-        private const val GW_OWNER = 4
         private const val WM_CLOSE = 0x0010
         private const val WM_QUIT = 0x0012
         private const val BM_CLICK = 0x00F5
@@ -167,15 +163,6 @@ class WindowsFileDialogTest {
             postThreadMessageW.invokeWithArguments(thread, WM_QUIT, 0L, 0L)
         }
 
-        /** The dialog box (`#32770`) [owner] owns; null while there is none. */
-        fun ownedDialog(owner: Long): Long? = Arena.ofConfined().use { a ->
-            val dialogClass = a.allocateFrom("#32770", UTF_16LE)
-            fun after(window: MemorySegment) = findWindowExW.invokeWithArguments(MemorySegment.NULL, window, dialogClass, MemorySegment.NULL) as MemorySegment
-            var window = after(MemorySegment.NULL)
-            while (window.address() != 0L && (getWindow.invokeWithArguments(window, GW_OWNER) as MemorySegment).address() != owner) window = after(window)
-            window.address().takeIf { it != 0L }
-        }
-
         fun isEnabled(hwnd: Long): Boolean = isWindowEnabled.int(ptr(hwnd)) != 0
 
         fun text(hwnd: Long): String = Arena.ofConfined().use { a ->
@@ -184,10 +171,11 @@ class WindowsFileDialogTest {
             String(CharArray(length) { buffer.getAtIndex(JAVA_CHAR, it.toLong()) })
         }
 
-        /** Clicks [dialog]'s button [id] (OK, Cancel); nothing once the dialog is gone. */
+        /** Clicks [dialog]'s button [id] (OK, Cancel). */
         fun press(dialog: Long, id: Int) {
             val button = getDlgItem.invokeWithArguments(ptr(dialog), id) as MemorySegment
-            if (button.address() != 0L) postMessageW.invokeWithArguments(button, BM_CLICK, 0L, 0L)
+            check(button.address() != 0L) { "the dialog has no button $id" }
+            check(postMessageW.int(button, BM_CLICK, 0L, 0L) != 0) { "PostMessageW failed" }
         }
     }
 

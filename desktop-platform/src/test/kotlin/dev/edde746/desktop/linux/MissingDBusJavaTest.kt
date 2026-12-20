@@ -1,5 +1,6 @@
 package dev.edde746.desktop.linux
 
+import dev.edde746.desktop.DialogParent
 import dev.edde746.desktop.FileDialogs
 import java.io.File
 import java.io.IOException
@@ -59,7 +60,7 @@ class MissingDBusJavaTest {
     fun aPortalOutOfReachAnswersWithAFailure() {
         val failed = CompletableFuture<IOException>()
         val answers = Executor { task -> Thread(task, "answers").start() }
-        FileDialogs(answers, log = { _, _, _, _ -> }).onOwnThread(
+        FileDialogs(DialogParent.Wayland(1, 2), answers, log = { _, _, _, _ -> }).ask(
             answered = { failed.completeExceptionally(AssertionError("answered $it")) },
             failed = {
                 if (Thread.currentThread().name == "answers") failed.complete(it)
@@ -67,15 +68,5 @@ class MissingDBusJavaTest {
             },
         ) { throw NoClassDefFoundError("org/freedesktop/dbus/exceptions/DBusException") }
         assertIs<NoClassDefFoundError>(failed.get(5, TimeUnit.SECONDS).cause)
-    }
-
-    @Test
-    fun aFailingDialogAnswersWithAFailure() {
-        val failed = CompletableFuture<IOException>()
-        FileDialogs(Executor(Runnable::run), log = { _, _, _, _ -> }).onOwnThread(
-            answered = { failed.completeExceptionally(AssertionError("answered $it")) },
-            failed = { failed.complete(it) },
-        ) { throw IllegalStateException("the compositor sent no handle for the export") }
-        assertIs<IllegalStateException>(failed.get(5, TimeUnit.SECONDS).cause)
     }
 }
