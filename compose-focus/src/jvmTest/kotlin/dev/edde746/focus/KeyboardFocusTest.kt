@@ -19,6 +19,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
@@ -62,6 +63,14 @@ class KeyboardFocusTest {
         assertTrue(visibility.visible)
         visibility.visible = false
         onRoot().performKeyInput { pressKey(Key.Tab) }
+        assertTrue(visibility.visible)
+    }
+
+    /** The context-menu key opens a menu over what has focus: focus shows. */
+    @Test
+    fun theMenuKeyShowsFocus() = runComposeUiTest {
+        app()
+        onRoot().performKeyInput { pressKey(Key.Menu) }
         assertTrue(visibility.visible)
     }
 
@@ -156,7 +165,7 @@ class KeyboardFocusTest {
     /** With the cursor hidden while focus shows, moving the mouse hides focus (and brings the cursor back). */
     @Test
     fun withTheCursorHiddenTheMouseMovingHidesFocus() = runComposeUiTest {
-        app(hidesCursor = true)
+        app(hiddenCursor = PointerIcon.Crosshair)
         onRoot().performMouseInput { moveTo(Offset(5f, 5f)) }
         onRoot().performKeyInput { pressKey(Key.DirectionDown) }
         assertTrue(visibility.visible)
@@ -167,7 +176,7 @@ class KeyboardFocusTest {
     /** The press that hides focus (and shows the cursor again) still clicks once let go, frames later. */
     @Test
     fun aPressThatHidesFocusStillClicks() = runComposeUiTest {
-        app(hidesCursor = true)
+        app(hiddenCursor = PointerIcon.Crosshair)
         onRoot().performMouseInput { moveTo(Offset(20f, 20f)) }
         onRoot().performKeyInput { pressKey(Key.DirectionDown) }
         assertTrue(visibility.visible)
@@ -328,10 +337,10 @@ class KeyboardFocusTest {
      * A button and a video (an element that takes focus itself and owns Left and Right, and Up and Down while
      * [ownsVertical]) under [trackFocusVisibility].
      */
-    private fun ComposeUiTest.app(tv: Boolean = false, ownsVertical: Boolean = true, hidesCursor: Boolean = false) {
+    private fun ComposeUiTest.app(tv: Boolean = false, ownsVertical: Boolean = true, hiddenCursor: PointerIcon? = null) {
         setContent {
             CompositionLocalProvider(LocalFocusVisibility provides visibility) {
-                Column(Modifier.size(400.dp).trackFocusVisibility(visibility, tv, hidesCursor)) {
+                Column(Modifier.size(400.dp).trackFocusVisibility(visibility, tv, hiddenCursor)) {
                     Button("First", { clicks++ }, Modifier.focusRequester(first))
                     Box(
                         Modifier.size(40.dp)

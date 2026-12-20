@@ -9,7 +9,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.platform.LocalConfiguration
 
 internal actual val desktopApp: Boolean = false
@@ -26,9 +25,6 @@ internal actual fun KeyEvent.fromKeyboard(): Boolean {
 }
 
 internal actual fun KeyEvent.isContextMenuKey(): Boolean = key == Key.Menu || key == Key.ButtonX || key == Key.ButtonY
-
-// Only the desktop hides its cursor (trackFocusVisibility's hidesCursor).
-internal actual fun hiddenPointerIcon(): PointerIcon = PointerIcon.Default
 
 @Composable
 internal actual fun platformPrimaryInput(): PrimaryInput {
