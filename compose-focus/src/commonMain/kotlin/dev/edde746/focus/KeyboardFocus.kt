@@ -122,7 +122,7 @@ internal fun KeyEvent.requestsFocusNavigation(tv: Boolean, ownsArrow: (Key) -> B
  */
 internal expect fun KeyEvent.fromKeyboard(): Boolean
 
-/** Whether this is the key that opens a context menu (the menu key; on Android TV a controller's X or Y too). */
+/** Whether this is the key that opens a context menu ([Key.Menu]; on Android TV a controller's X or Y too). */
 internal expect fun KeyEvent.isContextMenuKey(): Boolean
 
 /**
@@ -207,21 +207,22 @@ private class FocusVisibleInteractions(private val source: InteractionSource, pr
  * air-mouse mode) while the remote stays the input, and nothing would bring focus back until the next key. A desktop
  * in a 10-foot layout has a real mouse, which hides focus as elsewhere.
  *
- * [hidesCursor]: on the desktop the mouse cursor hides over the app while focus shows (a click still lands), and moving
- * the mouse hides focus again, as a press does, bringing the cursor back. Off by default: it changes the cursor of the
- * whole window the app fills.
+ * [hiddenCursor]: the cursor that draws nothing, as the app's window host has it (compose-dcomp's
+ * `Win32PointerIcons.None`). Given, on the desktop the mouse cursor turns to it over the app while focus shows (a click
+ * still lands), and moving the mouse hides focus again, as a press does, bringing the cursor back. Null by default: it
+ * changes the cursor of the whole window the app fills.
  */
 @Composable
-public fun Modifier.trackFocusVisibility(visibility: FocusVisibility, tv: Boolean, hidesCursor: Boolean = false): Modifier {
+public fun Modifier.trackFocusVisibility(visibility: FocusVisibility, tv: Boolean, hiddenCursor: PointerIcon? = null): Modifier {
     // One element whatever the visibility, its icon changing in place: an element removed from the window's root while
     // a press is down (the press that hides focus) cancels that press, and the click would be lost.
-    val cursor = if (hidesCursor && desktopApp) {
+    val cursor = if (hiddenCursor != null && desktopApp) {
         val visible = visibility.visible
-        Modifier.pointerHoverIcon(if (visible) hiddenPointerIcon() else PointerIcon.Default, overrideDescendants = visible)
+        Modifier.pointerHoverIcon(if (visible) hiddenCursor else PointerIcon.Default, overrideDescendants = visible)
     } else {
         Modifier
     }
-    return this then FocusVisibilityElement(visibility, tv, hidesCursor) then cursor
+    return this then FocusVisibilityElement(visibility, tv, hiddenCursor != null) then cursor
 }
 
 /**
@@ -232,9 +233,6 @@ public fun Modifier.trackFocusVisibility(visibility: FocusVisibility, tv: Boolea
  * nothing ([RestoreFocus]).
  */
 internal expect val desktopApp: Boolean
-
-/** A cursor that draws nothing ([trackFocusVisibility]'s `hidesCursor`); only the desktop asks for it. */
-internal expect fun hiddenPointerIcon(): PointerIcon
 
 private data class FocusVisibilityElement(val visibility: FocusVisibility, val tv: Boolean, val pointerMoves: Boolean) :
     ModifierNodeElement<FocusVisibilityNode>() {

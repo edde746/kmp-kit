@@ -6,7 +6,7 @@ shows only while the user moves by keys.
 
 ```kotlin
 dependencies {
-    implementation("dev.edde746:compose-focus:0.2.1")
+    implementation("dev.edde746:compose-focus:0.3.0")
 }
 ```
 
@@ -72,6 +72,10 @@ where the app decides otherwise (a desktop app in a 10-foot layout provides `Rem
 | `trackFocusVisibility(tv)` | `false` | `true` | `true` in a 10-foot layout |
 | `rememberHitTarget()` | a 48 dp square (`side`: the theme's minimum) | nothing | nothing |
 | `rememberKeyboardOnSelect()` | editable | waits for Select | editable |
+
+On the desktop `trackFocusVisibility(…, hiddenCursor = …)` hides the mouse cursor over the app while focus shows, and
+a move of the mouse hides focus again: pass the window host's cursor that draws nothing (compose-dcomp's
+`Win32PointerIcons.None`). The library itself has no cursor of its own and uses nothing of AWT.
 
 `LocalFocusLook` sets the ring and how much artwork and controls grow when focused, each on its own
 (`FocusLook(artworkScale = 1.1f, controlScale = 1.06f)` for a TV); `animate = false` for reduced motion. Keep
