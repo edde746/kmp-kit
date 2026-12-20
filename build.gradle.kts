@@ -15,8 +15,8 @@ plugins {
 }
 
 // Every library publishes as dev.edde746:<its folder>:<kit.version>. `./gradlew publishToMavenLocal` installs them in
-// the local Maven repository; `./gradlew publishAllPublicationsToPagesRepository -PpagesRepo=<folder>` publishes them
-// into the Maven repository at <folder>, a checkout of edde746/maven (served at https://edde746.github.io/maven/),
+// the local Maven repository; `./gradlew publishAllPublicationsToMavenRepository -PmavenRepo=<folder>` publishes them
+// into the staged Maven repository at <folder> (uploaded to Cloudflare R2, served at https://maven.edde746.dev/),
 // adding the version to each library's maven-metadata.xml there. The publish workflow does that for a release, signed
 // with the key ORG_GRADLE_PROJECT_signingInMemoryKey and ..._signingInMemoryKeyPassword hold (from the `release`
 // environment's secrets). Each library names and describes itself in its own build file.
@@ -66,12 +66,12 @@ subprojects {
                 }
             }
         }
-        providers.gradleProperty("pagesRepo").orNull?.let { pagesRepo ->
+        providers.gradleProperty("mavenRepo").orNull?.let { mavenRepo ->
             extensions.configure<PublishingExtension> {
                 repositories {
                     maven {
-                        name = "pages"
-                        url = uri(pagesRepo)
+                        name = "maven"
+                        url = uri(mavenRepo)
                     }
                 }
             }

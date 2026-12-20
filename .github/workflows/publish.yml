@@ -1,11 +1,11 @@
 name: publish
 
-# Publishes every library (dev.edde746:<library>) for a tag v<version> into edde746/maven, the Maven repository GitHub
-# Pages serves at https://edde746.github.io/maven/, as one signed commit `dev.edde746 kmp-kit <version>`. Gradle
-# publishes into a checkout of it, so each library's maven-metadata.xml there gains the version beside the earlier ones.
-# Only a tag whose version is gradle.properties' kit.version, on a commit of main whose ci run passed, gets that far, and
-# only through the `release` environment, which holds edde746/maven's deploy key and the signing key and waits for a
-# reviewer.
+# Publishes every library (dev.edde746:<library>) for a tag v<version> to the Cloudflare R2 Maven repository served at
+# https://maven.edde746.dev/. Existing maven-metadata.xml files are pulled from R2 before Gradle stages the signed
+# release, then new versioned files are uploaded atomically with If-None-Match: * so a published version is never
+# replaced. Only a tag whose version is gradle.properties' kit.version, on a commit of main whose ci run passed, gets
+# that far, and only through the `release` environment, which holds the R2 credentials and the signing key and waits
+# for a reviewer.
 on:
   push:
     tags:
@@ -57,13 +57,6 @@ jobs:
       JDKS: JAVA_HOME_25_X64,JAVA_HOME_27_X64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # After the checkout above, which would clean it away. The deploy key is the one credential that can push there.
-      - name: Check out edde746/maven
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: edde746/maven
-          ssh-key: ${{ secrets.MAVEN_REPO_DEPLOY_KEY }}
-          path: maven-repo
       - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
         with:
           # Zulu: Temurin builds no JDK 27 for Intel macOS.
@@ -85,24 +78,25 @@ jobs:
         run: ./gradlew publishToMavenLocal "-Dmaven.repo.local=$RUNNER_TEMP/m2"
       - name: Build the consumers of the staged publications
         run: ./gradlew -p consumer-check build "-PkitRepo=$RUNNER_TEMP/m2"
-      - name: Publish into edde746/maven
-        run: ./gradlew publishAllPublicationsToPagesRepository "-PpagesRepo=$GITHUB_WORKSPACE/maven-repo"
+      - name: Pull existing maven-metadata.xml from R2
+        uses: edde746/maven/pull-metadata@e24c41c51b9c929d2e68bc237ad46b2a80a8665c
+        with:
+          dir: ${{ runner.temp }}/maven-stage
+          endpoint: ${{ secrets.R2_ENDPOINT }}
+          access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      - name: Stage signed release
+        run: ./gradlew publishAllPublicationsToMavenRepository "-PmavenRepo=$RUNNER_TEMP/maven-stage"
         env:
           ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_KEY }}
           ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_KEY_PASSWORD }}
-      # A consumer that resolved a version must keep getting the same bytes, so a release only adds files: the one
-      # kind of file it may change is maven-metadata.xml (and its checksums). The added files go to the run's summary.
-      - name: Commit and push the release
-        working-directory: maven-repo
-        run: |
-          replaced=$(git diff --name-only | grep -v '/maven-metadata\.xml' || true)
-          [[ -z "$replaced" ]] || { echo "::error::$GITHUB_REF_NAME would replace published files:"; echo "$replaced"; exit 1; }
-          git add -A
-          { echo "$GITHUB_REF_NAME"; echo '```'; git diff --cached --name-only --diff-filter=A; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit --quiet -m "dev.edde746 kmp-kit ${GITHUB_REF_NAME#v}"
-          # Other libraries publish to the same repository; their commits touch other artifacts' files.
-          for _ in 1 2 3 4 5; do
-            git pull --rebase --quiet && git push && exit 0
-          done
-          exit 1
+      # A consumer that resolved a version must keep getting the same bytes, so upload uses If-None-Match: * on every
+      # versioned file and updates only changed maven-metadata.xml files afterwards.
+      - name: Upload release to R2
+        uses: edde746/maven/upload@e24c41c51b9c929d2e68bc237ad46b2a80a8665c
+        with:
+          dir: ${{ runner.temp }}/maven-stage
+          summary-title: ${{ github.ref_name }}
+          endpoint: ${{ secrets.R2_ENDPOINT }}
+          access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}

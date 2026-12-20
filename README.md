@@ -10,7 +10,7 @@ Kotlin libraries for media apps on Android, the desktop JVM and Apple platforms,
 | `compose-focus/` | `dev.edde746:compose-focus:0.2.1` | D-pad, remote and keyboard focus for Compose Multiplatform on Android and the desktop JVM; setup in [compose-focus/README.md](compose-focus/README.md) |
 | `strings-gradle-plugin/` | plugin `dev.edde746.strings` `0.2.1` (`dev.edde746:strings-gradle-plugin:0.2.1`) | Gradle plugin that generates Kotlin string accessors, with CLDR plural rules, from `<locale>.i18n.json` files ([below](#strings)) |
 
-The coordinates resolve from the Maven repository https://edde746.github.io/maven/ ([edde746/maven](https://github.com/edde746/maven)).
+The coordinates resolve from the Maven repository https://maven.edde746.dev/ ([edde746/maven](https://github.com/edde746/maven)).
 
 ## Requirements
 
@@ -18,7 +18,7 @@ The coordinates resolve from the Maven repository https://edde746.github.io/mave
   consumers to its Kotlin: a consumer builds with the Kotlin Gradle plugin 2.4.x. An Android project on AGP's built-in
   Kotlin puts `org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21` on its build classpath, or AGP's older Kotlin rejects
   the libraries (`binary version 2.4.0, expected …`).
-- **Repositories:** https://edde746.github.io/maven/ for `dev.edde746`, `mavenCentral()` and `google()` for the rest.
+- **Repositories:** https://maven.edde746.dev/ for `dev.edde746`, `mavenCentral()` and `google()` for the rest.
   Compose Multiplatform and AndroidX, which `compose-focus` and the Android variants depend on, are partly on Google's
   Maven repository.
 - **Targets:** `trackers` has Android, the JVM and Apple's `iosArm64`, `iosSimulatorArm64`, `macosArm64`, `macosX64`,
@@ -48,7 +48,7 @@ The coordinates resolve from the Maven repository https://edde746.github.io/mave
 dependencyResolutionManagement {
     repositories {
         exclusiveContent {
-            forRepository { maven("https://edde746.github.io/maven/") }
+            forRepository { maven("https://maven.edde746.dev/") }
             filter { includeGroup("dev.edde746") }
         }
         google()
@@ -103,7 +103,7 @@ plugin repositories:
 pluginManagement {
     repositories {
         exclusiveContent {
-            forRepository { maven("https://edde746.github.io/maven/") }
+            forRepository { maven("https://maven.edde746.dev/") }
             filter {
                 includeGroup("dev.edde746")
                 includeGroup("dev.edde746.strings")
@@ -217,23 +217,24 @@ does both for every push and pull request, and runs `desktop-platform`'s tests o
 
 ## Releases
 
-All libraries share one version, `kit.version` in `gradle.properties`. A release is published to
-[edde746/maven](https://github.com/edde746/maven), which GitHub Pages serves, and a published version is never
-replaced:
+All libraries share one version, `kit.version` in `gradle.properties`. A release is published to the Cloudflare R2
+Maven repository served at https://maven.edde746.dev/ (via [edde746/maven](https://github.com/edde746/maven)'s
+actions), and a published version is never replaced:
 
 1. Set `kit.version`, merge it to `main` and wait for its `ci` run to pass.
 2. Push the tag `v<version>` on that commit (for `0.2.0`: `git tag v0.2.0 && git push origin v0.2.0`). The publish
    workflow checks that the tag is `v<kit.version>`, that the commit is on `main` and that `ci` passed for it on
    `main`.
-3. Approve the `release` environment. The workflow stages the libraries, builds the consumer check against them, signs
-   them and publishes them into edde746/maven as the commit `dev.edde746 kmp-kit <version>`, listing the files in the
-   run's summary. Pages serves them a minute or two after the push.
+3. Approve the `release` environment. The workflow stages the libraries, builds the consumer check against them, pulls
+   existing `maven-metadata.xml` files from R2, signs and stages the release, and uploads the new versioned files to R2
+   with `If-None-Match: *` (updating `maven-metadata.xml` afterwards), listing the files in the run's summary.
 
 The repository's settings this relies on:
 
 - **Environment `release`** (Settings → Environments): required reviewers (the maintainers), deployments from tags
-  matching `v*` only, and the secrets `MAVEN_REPO_DEPLOY_KEY` (the private half of edde746/maven's write deploy key),
-  `SIGNING_KEY` and `SIGNING_KEY_PASSWORD` as environment secrets. No repository-level copies of them.
+  matching `v*` only, and the secrets `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (bucket-scoped R2 API
+  token for the `maven` bucket), `SIGNING_KEY` and `SIGNING_KEY_PASSWORD` as environment secrets. No repository-level
+  copies of them.
 - **Tag ruleset** on `refs/tags/v*`: restrict creation, update and deletion to the maintainers (bypass list), so no
   one else can make or move a release tag.
 - **Branch ruleset** on `main`: pull requests required, with the `ci` jobs `build`, `desktop-linux` and
