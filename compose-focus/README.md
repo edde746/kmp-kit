@@ -68,8 +68,9 @@ or covers the content while no modal layer is open, keeps every layer's requests
 over a layer without taking focus yet is under it.
 
 On the desktop, the request as touch mode ends leaves focus alone, in the content as in a layer, where the app's own
-input ended touch mode and focus is on an element after it: a key `trackFocusVisibility` saw (it reached the element
-that had focus) or `FocusVisibility.reportNonPointerInput()` (a game controller), on the `FocusVisibility` provided as
+input ended touch mode and focus is on an element after it: a key `trackFocusVisibility` saw out of touch mode (it
+reached the element that had focus; `trackFocusVisibility` or the window ended touch mode on its way) or
+`FocusVisibility.reportNonPointerInput()` (a game controller), on the `FocusVisibility` provided as
 `LocalFocusVisibility`. Touch mode Compose ends itself (Tab with nothing focused, which then focuses the window's first
 element) still brings the screen's focus, as does input that left nothing focused.
 

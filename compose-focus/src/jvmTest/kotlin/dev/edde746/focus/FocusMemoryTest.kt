@@ -189,6 +189,27 @@ class FocusMemoryTest {
     }
 
     /**
+     * On the desktop, in a window that ends touch mode itself as each key comes, before the app sees it (compose-dcomp's),
+     * in a sheet that opened from a click: a key after a click on its Refresh, out of its list, leaves focus there.
+     */
+    @Test
+    fun onTheDesktopAKeyAfterAClickInAWindowThatEndsTouchModeLeavesFocusOnTheSheetsButton() = runComposeUiTest {
+        desktopSheetAfterAClick(
+            window = Modifier.onPreviewKeyEvent {
+                input.requestInputMode(InputMode.Keyboard)
+                false
+            },
+        )
+        onNodeWithText("Refresh").performMouseInput { click() }
+        runOnIdle { assertEquals(InputMode.Touch, input.inputMode) }
+        onNodeWithText("Refresh").assertIsFocused()
+        onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+        waitForIdle()
+        runOnIdle { assertEquals(InputMode.Keyboard, input.inputMode) }
+        onNodeWithText("Refresh").assertIsFocused()
+    }
+
+    /**
      * On the desktop, in a sheet that opened from a click: after a click on its Refresh, a game controller's input the app
      * reads itself ([FocusVisibility.reportNonPointerInput]) ends touch mode and leaves focus on Refresh.
      */
@@ -899,18 +920,18 @@ class FocusMemoryTest {
 
     /**
      * The app's Navigation, as a desktop app draws it (its [visibility] provided; an arrow moves focus and ends touch
-     * mode: [trackFocusVisibility], followed by the app's own [keys]), and a click, still in touch mode as the sheet opens
-     * over it: in a modal [FocusLayer], Refresh over a list of [rows] in a focus memory of its own, its restorer in the
-     * sheet, ready at once, which gives the first row focus.
+     * mode: [trackFocusVisibility], after the [window]'s key handling and followed by the app's own [keys]), and a click,
+     * still in touch mode as the sheet opens over it: in a modal [FocusLayer], Refresh over a list of [rows] in a focus
+     * memory of its own, its restorer in the sheet, ready at once, which gives the first row focus.
      */
-    private fun ComposeUiTest.desktopSheetAfterAClick(keys: Modifier = Modifier) {
+    private fun ComposeUiTest.desktopSheetAfterAClick(keys: Modifier = Modifier, window: Modifier = Modifier) {
         setContent {
             input = LocalInputModeManager.current
             val host = remember { FocusHost(covered = { lower }) }
             CompositionLocalProvider(LocalFocusVisibility provides visibility) {
                 FocusHostBox(
                     host,
-                    Modifier.trackFocusVisibility(visibility, tv = false).then(keys).arrowKeyFocus(),
+                    window.trackFocusVisibility(visibility, tv = false).then(keys).arrowKeyFocus(),
                     overlays = {
                         if (lower) {
                             TestDialog {
