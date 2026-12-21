@@ -37,7 +37,7 @@ CompositionLocalProvider(
     FocusHostBox(
         host,
         Modifier.fillMaxSize().trackFocusVisibility(visibility, tv).arrowKeyFocus(),
-        overlays = { for (overlay in overlays) key(overlay) { FocusLayer { overlay() } } },
+        overlays = { for (overlay in overlays) key(overlay) { FocusLayer(modal = true) { overlay() } } },
     ) {
         AppContent()
     }
@@ -50,9 +50,18 @@ over the screens) has focus. While covered, the content keeps no focus of its ow
 overlays. Where several overlays are open, keep a screen reader on the newest by clearing the semantics of the others;
 only the app knows their order.
 
-Draw each overlay in a `FocusLayer` of its own. While an overlay is open the newest layer is on top, and only the top
-layer's `RestoreFocus` moves focus: a list that becomes ready behind a dialog, or under another sheet, leaves focus
-where it is, while a sheet's own list takes it. Overlays drawn outside a `FocusLayer` share one layer.
+For an overlay's own lists to take focus while it is open (`RestoreFocus` in a sheet), draw every overlay in a
+`FocusLayer` of its own: `modal = true` for a dialog or a sheet, `false` for a line over the screens. A modal layer owns
+focus from the moment it opens; any other owns it only while it has focus, so a notice that never takes focus never
+does. Only the `RestoreFocus` of the layer that came to own focus last moves focus: a sheet's list takes focus as its
+rows come, with a notice over it too, while a list that becomes ready behind a dialog, under another sheet or under a
+line that has focus leaves focus where it is. The overlay over it gives focus back as it closes, to where it was as it
+opened; the list held back doesn't take it then.
+
+Adopt it for every overlay or for none. Without `FocusLayer`, no `RestoreFocus` moves focus while an overlay is open,
+the overlays' own included, as before 0.4.0. With some overlays in one and others not, the host can't order them: one
+outside a layer that has focus, or covers the content while no modal layer is open, keeps every layer's lists from
+taking focus, but one that opens over a layer without taking focus yet is under it.
 
 An overlay takes part in three steps:
 

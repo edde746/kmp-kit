@@ -60,6 +60,10 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
  *
  * While either holds, an overlay is still open: focus an overlay that closes gives back goes to an opener in the one
  * still open, else that overlay takes it back itself.
+ *
+ * Which overlay's lists may take focus ([RestoreFocus]) the host knows only from overlays drawn in a [FocusLayer]: the
+ * newest one that owns focus. A host that draws none in one moves no [RestoreFocus]'s focus while an overlay is open,
+ * an overlay's own lists' included.
  */
 public class FocusHost(
     private val covered: () -> Boolean,
@@ -71,20 +75,45 @@ public class FocusHost(
     /** An overlay is still open over the content: one that covers it, or one with focus. */
     internal fun overlayOpen(): Boolean = covered() || overlayFocused()
 
-    /** The layer of the app under the overlays ([FocusHostBox]'s content). */
-    internal val contentLayer = Any()
+    /** The [FocusLayer]s composed. */
+    internal val layers = mutableListOf<OverlayLayer>()
 
-    /** The layer of the overlays drawn outside a [FocusLayer]: one for all of them, as they can't be told apart. */
-    internal val overlaysLayer = Any()
+    /** Counts the times a layer came to own focus ([OverlayLayer.since]). */
+    private var owned = 0
 
-    /** The [FocusLayer]s composed, in the order they opened. */
-    internal val layers = mutableListOf<Any>()
+    /** A layer owns focus from now on: it is the newest to. */
+    internal fun owns(layer: OverlayLayer) {
+        layer.since = ++owned
+    }
+
+    /** Focus is in the content ([FocusHostBox]). */
+    internal var contentFocused = false
 
     /**
-     * The layer on top, the one whose [RestoreFocus] may move focus: the content while no overlay is open
-     * ([overlayOpen]), else the newest [FocusLayer], else the overlays drawn outside one.
+     * The [FocusLayer] whose [RestoreFocus] may move focus: of those that own focus (a modal one from the moment it
+     * opened, another while it has focus), the one that came to own it last. None while one of the overlays drawn
+     * outside a [FocusLayer] shows it does: it has focus, or it covers the content ([covered]) while no modal layer is
+     * open.
      */
-    internal fun topLayer(): Any = if (!overlayOpen()) contentLayer else layers.lastOrNull() ?: overlaysLayer
+    internal fun topLayer(): OverlayLayer? {
+        var top: OverlayLayer? = null
+        var modal = false
+        var focused = false
+        for (layer in layers) {
+            modal = modal || layer.modal
+            focused = focused || layer.focused
+            if ((layer.modal || layer.focused) && (top == null || layer.since > top.since)) top = layer
+        }
+        if (covered() && !modal) return null
+        if (!focused && appFocus.held && !contentFocused && !holder.held) return null
+        return top
+    }
+
+    /**
+     * Whether a [RestoreFocus] in [layer] may move focus: it is the [topLayer]; outside a [FocusLayer] (null: the
+     * content, an overlay drawn outside one), while no overlay is open.
+     */
+    internal fun onTop(layer: OverlayLayer?): Boolean = if (layer == null) !overlayOpen() else topLayer() === layer
 
     /**
      * The app under the overlays, focus's last way back to it ([home]). Its focus restorer finds only the child of the
@@ -179,13 +208,15 @@ public class FocusHost(
      * [closed]'s second half. Focus that is in no screen (the [holder] kept it, or the overlay had let it go as it slid
      * away and nothing took it) goes to the opener, else (gone) to its screen's place for it or the control nearest its
      * place, else to the screen on view ([home]); focus something took meanwhile (the next screen) stays. While an
-     * overlay is still open ([overlayOpen]) focus goes back to an opener in it, else that overlay takes it back itself.
+     * overlay is still open ([overlayOpen]) focus goes back to an opener in it, else that overlay takes it back itself:
+     * focus the [holder] kept, focus nowhere (the overlay had lost it as it left, before telling [closed]), and focus on
+     * the content an overlay still covers (where Android drops it) go to the opener; focus in an overlay stays.
      */
-    internal fun settle(contentFocused: Boolean) {
+    internal fun settle() {
         val opener = closing
         closing = null
         if (overlayOpen()) {
-            if (holder.held) opener?.exact(this)
+            if (holder.held || !appFocus.held || (contentFocused && covered())) opener?.exact(this)
             return
         }
         if (!contentFocused && opener?.restore(this) != true) home()
@@ -225,8 +256,8 @@ public val LocalFocusHost: ProvidableCompositionLocal<FocusHost?> = compositionL
  * restore (a screen reader still reaches it): focus that left the content for the holder from the navigation (a
  * column's Right giving it back to an element gone with its screen) would else be sent back to the navigation as the
  * host gives it to the screen on view.
- * [overlays] draws each open overlay, each in a [FocusLayer] of its own; where several are open, the app keeps a screen
- * reader on the newest (clearing the semantics of those under it), as only it knows their order.
+ * [overlays] draws each open overlay, each in a [FocusLayer] of its own or none in one; where several are open, the app
+ * keeps a screen reader on the newest (clearing the semantics of those under it), as only it knows their order.
  */
 @Composable
 public fun FocusHostBox(
@@ -235,7 +266,6 @@ public fun FocusHostBox(
     overlays: @Composable () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
-    val contentFocused = remember { booleanArrayOf(false) }
     val covered = host.isCovered
     Box(modifier.then(host.appFocus.modifier)) {
         CompositionLocalProvider(LocalFocusHost provides host) {
@@ -243,43 +273,73 @@ public fun FocusHostBox(
                 Modifier
                     .fillMaxSize()
                     .then(if (covered) Modifier.clearAndSetSemantics { } else Modifier)
-                    .onFocusChanged { contentFocused[0] = it.hasFocus }
+                    .onFocusChanged { host.contentFocused = it.hasFocus }
                     .focusRequester(host.contentFocus)
                     .then(if (covered || host.holder.held) Modifier else Modifier.focusRestorer())
                     .focusGroup(),
-            ) { CompositionLocalProvider(LocalFocusLayer provides host.contentLayer, content = content) }
+            ) { content() }
             Box(host.holder.modifier)
-            CompositionLocalProvider(LocalFocusLayer provides host.overlaysLayer, content = overlays)
+            overlays()
         }
     }
     LaunchedEffect(host.closings) {
         if (host.closings == 0) return@LaunchedEffect
         // After the overlay has left the layout, and the screens under it have changed with what closed it.
         withFrameNanos { }
-        host.settle(contentFocused[0])
+        host.settle()
     }
 }
 
 /**
- * One overlay's layer of focus (a dialog, a sheet, a line over the screens): place it around each overlay where the
- * [FocusHostBox]'s `overlays` draws it. While the host has an overlay open the newest layer is on top, and only the
- * top layer's [RestoreFocus] moves focus: a list becoming ready under a dialog or a sheet over it leaves focus where it
- * is, and a request ends once another layer comes on top. Overlays drawn outside one share a layer, on top while any
- * of them is open, so a request in one of them doesn't end as another opens over it.
+ * One overlay of the [FocusHostBox] as a layer of focus, for its lists' [RestoreFocus]: place it around each overlay
+ * where the box's `overlays` draws it, every one or none. [modal]: a dialog or a sheet, which owns focus from the moment
+ * it opens; else (a line over the screens) the overlay owns focus only while it has it, so a line that never takes
+ * focus (a notice) never does.
+ *
+ * Of the layers that own focus, the one that came to own it last is on top, and only its [RestoreFocus] moves focus: a
+ * sheet's own list takes focus as its rows come, a notice showing over it too, while a list becoming ready under a
+ * dialog, another sheet or a line that has focus leaves focus where it is. A request held back that way doesn't wait
+ * for its layer to be on top again: the overlay over it gives focus back as it closes, to where it was as it opened
+ * ([FocusHost.closed]).
+ *
+ * The [RestoreFocus] of the content and of an overlay drawn outside a FocusLayer moves focus only while no overlay is
+ * open: in a box that draws no overlay in one, no overlay's list takes focus while it is open. The box doesn't know
+ * the order of overlays drawn in a FocusLayer and outside one; it keeps every layer's [RestoreFocus] from moving focus
+ * while one outside has focus, or covers the content with no modal layer open, but one that opens over a layer
+ * without taking focus yet is under it.
+ *
+ * [content] is drawn in a box of its size, which follows its focus.
  */
 @Composable
-public fun FocusLayer(content: @Composable () -> Unit) {
+public fun FocusLayer(modal: Boolean, content: @Composable () -> Unit) {
     val host = LocalFocusHost.current
-    val layer = remember { Any() }
+    val layer = remember(modal) { OverlayLayer(modal) }
     DisposableEffect(host, layer) {
-        host?.layers?.add(layer)
+        if (host != null) {
+            if (modal) host.owns(layer)
+            host.layers += layer
+        }
         onDispose { host?.layers?.remove(layer) }
     }
-    CompositionLocalProvider(LocalFocusLayer provides layer, content = content)
+    Box(
+        Modifier.onFocusChanged { state ->
+            if (state.hasFocus && !layer.focused && !modal) host?.owns(layer)
+            layer.focused = state.hasFocus
+        },
+        propagateMinConstraints = true,
+    ) {
+        CompositionLocalProvider(LocalFocusLayer provides layer, content = content)
+    }
 }
 
-/** The layer composed here ([FocusLayer], [FocusHost.contentLayer], [FocusHost.overlaysLayer]); null outside a host. */
-internal val LocalFocusLayer: ProvidableCompositionLocal<Any?> = staticCompositionLocalOf { null }
+/** A [FocusLayer]'s state: [modal], whether it has [focused] focus, and when it came to own focus last ([since]). */
+internal class OverlayLayer(val modal: Boolean) {
+    var focused = false
+    var since = 0
+}
+
+/** The [FocusLayer] composed here; null outside one (the content, an overlay drawn outside one). */
+internal val LocalFocusLayer: ProvidableCompositionLocal<OverlayLayer?> = staticCompositionLocalOf { null }
 
 /**
  * Makes this control one an overlay gives focus back to: a dialog, sheet or line that opens while it has focus returns

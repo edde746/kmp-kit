@@ -4,9 +4,11 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +55,8 @@ class FocusMemoryTest {
     private var lower by mutableStateOf(false)
     private var upper by mutableStateOf(false)
     private var upperRows by mutableStateOf(emptyList<String>())
+    private var notice by mutableStateOf(false)
+    private var line by mutableStateOf(false)
     private lateinit var memory: FocusMemory
     private lateinit var input: InputModeManager
     private val navigation = FocusRequester()
@@ -317,15 +321,15 @@ class FocusMemoryTest {
     }
 
     /**
-     * Overlays drawn outside a [FocusLayer] share one: a sheet's waiting restorer outlasts another opening over it, as
-     * the layer on top stays the same, and still ends as that one closes: the rows coming after take no focus.
+     * A sheet drawn outside a [FocusLayer] moves no focus of its list's while it is open, nor after another sheet opened
+     * over it and closed: the rows coming after take no focus.
      */
     @Test
     fun aCloseEndsAWaitingRestoreInOverlaysSharingALayer() = runComposeUiTest {
         rows = emptyList()
         lower = true
         mainClock.autoAdvance = false
-        sheets(waitForRows = false, layers = false)
+        sheets(waitForRows = false, lowerLayer = false, upperLayer = false)
         frames(5)
         onNodeWithText("Refresh").assertIsFocused()
         upper = true
@@ -336,6 +340,152 @@ class FocusMemoryTest {
         rows = listOf("One", "Two")
         frames(10)
         onNodeWithText("One").assertIsNotFocused()
+    }
+
+    /** Neither sheet in a [FocusLayer]: the lower sheet's rows coming while the upper one has focus leave it there. */
+    @Test
+    fun rowsComingUnderAFocusedSheetOutsideALayerLeaveFocusInIt() = runComposeUiTest {
+        rows = emptyList()
+        lower = true
+        mainClock.autoAdvance = false
+        sheets(lowerLayer = false, upperLayer = false)
+        frames(5)
+        onNodeWithText("Refresh").assertIsFocused()
+        upper = true
+        frames(5)
+        onNodeWithText("Upper").assertIsFocused()
+        rows = listOf("One", "Two")
+        frames(10)
+        onNodeWithText("Upper").assertIsFocused()
+    }
+
+    /** A sheet outside a [FocusLayer] over one in a layer: the lower sheet's rows coming leave focus in the upper one. */
+    @Test
+    fun rowsComingInALayerUnderAFocusedSheetOutsideOneLeaveFocusInIt() = runComposeUiTest {
+        rows = emptyList()
+        lower = true
+        mainClock.autoAdvance = false
+        sheets(upperLayer = false)
+        frames(5)
+        onNodeWithText("Refresh").assertIsFocused()
+        upper = true
+        frames(5)
+        onNodeWithText("Upper").assertIsFocused()
+        rows = listOf("One", "Two")
+        frames(10)
+        onNodeWithText("Upper").assertIsFocused()
+    }
+
+    /**
+     * A sheet in a [FocusLayer] over one outside a layer: the lower sheet's rows coming leave focus in the upper one,
+     * whose own rows take it.
+     */
+    @Test
+    fun aLayerOverASheetOutsideOneOwnsFocus() = runComposeUiTest {
+        rows = emptyList()
+        lower = true
+        mainClock.autoAdvance = false
+        sheets(lowerLayer = false)
+        frames(5)
+        onNodeWithText("Refresh").assertIsFocused()
+        upper = true
+        frames(5)
+        onNodeWithText("Upper").assertIsFocused()
+        rows = listOf("One", "Two")
+        frames(10)
+        onNodeWithText("Upper").assertIsFocused()
+        upperRows = listOf("Five", "Six")
+        frames(5)
+        onNodeWithText("Five").assertIsFocused()
+    }
+
+    /** A notice that takes no focus, in a [FocusLayer] of its own, over a sheet: the sheet's rows take focus as they come. */
+    @Test
+    fun aSheetsListTakesFocusUnderANotice() = runComposeUiTest {
+        rows = emptyList()
+        lower = true
+        mainClock.autoAdvance = false
+        sheets()
+        frames(5)
+        onNodeWithText("Refresh").assertIsFocused()
+        notice = true
+        frames(5)
+        onNodeWithText("Refresh").assertIsFocused()
+        rows = listOf("One", "Two")
+        frames(5)
+        onNodeWithText("One").assertIsFocused()
+    }
+
+    /** A notice that takes no focus, drawn outside a [FocusLayer], over a sheet in one: the sheet's rows take focus. */
+    @Test
+    fun aSheetsListTakesFocusUnderANoticeOutsideALayer() = runComposeUiTest {
+        rows = emptyList()
+        lower = true
+        mainClock.autoAdvance = false
+        sheets(noticeLayer = false)
+        frames(5)
+        notice = true
+        frames(5)
+        rows = listOf("One", "Two")
+        frames(5)
+        onNodeWithText("One").assertIsFocused()
+    }
+
+    /** A line over a sheet, which takes focus without keeping it there: the sheet's rows coming leave focus in it. */
+    @Test
+    fun rowsComingUnderAFocusedLineLeaveFocusInIt() = runComposeUiTest {
+        rows = emptyList()
+        lower = true
+        mainClock.autoAdvance = false
+        sheets()
+        frames(5)
+        line = true
+        frames(5)
+        onNodeWithText("Line").assertIsFocused()
+        rows = listOf("One", "Two")
+        frames(10)
+        onNodeWithText("Line").assertIsFocused()
+    }
+
+    /** Focus on a sheet's Refresh as another sheet opens over it goes back to Refresh once that sheet has gone. */
+    @Test
+    fun aSheetClosingOverAnotherGivesFocusBackToItsOpener() = runComposeUiTest {
+        rows = emptyList()
+        lower = true
+        mainClock.autoAdvance = false
+        sheets()
+        frames(5)
+        onNodeWithText("Refresh").requestFocus()
+        frames(2)
+        upper = true
+        frames(5)
+        onNodeWithText("Upper").assertIsFocused()
+        upper = false
+        frames(10)
+        onNodeWithText("Refresh").assertIsFocused()
+    }
+
+    /**
+     * As [aSheetClosingOverAnotherGivesFocusBackToItsOpener], with focus dropping on the window's first element (the
+     * navigation, under the sheets) as the upper sheet's focused element leaves, as Android does.
+     */
+    @Test
+    fun aSheetClosingOverAnotherGivesFocusBackToItsOpenerFromTheNavigation() = runComposeUiTest {
+        rows = emptyList()
+        lower = true
+        mainClock.autoAdvance = false
+        sheets()
+        frames(5)
+        onNodeWithText("Refresh").requestFocus()
+        frames(2)
+        upper = true
+        frames(5)
+        onNodeWithText("Upper").assertIsFocused()
+        upper = false
+        frames(1)
+        runOnIdle { navigation.requestFocus() }
+        frames(10)
+        onNodeWithText("Refresh").assertIsFocused()
     }
 
     /** A touch after the key that ended the last one ends the request that key started. */
@@ -555,26 +705,43 @@ class FocusMemoryTest {
     private fun ComposeUiTest.frames(count: Int) = repeat(count) { mainClock.advanceTimeByFrame() }
 
     /**
-     * The app's Navigation under two sheets, each in a [FocusLayer] of its own unless not [layers]: open while [lower]
-     * (Refresh over a list of [rows]) and while [upper] (Upper over a list of [upperRows]), each list in a focus memory
-     * of its own, its first row the fallback, its restorer in the sheet, on no screen ([ScreenFocus]). The upper list
-     * waits for its rows; the lower one too, unless not [waitForRows].
+     * The app's Navigation under two sheets, each in a modal [FocusLayer] of its own unless not [lowerLayer] or
+     * [upperLayer]: open while [lower] (Refresh over a list of [rows]) and while [upper] (Upper over a list of
+     * [upperRows]), each list in a focus memory of its own, its first row the fallback, its restorer in the sheet, on no
+     * screen ([ScreenFocus]). The upper list waits for its rows; the lower one too, unless not [waitForRows]. Over them
+     * while [notice], a notice that takes no focus, in a [FocusLayer] unless not [noticeLayer]; over that while [line], a
+     * line in a [FocusLayer] that takes focus as it shows, without keeping it.
      */
-    private fun ComposeUiTest.sheets(waitForRows: Boolean = true, layers: Boolean = true) = setContent {
-        val host = remember { FocusHost(covered = { lower || upper }) }
+    private fun ComposeUiTest.sheets(
+        waitForRows: Boolean = true,
+        lowerLayer: Boolean = true,
+        upperLayer: Boolean = true,
+        noticeLayer: Boolean = true,
+    ) = setContent {
+        val host = remember { FocusHost(covered = { lower || upper }, overlayFocused = { line }) }
         FocusHostBox(
             host,
             overlays = {
                 if (lower) {
-                    TestDialog(layers) {
+                    TestDialog(lowerLayer) {
                         memory = rememberFocusMemory()
                         SheetList("Refresh", memory, rows, waitForRows)
                     }
                 }
-                if (upper) TestDialog(layers) { SheetList("Upper", rememberFocusMemory(), upperRows, waitForRows = true) }
+                if (upper) TestDialog(upperLayer) { SheetList("Upper", rememberFocusMemory(), upperRows, waitForRows = true) }
+                if (notice) {
+                    if (noticeLayer) FocusLayer(modal = false) { BasicText("Notice") } else BasicText("Notice")
+                }
+                if (line) {
+                    FocusLayer(modal = false) {
+                        val focus = remember { FocusRequester() }
+                        Button("Line", modifier = Modifier.focusRequester(focus))
+                        LaunchedEffect(Unit) { focus.requestFocus() }
+                    }
+                }
             },
         ) {
-            Button("Navigation")
+            Button("Navigation", modifier = Modifier.focusRequester(navigation))
         }
     }
 
