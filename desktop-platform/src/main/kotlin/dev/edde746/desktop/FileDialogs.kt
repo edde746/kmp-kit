@@ -9,6 +9,7 @@ import java.io.IOException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 /**
@@ -34,8 +35,9 @@ import kotlin.concurrent.thread
  * [close] before the window goes (before its Wayland connection closes, before its HWND is destroyed): it releases
  * the window's exporter and ends the dialog that is open (cancelled without waiting for it; its call, unless answered
  * already, fails), and every answer is handed to [answers] by the time it returns. The window stays taken until the
- * dialog is gone. A call after [close] throws [IllegalStateException]. [answers] runs every task handed to it until
- * [close] has returned.
+ * dialog is gone. A call after [close] throws [IllegalStateException]. [answers] queues each task and returns, never
+ * blocking on a submission (compose-dcomp's `runOnUiThread` posts to the UI thread, or runs at once on it), and runs
+ * every task handed to it until [close] has returned.
  */
 public class FileDialogs(
     private val parent: DialogParent,
@@ -105,10 +107,10 @@ public class FileDialogs(
     }
 
     /**
-     * Ends the open dialog: releases the window's xdg-foreign exporter, cancels the dialog without waiting for it, and
-     * then (unless its answer was handed over already) fails its call through [answers] before this returns. The window
-     * stays taken until the dialog has gone. Call it before the window's native window goes. A second call does
-     * nothing.
+     * Ends the open dialog: claims its answer unless the dialog's thread has already, cancels the dialog without waiting
+     * for it, releases the window's xdg-foreign exporter, and then fails the claimed call through [answers]; an answer
+     * the dialog's thread claimed is handed over by the time this returns. The window stays taken until the dialog has
+     * gone. Call it before the window's native window goes. A second call does nothing.
      */
     override fun close() {
         val request = synchronized(lock) {
@@ -116,9 +118,11 @@ public class FileDialogs(
             closed = true
             open
         }
+        val claimed = request != null && request.claim()
         request?.cancel()
         foreign?.close()
-        request?.claim { answers.execute { request.failed(IOException("the window's file dialogs were closed")) } }
+        if (request == null) return
+        if (claimed) answers.execute { request.failed(IOException("the window's file dialogs were closed")) } else request.handedOver.join()
     }
 
     /** The portal's dialog [show], given the window's `wayland:` handle ("" without an exporter) and its cancellation. */
@@ -162,9 +166,13 @@ public class FileDialogs(
                 } catch (e: LinkageError) {
                     Result.failure(IOException("the file dialog is out of reach", e))
                 }
-                request.claim {
-                    result.exceptionOrNull()?.let { log.w(TAG, it.cause) { "The file dialog couldn't answer: ${it.message}" } }
-                    answers.execute { result.fold(request.answered) { request.failed(it as IOException) } }
+                if (request.claim()) {
+                    try {
+                        result.exceptionOrNull()?.let { log.w(TAG, it.cause) { "The file dialog couldn't answer: ${it.message}" } }
+                        answers.execute { result.fold(request.answered) { request.failed(it as IOException) } }
+                    } finally {
+                        request.handedOver.complete(Unit)
+                    }
                 }
             } finally {
                 synchronized(lock) {
@@ -184,23 +192,17 @@ public class FileDialogs(
         /** Completes as the dialog's thread is done and the window free again. */
         val ended = CompletableFuture<Unit>()
 
+        /** Completes once the dialog's thread, having claimed the answer, has handed it to the app's executor. */
+        val handedOver = CompletableFuture<Unit>()
+
+        private val claimed = AtomicBoolean()
+
         // Guarded by this.
-        private var claimed = false
         private var cancelled = false
         private var onCancel: (() -> Unit)? = null
 
-        /**
-         * Runs [answer] (which hands the answer to the app's executor) unless the call was claimed already: the dialog's
-         * thread and [close] each try, and exactly one answers. The other waits until [answer] has returned, so the
-         * answer is handed over by the time [close] returns.
-         */
-        fun claim(answer: () -> Unit) {
-            synchronized(this) {
-                if (claimed) return
-                claimed = true
-                answer()
-            }
-        }
+        /** Claims the call's answer: true for the first of the dialog's thread and [close] to ask, which answers. */
+        fun claim(): Boolean = claimed.compareAndSet(false, true)
 
         /**
          * Runs [action] once the request is cancelled: at once if it is already, else on [cancel]'s thread. The

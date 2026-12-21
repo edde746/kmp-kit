@@ -91,9 +91,10 @@ val awake: DisplayAwake = if (windows) WindowsDisplayAwake() else LinuxDisplayAw
   xdg-foreign shows the dialog on its own. X11 isn't supported. One dialog at a time per window: another call while one
   is open fails with `DialogAlreadyOpenException`. `close()` releases the exporter and ends the open dialog (cancelled
   without waiting for it; its call, unless answered already, fails): every answer is handed to the answer executor by
-  the time `close` returns, and the executor must run what it is handed until then. The window stays taken until the
-  dialog is gone. A dialog with a type lists that type's files; Windows gives a save dialog's name typed
-  without an extension the type's first.
+  the time `close` returns. The executor queues each task and returns, never blocking on a submission (as
+  `runOnUiThread` does), and runs what it is handed until then. The window stays taken until the dialog is gone. A
+  dialog with a type lists that type's files; Windows gives a save dialog's name typed without an extension the
+  type's first.
 - **Media controls** take the dispatcher of their commands; there is no default thread.
 - **`WindowsDisplayAwake`** sets the execution state on a thread of its own (the state is a thread's), as
   `LinuxDisplayAwake` calls the bus on its own; both take calls from any thread. Should Windows refuse to drop the
