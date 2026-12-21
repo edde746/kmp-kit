@@ -109,7 +109,7 @@ class FileChooserPortalTest {
         val previous = System.setProperty("DBUS_SESSION_BUS_ADDRESS", address)
         try {
             EmbeddedDBusDaemon("$address,listen=true").use { daemon ->
-                daemon.startInBackgroundAndWait(10_000)
+                daemon.startForClients()
                 DBusConnectionBuilder.forAddress(address).withShared(false).build().use { bus ->
                     val portal = Portal(bus, answers)
                     bus.requestBusName("org.freedesktop.portal.Desktop")
