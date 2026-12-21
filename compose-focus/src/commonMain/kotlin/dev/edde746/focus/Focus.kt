@@ -51,6 +51,9 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 
 /**
@@ -504,7 +507,13 @@ private class FocusKeyNode(
  * user had walked to the navigation), or that key itself took focus out of the screen. A change of the input mode ends
  * any request still waiting, and none outlasts the screen leaving view, an overlay opening over it or closing, or the
  * user's key or press taking focus to one of its elements (a field the user went to while the content was on its way);
- * focus the platform gave one of its elements (the window's first) is the screen's to replace.
+ * focus the platform gave one of its elements (the window's first) is the screen's to replace. On the desktop nothing
+ * moves focus as the app's own input ends touch mode (through its [FocusVisibility], [LocalFocusVisibility]: a key that
+ * reached the element that has focus, which [trackFocusVisibility] sees out of touch mode, or input reported to
+ * [FocusVisibility.reportNonPointerInput], a game controller's): focus on an element after that input (where the click
+ * left it, or where the input took it: a sheet's chips or its header's buttons as much as the navigation) stays, in
+ * the content as in a [FocusLayer]. Touch mode Compose ends itself (its Tab with no element focused, which then
+ * focuses the window's first) brings the screen's focus, as does input that left no element focused.
  *
  * Under a [FocusHostBox] its two guarded requests (as the screen comes on view with its content ready, and as touch
  * mode ends, each asked once per frame until it takes) move focus only from the top [FocusLayer], the newest that owns
@@ -550,6 +559,7 @@ public fun RestoreFocus(memory: FocusMemory, ready: Boolean, fallback: String?, 
     val exitsOnView = remember(screen, onView) { screen?.keyExits }
     val viewHost = LocalFocusHost.current
     val currentLayer by rememberUpdatedState(LocalFocusLayer.current)
+    val visibility by rememberUpdatedState(LocalFocusVisibility.current)
     HoldsFocusOnView(screen, onView)
     LaunchedEffect(ready && onView) {
         if (!ready || !onView) return@LaunchedEffect
@@ -610,13 +620,42 @@ public fun RestoreFocus(memory: FocusMemory, ready: Boolean, fallback: String?, 
             }
         }
 
+        // On the desktop, where the app's own input has come out of touch mode since it began
+        // ([FocusVisibility.keyboardInputs] of [touchSource], read with the input mode as it went into touch mode, or as
+        // the app's FocusVisibility was replaced while in it: [touchInputs]), nothing moved focus as the touch ended, so
+        // focus on an element now (where the click left it, or that input took it) is the user's. Compose's own Tab with
+        // no element focused counts no such input, and focus on the [FocusHost.holder] is on no element. A count of
+        // another FocusVisibility than the one read says nothing.
+        var touchSource: FocusVisibility? = null
+        var touchInputs = 0
+        fun inputKeptFocus(): Boolean {
+            val source = visibility
+            if (!desktopApp || source !== touchSource || source.keyboardInputs == touchInputs) return false
+            val layer = currentLayer
+            val host = layer?.host ?: viewHost ?: return false
+            val app = if (layer != null) host.appFocus.live else host.appFocus
+            return app.held && !host.holder.held
+        }
+
         // Where focus was as the input last went into touch mode: the keys that had taken it out of the screen, and
         // whether it was outside the screen (the navigation).
         var exits = exitsOnView
         var elsewhere = false
         var was: Boolean? = null
+        // The input mode with the app's FocusVisibility and its count, read together. Going into touch mode, or the
+        // FocusVisibility replaced while in it, reads the count from then; only a change of the input mode reaches the
+        // collector below, so a replacement doesn't end what the mode started.
+        var inTouch = false
+        val modes = snapshotFlow { Triple(inputMode.inputMode == InputMode.Touch, visibility, visibility.keyboardInputs) }
+        val touches = modes.onEach { (touch, source, keyboardInputs) ->
+            if (touch && (!inTouch || source !== touchSource)) {
+                touchSource = source
+                touchInputs = keyboardInputs
+            }
+            inTouch = touch
+        }
         // Each change of the input mode ends what the last one started.
-        snapshotFlow { inputMode.inputMode == InputMode.Touch }.collectLatest { touch ->
+        touches.map { it.first }.distinctUntilChanged().collectLatest { touch ->
             val first = was == null
             val left = was == true && !touch
             was = touch
@@ -628,8 +667,9 @@ public fun RestoreFocus(memory: FocusMemory, ready: Boolean, fallback: String?, 
                 }
                 // The key that ends a touch (on Android it puts focus on the window's first element, the navigation)
                 // brings the screen's focus, as it would have come on view, where nothing of the screen has it: unless
-                // focus was outside the screen before the touch, or that key took it out.
-                left -> if (!elsewhere && !(screen?.focused ?: (memory.focusedKey != null))) restore(exits, false, true)
+                // focus was outside the screen before the touch, or that key took it out, or, on the desktop, the app's
+                // own input that ended it left focus on an element.
+                left -> if (!elsewhere && !(screen?.focused ?: (memory.focusedKey != null)) && !inputKeptFocus()) restore(exits, false, true)
             }
         }
     }

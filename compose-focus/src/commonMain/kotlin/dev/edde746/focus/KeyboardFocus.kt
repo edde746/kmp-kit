@@ -72,8 +72,21 @@ public class FocusVisibility(initial: Boolean) {
     /** The focused element that takes the arrows itself ([ownsArrows]), asked per arrow; null where none does. */
     internal var arrowOwner: ((Key) -> Boolean)? = null
 
-    /** Puts Compose's input mode back to Keyboard, while [trackFocusVisibility] is attached. */
+    /**
+     * Puts Compose's input mode back to Keyboard and counts the input ([keyboardInputs]), while [trackFocusVisibility]
+     * is attached.
+     */
     internal var keyboardMode: (() -> Unit)? = null
+
+    /**
+     * How many inputs of the app's own, on the desktop, came while Compose wasn't in touch mode: keys that reached the
+     * focused element ([trackFocusVisibility] sees them, once it has ended touch mode itself, or the window did on the
+     * key's way, as compose-dcomp's does on every key), and input reported to [reportNonPointerInput]. A key that reached
+     * no element counts none, nor does one that left touch mode on (a keyboard's Enter where only [trackFocusVisibility]
+     * ends it), nor Compose's own Tab with no element focused, which ends touch mode and then focuses the window's first
+     * element ([RestoreFocus]).
+     */
+    internal var keyboardInputs = 0
 
     /**
      * Input that moves focus without a key event of the window's own (a game controller the app reads itself): focus
@@ -265,18 +278,29 @@ private class FocusVisibilityNode(var visibility: FocusVisibility, var tv: Boole
 
     fun attachKeyboardMode() {
         if (!isAttached) return
-        visibility.keyboardMode = { keyboardMode() }
+        visibility.keyboardMode = {
+            keyboardMode()
+            countInput()
+        }
     }
 
     private fun keyboardMode() {
         if (desktopApp && isAttached) currentValueOf(LocalInputModeManager).requestInputMode(InputMode.Keyboard)
     }
 
+    /** The app's own input, out of touch mode now, counts ([FocusVisibility.keyboardInputs]). */
+    private fun countInput() {
+        if (desktopApp && isAttached && currentValueOf(LocalInputModeManager).inputMode != InputMode.Touch) visibility.keyboardInputs++
+    }
+
     override fun onPreKeyEvent(event: KeyEvent): Boolean {
+        if (event.type != KeyEventType.KeyDown) return false
         val owner = visibility.arrowOwner
-        if (!event.requestsFocusNavigation(tv) { owner?.invoke(it) == true }) return false
-        visibility.visible = true
-        keyboardMode()
+        if (event.requestsFocusNavigation(tv) { owner?.invoke(it) == true }) {
+            visibility.visible = true
+            keyboardMode()
+        }
+        countInput()
         return false
     }
 

@@ -6,7 +6,7 @@ shows only while the user moves by keys.
 
 ```kotlin
 dependencies {
-    implementation("dev.edde746:compose-focus:0.4.0")
+    implementation("dev.edde746:compose-focus:0.4.1")
 }
 ```
 
@@ -66,6 +66,15 @@ requests move focus only while no overlay is open, as before 0.4.0: without `Foc
 open overlay. With some overlays in one and others not, the host can't order them: one outside a layer that has focus,
 or covers the content while no modal layer is open, keeps every layer's requests from moving focus, but one that opens
 over a layer without taking focus yet is under it.
+
+On the desktop, the request as touch mode ends leaves focus alone, in the content as in a layer, where the app's own
+input ended touch mode and focus is on an element after it: a key `trackFocusVisibility` saw out of touch mode (it
+reached the element that had focus; `trackFocusVisibility` or the window ended touch mode on its way) or
+`FocusVisibility.reportNonPointerInput()` (a game controller), on the `FocusVisibility` provided as
+`LocalFocusVisibility`. Touch mode Compose ends itself (Tab with nothing focused, which then focuses the window's first
+element) still brings the screen's focus, as does input that left nothing focused. Give `trackFocusVisibility` the same
+`FocusVisibility` you provide as `LocalFocusVisibility`: with a tracker of its own instance, or none, the desktop's
+touch exit behaves as in 0.4.0, and a list can take focus back from where the key or the click left it.
 
 An overlay takes part in three steps:
 
