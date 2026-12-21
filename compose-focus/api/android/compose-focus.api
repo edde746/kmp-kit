@@ -125,6 +125,7 @@ public final class dev/edde746/focus/KeyboardOnSelect {
 
 public final class dev/edde746/focus/OverlayFocusKt {
 	public static final fun FocusHostBox (Ldev/edde746/focus/FocusHost;Landroidx/compose/ui/Modifier;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;II)V
+	public static final fun FocusLayer (Lkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;I)V
 	public static final fun getLocalFocusHost ()Landroidx/compose/runtime/ProvidableCompositionLocal;
 	public static final fun getLocalOverlayOpeners ()Landroidx/compose/runtime/ProvidableCompositionLocal;
 	public static final fun overlayOpener (Landroidx/compose/ui/Modifier;)Landroidx/compose/ui/Modifier;
