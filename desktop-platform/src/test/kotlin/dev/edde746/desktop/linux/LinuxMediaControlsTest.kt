@@ -36,7 +36,7 @@ import kotlin.test.assertTrue
 class LinuxMediaControlsTest {
     private val folder = Files.createTempDirectory("bus")
     private val address = "unix:path=${folder.resolve("bus")}"
-    private val daemon = EmbeddedDBusDaemon("$address,listen=true").apply { startInBackgroundAndWait(10_000) }
+    private val daemon = EmbeddedDBusDaemon("$address,listen=true").apply { startForClients() }
     private val previousAddress = System.setProperty(SESSION_BUS, address)
     private val ui = Executors.newSingleThreadExecutor { Thread(it, "app-ui") }
     private val commands = LinkedBlockingQueue<MediaCommand>()
