@@ -67,16 +67,19 @@ class FileDialogsTest {
      */
     @Test
     fun closeEndsTheOpenDialog() {
+        val registered = CountDownLatch(1)
         val cancelled = CountDownLatch(1)
         val gone = CountDownLatch(1)
         val open = Answer()
         val dialogs = FileDialogs(window, Executor(Runnable::run), log)
         dialogs.ask(open.answered, open.failed) { request ->
             request.whenCancelled { cancelled.countDown() }
+            registered.countDown()
             gone.await()
             File("late")
         }
         val request = checkNotNull(dialogs.openRequest)
+        assertTrue(registered.await(5, TimeUnit.SECONDS))
         dialogs.close()
         assertTrue(open.result.isDone, "answered before close returned")
         assertIs<IOException>(open.get().exceptionOrNull())
@@ -96,8 +99,33 @@ class FileDialogsTest {
     }
 
     /**
+     * A dialog that ends the moment it is cancelled (the Windows dialog, the portal's) answers nothing of its own when
+     * close cancels it: close claimed the call first, and it fails.
+     */
+    @Test
+    fun aDialogCancelledByCloseFailsRatherThanAnswersNull() {
+        val registered = CountDownLatch(1)
+        val answer = Answer()
+        val dialogs = FileDialogs(window, Executor(Runnable::run), log)
+        dialogs.ask(answer.answered, answer.failed) { request ->
+            val cancelled = CountDownLatch(1)
+            request.whenCancelled { cancelled.countDown() }
+            registered.countDown()
+            cancelled.await()
+            null
+        }
+        val request = checkNotNull(dialogs.openRequest)
+        assertTrue(registered.await(5, TimeUnit.SECONDS))
+        dialogs.close()
+        request.ended.get(5, TimeUnit.SECONDS)
+        assertIs<IOException>(answer.get().exceptionOrNull())
+        assertEquals(1, answer.count.get())
+    }
+
+    /**
      * A dialog answering as its window's dialogs close: exactly one answer, and it is handed over by the time close
-     * returns, even while the dialog's own hand-over is still under way.
+     * returns, even while the dialog's own hand-over is still under way (here an executor slow to take it; close runs
+     * on another thread than the one it would block).
      */
     @Test
     fun anAnswerUnderWayIsHandedOverBeforeCloseReturns() {
