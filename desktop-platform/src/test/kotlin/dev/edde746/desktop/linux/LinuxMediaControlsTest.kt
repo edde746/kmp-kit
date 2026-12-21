@@ -5,7 +5,7 @@ import dev.edde746.desktop.MediaKind
 import dev.edde746.desktop.MediaState
 import dev.edde746.desktop.PlaybackStatus
 import org.freedesktop.dbus.DBusPath
-import org.freedesktop.dbus.bin.EmbeddedDBusDaemon
+import org.freedesktop.dbus.bin.TestBus
 import org.freedesktop.dbus.connections.impl.DBusConnection
 import org.freedesktop.dbus.connections.impl.DBusConnectionBuilder
 import org.freedesktop.dbus.errors.InvalidMethodArgument
@@ -36,7 +36,7 @@ import kotlin.test.assertTrue
 class LinuxMediaControlsTest {
     private val folder = Files.createTempDirectory("bus")
     private val address = "unix:path=${folder.resolve("bus")}"
-    private val daemon = EmbeddedDBusDaemon("$address,listen=true").apply { startForClients() }
+    private val daemon = TestBus(address)
     private val previousAddress = System.setProperty(SESSION_BUS, address)
     private val ui = Executors.newSingleThreadExecutor { Thread(it, "app-ui") }
     private val commands = LinkedBlockingQueue<MediaCommand>()

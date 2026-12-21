@@ -4,7 +4,7 @@ import dev.edde746.desktop.FileType
 import org.freedesktop.dbus.DBusPath
 import org.freedesktop.dbus.Struct
 import org.freedesktop.dbus.annotations.DBusInterfaceName
-import org.freedesktop.dbus.bin.EmbeddedDBusDaemon
+import org.freedesktop.dbus.bin.TestBus
 import org.freedesktop.dbus.connections.base.AbstractConnectionBase
 import org.freedesktop.dbus.connections.impl.DBusConnection
 import org.freedesktop.dbus.connections.impl.DBusConnectionBuilder
@@ -108,8 +108,7 @@ class FileChooserPortalTest {
         val address = "unix:path=${folder.resolve("bus")}"
         val previous = System.setProperty("DBUS_SESSION_BUS_ADDRESS", address)
         try {
-            EmbeddedDBusDaemon("$address,listen=true").use { daemon ->
-                daemon.startForClients()
+            TestBus(address).use {
                 DBusConnectionBuilder.forAddress(address).withShared(false).build().use { bus ->
                     val portal = Portal(bus, answers)
                     bus.requestBusName("org.freedesktop.portal.Desktop")
