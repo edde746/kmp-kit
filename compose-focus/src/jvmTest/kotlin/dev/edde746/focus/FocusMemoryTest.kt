@@ -57,6 +57,9 @@ class FocusMemoryTest {
     private var upperRows by mutableStateOf(emptyList<String>())
     private var notice by mutableStateOf(false)
     private var line by mutableStateOf(false)
+    private var lineTakesFocus = true
+    private val lineFocus = FocusRequester()
+    private val refreshFocus = FocusRequester()
     private lateinit var memory: FocusMemory
     private lateinit var input: InputModeManager
     private val navigation = FocusRequester()
@@ -447,6 +450,31 @@ class FocusMemoryTest {
         onNodeWithText("Line").assertIsFocused()
     }
 
+    /**
+     * A line over a sheet takes focus and gives it back to the sheet's Refresh between two of the sheet's frames, still
+     * shown: the sheet's waiting restore has ended, and its rows coming after leave focus on Refresh.
+     */
+    @Test
+    fun aLineTakingFocusForAMomentEndsTheRestoreUnderIt() = runComposeUiTest {
+        rows = emptyList()
+        lower = true
+        lineTakesFocus = false
+        mainClock.autoAdvance = false
+        sheets(waitForRows = false)
+        frames(5)
+        onNodeWithText("Refresh").assertIsFocused()
+        line = true
+        frames(5)
+        onNodeWithText("Refresh").assertIsFocused()
+        runOnIdle {
+            lineFocus.requestFocus()
+            refreshFocus.requestFocus()
+        }
+        rows = listOf("One", "Two")
+        frames(10)
+        onNodeWithText("Refresh").assertIsFocused()
+    }
+
     /** A touch after the key that ended the last one ends the request that key started. */
     @Test
     fun aTouchEndsTheRequestTheKeyBeforeItStarted() = runComposeUiTest {
@@ -669,7 +697,7 @@ class FocusMemoryTest {
      * [upperRows]), each list in a focus memory of its own, its first row the fallback, its restorer in the sheet, on no
      * screen ([ScreenFocus]). The upper list waits for its rows; the lower one too, unless not [waitForRows]. Over them
      * while [notice], a notice that takes no focus, in a [FocusLayer] unless not [noticeLayer]; over that while [line], a
-     * line in a [FocusLayer] that takes focus as it shows, without keeping it.
+     * line in a [FocusLayer] that takes focus as it shows (unless not [lineTakesFocus]), without keeping it.
      */
     private fun ComposeUiTest.sheets(
         waitForRows: Boolean = true,
@@ -684,7 +712,7 @@ class FocusMemoryTest {
                 if (lower) {
                     TestDialog(lowerLayer) {
                         memory = rememberFocusMemory()
-                        SheetList("Refresh", memory, rows, waitForRows)
+                        SheetList("Refresh", memory, rows, waitForRows, Modifier.focusRequester(refreshFocus))
                     }
                 }
                 if (upper) TestDialog(upperLayer) { SheetList("Upper", rememberFocusMemory(), upperRows, waitForRows = true) }
@@ -693,9 +721,8 @@ class FocusMemoryTest {
                 }
                 if (line) {
                     FocusLayer(modal = false) {
-                        val focus = remember { FocusRequester() }
-                        Button("Line", modifier = Modifier.focusRequester(focus))
-                        LaunchedEffect(Unit) { focus.requestFocus() }
+                        Button("Line", modifier = Modifier.focusRequester(lineFocus))
+                        LaunchedEffect(Unit) { if (lineTakesFocus) lineFocus.requestFocus() }
                     }
                 }
             },
@@ -704,10 +731,19 @@ class FocusMemoryTest {
         }
     }
 
-    /** [first], then [rows] in [memory], and their restorer, ready once there are rows if [waitForRows], else at once. */
+    /**
+     * [first] (with [firstModifier]), then [rows] in [memory], and their restorer, ready once there are rows if
+     * [waitForRows], else at once.
+     */
     @Composable
-    private fun SheetList(first: String, memory: FocusMemory, rows: List<String>, waitForRows: Boolean) {
-        Button(first)
+    private fun SheetList(
+        first: String,
+        memory: FocusMemory,
+        rows: List<String>,
+        waitForRows: Boolean,
+        firstModifier: Modifier = Modifier,
+    ) {
+        Button(first, modifier = firstModifier)
         for (row in rows) key(row) { Button(row, modifier = Modifier.rememberFocus(memory, row)) }
         RestoreFocus(memory, ready = !waitForRows || rows.isNotEmpty(), fallback = rows.firstOrNull())
     }

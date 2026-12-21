@@ -50,18 +50,21 @@ over the screens) has focus. While covered, the content keeps no focus of its ow
 overlays. Where several overlays are open, keep a screen reader on the newest by clearing the semantics of the others;
 only the app knows their order.
 
-For an overlay's own lists to take focus while it is open (`RestoreFocus` in a sheet), draw every overlay in a
+`RestoreFocus` has two guarded requests: the one as its screen comes on view with its content ready, and the one as
+touch mode ends. For them to move focus inside an open overlay (a sheet's own list), draw every overlay in a
 `FocusLayer` of its own: `modal = true` for a dialog or a sheet, `false` for a line over the screens. A modal layer owns
 focus from the moment it opens; any other owns it only while it has focus, so a notice that never takes focus never
-does. Only the `RestoreFocus` of the layer that came to own focus last moves focus: a sheet's list takes focus as its
-rows come, with a notice over it too, while a list that becomes ready behind a dialog, under another sheet or under a
-line that has focus leaves focus where it is. The overlay over it gives focus back as it closes, to where it was as it
-opened; the list held back doesn't take it then.
+does. The guarded requests move focus only from the layer that came to own focus last, and a waiting one ends once
+another layer comes to own focus, even for a moment: a sheet's list takes focus as its rows come, with a notice over it
+too, while a list that becomes ready behind a dialog, under another sheet or under a line that has focus leaves focus
+where it is. As the overlay over it closes, it offers focus back to where it was as it opened (taken only if that
+control is still there and can take it); the request held back doesn't run then.
 
-Adopt it for every overlay or for none. Without `FocusLayer`, no `RestoreFocus` moves focus while an overlay is open,
-the overlays' own included, as before 0.4.0. With some overlays in one and others not, the host can't order them: one
-outside a layer that has focus, or covers the content while no modal layer is open, keeps every layer's lists from
-taking focus, but one that opens over a layer without taking focus yet is under it.
+Adopt it for every overlay or for none. Outside a `FocusLayer` (the content, an overlay drawn without one) the guarded
+requests move focus only while no overlay is open, as before 0.4.0: without `FocusLayer`, none moves focus inside an
+open overlay. With some overlays in one and others not, the host can't order them: one outside a layer that has focus,
+or covers the content while no modal layer is open, keeps every layer's requests from moving focus, but one that opens
+over a layer without taking focus yet is under it.
 
 An overlay takes part in three steps:
 

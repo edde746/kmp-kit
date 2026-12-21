@@ -58,12 +58,13 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
  *   it ([FocusHostBox]).
  * - [overlayFocused]: an overlay that covers nothing (a line over the screens) has focus, or is taking it.
  *
- * While either holds, an overlay is still open: focus an overlay that closes gives back goes to an opener in the one
- * still open, else that overlay takes it back itself.
+ * While either holds, an overlay is still open: focus an overlay that closes gives back is offered to an opener in the
+ * one still open, else that overlay takes it back itself.
  *
- * Which overlay's lists may take focus ([RestoreFocus]) the host knows only from overlays drawn in a [FocusLayer]: the
- * newest one that owns focus. A host that draws none in one moves no [RestoreFocus]'s focus while an overlay is open,
- * an overlay's own lists' included.
+ * [RestoreFocus]'s two guarded requests (as its screen comes on view with its content ready, and as touch mode ends)
+ * move focus from an overlay only where the overlay is drawn in a [FocusLayer] that is on top ([FocusLayer] says
+ * which). Outside one (the content, an overlay drawn without one) they move focus only while no overlay is open, so in
+ * a host that draws no [FocusLayer] they move none while an overlay is open, an overlay's own lists' included.
  */
 public class FocusHost(
     private val covered: () -> Boolean,
@@ -78,12 +79,17 @@ public class FocusHost(
     /** The [FocusLayer]s composed. */
     internal val layers = mutableListOf<OverlayLayer>()
 
-    /** Counts the times a layer came to own focus ([OverlayLayer.since]). */
-    private var owned = 0
+    /**
+     * Counts the times a layer came to own focus ([OverlayLayer.since]): a modal one opening, another taking focus. A
+     * request in a [FocusLayer] ends once it changes ([RestoreFocus]), even when the layer that took focus has given it
+     * back before the request's next frame.
+     */
+    internal var ownerships = 0
+        private set
 
     /** A layer owns focus from now on: it is the newest to. */
     internal fun owns(layer: OverlayLayer) {
-        layer.since = ++owned
+        layer.since = ++ownerships
     }
 
     /** Focus is in the content ([FocusHostBox]). */
@@ -294,15 +300,17 @@ public fun FocusHostBox(
  * it opens; else (a line over the screens) the overlay owns focus only while it has it, so a line that never takes
  * focus (a notice) never does.
  *
- * Of the layers that own focus, the one that came to own it last is on top, and only its [RestoreFocus] moves focus: a
- * sheet's own list takes focus as its rows come, a notice showing over it too, while a list becoming ready under a
- * dialog, another sheet or a line that has focus leaves focus where it is. A request held back that way doesn't wait
- * for its layer to be on top again: the overlay over it gives focus back as it closes, to where it was as it opened
- * ([FocusHost.closed]).
+ * Of the layers that own focus, the one that came to own it last is on top. [RestoreFocus]'s two guarded requests (as
+ * its screen comes on view with its content ready, and as touch mode ends) move focus from a layer only while it is on
+ * top, and end once another layer comes to own focus, even for a moment: a sheet's own list takes focus as its rows
+ * come, a notice showing over it too, while a list becoming ready under a dialog, another sheet or a line that has
+ * focus leaves focus where it is. A request held back or ended that way doesn't wait for its layer to be on top again:
+ * the overlay over it, as it closes, offers focus back to where it was as it opened ([FocusHost.closed]), which takes
+ * it only while it is there and can.
  *
- * The [RestoreFocus] of the content and of an overlay drawn outside a FocusLayer moves focus only while no overlay is
- * open: in a box that draws no overlay in one, no overlay's list takes focus while it is open. The box doesn't know
- * the order of overlays drawn in a FocusLayer and outside one; it keeps every layer's [RestoreFocus] from moving focus
+ * Outside a FocusLayer (the content, an overlay drawn without one) those requests move focus only while no overlay is
+ * open: in a box that draws no overlay in one, no overlay's list takes focus that way while it is open. The box doesn't
+ * know the order of overlays drawn in a FocusLayer and outside one; it keeps every layer's requests from moving focus
  * while one outside has focus, or covers the content with no modal layer open, but one that opens over a layer
  * without taking focus yet is under it.
  *
