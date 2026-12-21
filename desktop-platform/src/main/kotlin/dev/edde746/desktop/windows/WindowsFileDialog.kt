@@ -25,7 +25,9 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * Windows' common item dialog ([dev.edde746.desktop.FileDialogs] on Windows) through COM over FFM ([WinRt.call]):
  * `IFileDialog` from the open or save dialog's class, shown modal over the owner window (`IModalWindow::Show`, which
- * disables the owner until it closes), file system items only. Each call runs on the calling thread, in a
+ * disables the owner until it closes), file system items only. Every dialog's default folder is the user's Documents
+ * (`SetDefaultFolder`): Windows opens it at the folder the app last used and, before the app has used any, there
+ * rather than at the process's working directory. Each call runs on the calling thread, in a
  * single-threaded apartment of its own for its length, and blocks until the user answers: call it off the owner's
  * thread, which keeps pumping its messages meanwhile.
  *
@@ -39,6 +41,7 @@ internal object WindowsFileDialog {
     private val IID_IFILE_DIALOG = WinRt.guid("42f85136-db7e-439c-85f1-e4075d135fc8")
     private val IID_ISHELL_ITEM = WinRt.guid("43826d1e-e718-42ee-bc55-a1e261c37bfe")
     private val IID_IOLE_WINDOW = WinRt.guid("00000114-0000-0000-c000-000000000046")
+    private val FOLDERID_DOCUMENTS = WinRt.guid("fdd39ad0-238f-46af-adb4-6c85480369c7")
 
     // IFileDialog's vtable: IUnknown 0-2, IModalWindow::Show 3, then its own methods in order.
     private const val SHOW = 3
@@ -47,6 +50,7 @@ internal object WindowsFileDialog {
     private const val UNADVISE = 8
     private const val SET_OPTIONS = 9
     private const val GET_OPTIONS = 10
+    private const val SET_DEFAULT_FOLDER = 11
     private const val SET_FOLDER = 12
     private const val SET_FILE_NAME = 15
     private const val SET_TITLE = 17
@@ -67,6 +71,7 @@ internal object WindowsFileDialog {
     private const val COINIT_APARTMENTTHREADED = 0x2
     private const val COINIT_DISABLE_OLE1DDE = 0x4
     private const val CLSCTX_INPROC_SERVER = 0x1
+    private const val KF_FLAG_DEFAULT = 0
 
     /** `HRESULT_FROM_WIN32(ERROR_CANCELLED)`: Show's answer when the user cancels. */
     private const val CANCELLED = 0x800704C7.toInt()
@@ -112,6 +117,7 @@ internal object WindowsFileDialog {
                 try {
                     val defaults = WinRt.invokeForInt("IFileDialog::GetOptions", dialog, GET_OPTIONS)
                     WinRt.invoke("IFileDialog::SetOptions", dialog, SET_OPTIONS, defaults or options or FOS_FORCEFILESYSTEM)
+                    setDefaultFolder(dialog, a)
                     setUp(dialog, a)
                     val cookie = WinRt.invokeForInt("IFileDialog::Advise", dialog, ADVISE, events.pointer)
                     val shown = try {
@@ -155,6 +161,18 @@ internal object WindowsFileDialog {
     }
 
     /** Opens the dialog in [folder]; a folder the shell can't name keeps the dialog's own start. */
+    /** The user's Documents as the folder to open at when the app has used none yet; none when they have no Documents. */
+    private fun setDefaultFolder(dialog: MemorySegment, a: Arena) {
+        val out = a.allocate(ADDRESS)
+        if (Api.shGetKnownFolderItem.int(FOLDERID_DOCUMENTS, KF_FLAG_DEFAULT, MemorySegment.NULL, IID_ISHELL_ITEM, out) < 0) return
+        val item = out.get(ADDRESS, 0)
+        try {
+            WinRt.invoke("IFileDialog::SetDefaultFolder", dialog, SET_DEFAULT_FOLDER, item)
+        } finally {
+            WinRt.release(item)
+        }
+    }
+
     private fun setFolder(dialog: MemorySegment, a: Arena, folder: String) {
         val out = a.allocate(ADDRESS)
         if (Api.shCreateItemFromParsingName.int(a.allocateFrom(folder, UTF_16LE), MemorySegment.NULL, IID_ISHELL_ITEM, out) < 0) return
@@ -348,6 +366,7 @@ internal object WindowsFileDialog {
         val coCreateInstance = ole32.bind("CoCreateInstance", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS))
         val coTaskMemFree = ole32.bind("CoTaskMemFree", FunctionDescriptor.ofVoid(ADDRESS))
         val shCreateItemFromParsingName = shell32.bind("SHCreateItemFromParsingName", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS))
+        val shGetKnownFolderItem = shell32.bind("SHGetKnownFolderItem", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS))
         val postMessageW = user32.bind("PostMessageW", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_LONG, JAVA_LONG))
     }
 }
