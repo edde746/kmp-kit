@@ -37,13 +37,13 @@ internal fun TestApp(
 }
 
 /**
- * A dialog as an app draws one, in a modal [FocusLayer] of its own unless [layer] is false (an app that gives its
- * overlays none): it takes its opener from the [FocusHost] as it opens, moves focus into itself, keeps a dropped focus
- * in it ([focusHomeGroup]) and tells the host when it has closed.
+ * A dialog as an app draws one, in a [FocusLayer] of its own, [modal] unless said otherwise, unless [layer] is false (an
+ * app that gives its overlays none): it takes its opener from the [FocusHost] as it opens, moves focus into itself,
+ * keeps a dropped focus in it ([focusHomeGroup]) and tells the host when it has closed.
  */
 @Composable
-internal fun TestDialog(layer: Boolean = true, content: @Composable () -> Unit) {
-    if (layer) FocusLayer(modal = true) { DialogCard(content) } else DialogCard(content)
+internal fun TestDialog(layer: Boolean = true, modal: Boolean = true, content: @Composable () -> Unit) {
+    if (layer) FocusLayer(modal) { DialogCard(content) } else DialogCard(content)
 }
 
 @Composable

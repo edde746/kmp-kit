@@ -58,6 +58,7 @@ class FocusMemoryTest {
     private var notice by mutableStateOf(false)
     private var line by mutableStateOf(false)
     private var lineTakesFocus = true
+    private var sheetModal by mutableStateOf(true)
     private val lineFocus = FocusRequester()
     private val refreshFocus = FocusRequester()
     private lateinit var memory: FocusMemory
@@ -475,6 +476,37 @@ class FocusMemoryTest {
         onNodeWithText("Refresh").assertIsFocused()
     }
 
+    /**
+     * A sheet's [FocusLayer] turning non-modal and back while focus stays in it keeps owning focus: its rows coming
+     * after take focus, and so does the key that ends a touch after it turned modal again.
+     */
+    @Test
+    fun aLayerChangingModeKeepsOwningItsFocus() = runComposeUiTest {
+        rows = emptyList()
+        mainClock.autoAdvance = false
+        modeSheet()
+        frames(5)
+        onNodeWithText("Refresh").assertIsFocused()
+        sheetModal = false
+        frames(5)
+        onNodeWithText("Refresh").assertIsFocused()
+        rows = listOf("One", "Two")
+        frames(5)
+        onNodeWithText("One").assertIsFocused()
+        sheetModal = true
+        frames(5)
+        onNodeWithText("One").assertIsFocused()
+        touch()
+        frames(2)
+        onNodeWithText("One").assertIsNotFocused()
+        runOnIdle {
+            input.requestInputMode(InputMode.Keyboard)
+            refreshFocus.requestFocus()
+        }
+        frames(5)
+        onNodeWithText("One").assertIsFocused()
+    }
+
     /** A touch after the key that ended the last one ends the request that key started. */
     @Test
     fun aTouchEndsTheRequestTheKeyBeforeItStarted() = runComposeUiTest {
@@ -732,8 +764,30 @@ class FocusMemoryTest {
     }
 
     /**
-     * [first] (with [firstModifier]), then [rows] in [memory], and their restorer, ready once there are rows if
-     * [waitForRows], else at once.
+     * The app's Navigation under a sheet (Refresh over a list of [rows], waiting for them, in a focus memory of its own,
+     * its restorer in the sheet) in a [FocusLayer], modal while [sheetModal] (else a line that has focus). The rows take
+     * no focus in touch mode, as Android's clickable elements.
+     */
+    private fun ComposeUiTest.modeSheet() = setContent {
+        input = LocalInputModeManager.current
+        val host = remember { FocusHost(covered = { sheetModal }, overlayFocused = { !sheetModal }) }
+        FocusHostBox(
+            host,
+            overlays = {
+                TestDialog(modal = sheetModal) {
+                    memory = rememberFocusMemory()
+                    val keys = Modifier.focusProperties { canFocus = input.inputMode != InputMode.Touch }
+                    SheetList("Refresh", memory, rows, waitForRows = true, Modifier.focusRequester(refreshFocus), keys)
+                }
+            },
+        ) {
+            Button("Navigation")
+        }
+    }
+
+    /**
+     * [first] (with [firstModifier]), then [rows] in [memory] (with [rowModifier]), and their restorer, ready once there
+     * are rows if [waitForRows], else at once.
      */
     @Composable
     private fun SheetList(
@@ -742,9 +796,10 @@ class FocusMemoryTest {
         rows: List<String>,
         waitForRows: Boolean,
         firstModifier: Modifier = Modifier,
+        rowModifier: Modifier = Modifier,
     ) {
         Button(first, modifier = firstModifier)
-        for (row in rows) key(row) { Button(row, modifier = Modifier.rememberFocus(memory, row)) }
+        for (row in rows) key(row) { Button(row, modifier = Modifier.rememberFocus(memory, row).then(rowModifier)) }
         RestoreFocus(memory, ready = !waitForRows || rows.isNotEmpty(), fallback = rows.firstOrNull())
     }
 

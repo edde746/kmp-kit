@@ -57,8 +57,9 @@ focus from the moment it opens; any other owns it only while it has focus, so a 
 does. The guarded requests move focus only from the layer that came to own focus last, and a waiting one ends once
 another layer comes to own focus, even for a moment: a sheet's list takes focus as its rows come, with a notice over it
 too, while a list that becomes ready behind a dialog, under another sheet or under a line that has focus leaves focus
-where it is. As the overlay over it closes, it offers focus back to where it was as it opened (taken only if that
-control is still there and can take it); the request held back doesn't run then.
+where it is. As the overlay over it closes with focus (`held = true`), it offers focus back to where it was as it opened
+(taken only if that control is still there and can take it); the request held back doesn't run then. One that closes
+without focus offers none (see the known limit below).
 
 Adopt it for every overlay or for none. Outside a `FocusLayer` (the content, an overlay drawn without one) the guarded
 requests move focus only while no overlay is open, as before 0.4.0: without `FocusLayer`, none moves focus inside an
@@ -74,8 +75,9 @@ An overlay takes part in three steps:
 3. once it has left composition: `host.closed(opener, held)`, `held` being whether it had focus.
 
 Known limit: an overlay that closes while another stays open gives focus back to its opener only when it tells
-`closed` it held focus. One that lost focus as it was removed (`held = false`) leaves focus where the platform put it,
-nowhere or on the window's first element.
+`closed` it held focus. If it reports `held = false` (it lost focus as it was removed) and no focus is still on its way
+back from an earlier close, the library doesn't try its opener: focus stays where the app or the platform has it
+(nowhere, the window's first element, or wherever the app moved it).
 
 Back, the scrim's tap and the animations that open and close an overlay stay the app's: the library only moves focus.
 
