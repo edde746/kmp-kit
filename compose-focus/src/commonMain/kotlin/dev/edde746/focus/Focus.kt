@@ -504,7 +504,8 @@ private class FocusKeyNode(
  * user had walked to the navigation), or that key itself took focus out of the screen. A change of the input mode ends
  * any request still waiting, and none outlasts the screen leaving view, an overlay opening or closing, or the user's
  * key or press taking focus to one of its elements (a field the user went to while the content was on its way); focus
- * the platform gave one of its elements (the window's first) is the screen's to replace.
+ * the platform gave one of its elements (the window's first) is the screen's to replace. An overlay already open as a
+ * request starts (the sheet whose own list it gives focus to) doesn't end it.
  *
  * A screen that comes on view while another screen has focus (pushed over it, or popped back to) takes focus at once,
  * holding it itself until its content is [ready].
@@ -545,7 +546,8 @@ public fun RestoreFocus(memory: FocusMemory, ready: Boolean, fallback: String?, 
         if (!ready || !onView) return@LaunchedEffect
         // Focus to the remembered element, else the fallback, once per frame until one takes it, for as long as the
         // input stays as it is ([touch]); in Android's touch mode, where the screen's elements can't take focus, asked
-        // once. Given up once the screen is off view, an overlay opens or closes (it gives focus back itself), a key
+        // once. Given up once the screen is off view, an overlay opens or closes (it gives focus back itself; one
+        // already open as the request starts, the sheet the memory's elements are in, is no reason to stop), a key
         // takes focus out of the screen since [exits] keys had, or one of the screen's elements has focus that isn't
         // the platform's: after the user's input (a field the user went to while the content was on its way), or at
         // all while the screen is getting its focus back after a touch ([afterTouch]), which any input of the user's
@@ -553,9 +555,10 @@ public fun RestoreFocus(memory: FocusMemory, ready: Boolean, fallback: String?, 
         suspend fun restore(exits: Int?, touch: Boolean, afterTouch: Boolean) {
             val inputs = host?.appFocus?.inputs
             val closings = host?.closings
+            val overlay = host?.overlayOpen()
             fun mayRestore(): Boolean {
                 if (screen?.onView?.invoke() == false || (inputMode.inputMode == InputMode.Touch) != touch) return false
-                if (host != null && (host.overlayOpen() || host.closings != closings)) return false
+                if (host != null && (host.overlayOpen() != overlay || host.closings != closings)) return false
                 if (afterTouch && host?.appFocus?.inputs != inputs) return false
                 if (screen?.onElement ?: (memory.focusedKey != null)) return !afterTouch && host?.appFocus?.inputs == inputs
                 return screen == null || screen.focused || screen.keyExits == exits

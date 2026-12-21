@@ -178,6 +178,47 @@ class FocusMemoryTest {
         onNodeWithText("Field").assertIsFocused()
     }
 
+    /** A dialog opening while the screen's rows are on their way keeps focus as they come: the request has ended. */
+    @Test
+    fun anOverlayOpeningWhileTheFallbackIsOnItsWayEndsTheRequest() = runComposeUiTest {
+        rows = emptyList()
+        mainClock.autoAdvance = false
+        screen()
+        frames(2)
+        onNodeWithText("Settings").requestFocus()
+        dialog = true
+        frames(5)
+        onNodeWithText("Dialog").assertIsFocused()
+        rows = listOf("One", "Two")
+        frames(10)
+        onNodeWithText("Dialog").assertIsFocused()
+    }
+
+    /**
+     * A sheet's own list, its restorer composed in the sheet (open over the app from the start): focus goes from the
+     * sheet's first element, where the sheet put it as it opened, to the list's first row once the rows come.
+     */
+    @Test
+    fun aListInAnOpenOverlayTakesFocusAsItsRowsCome() = runComposeUiTest {
+        rows = emptyList()
+        dialog = true
+        listInDialog()
+        waitForIdle()
+        onNodeWithText("Refresh").assertIsFocused()
+        rows = listOf("One", "Two")
+        waitForIdle()
+        onNodeWithText("One").assertIsFocused()
+    }
+
+    /** A sheet that opens with its list's rows there gives focus to the first row, not to its own first element. */
+    @Test
+    fun aListInAnOverlayOpeningWithItsRowsTakesFocus() = runComposeUiTest {
+        dialog = true
+        listInDialog()
+        waitForIdle()
+        onNodeWithText("One").assertIsFocused()
+    }
+
     /** A touch after the key that ended the last one ends the request that key started. */
     @Test
     fun aTouchEndsTheRequestTheKeyBeforeItStarted() = runComposeUiTest {
@@ -393,6 +434,24 @@ class FocusMemoryTest {
     }
 
     private fun ComposeUiTest.frames(count: Int) = repeat(count) { mainClock.advanceTimeByFrame() }
+
+    /**
+     * The app's Navigation under a dialog, open while [dialog], with Refresh over a list of [rows] in a focus memory of
+     * its own, its first the fallback, as a sheet's list is: on no screen ([ScreenFocus]), its restorer in the dialog.
+     */
+    private fun ComposeUiTest.listInDialog() = setContent {
+        TestApp(
+            dialog = dialog,
+            dialogContent = {
+                memory = rememberFocusMemory()
+                Button("Refresh")
+                for (row in rows) key(row) { Button(row, modifier = Modifier.rememberFocus(memory, row)) }
+                RestoreFocus(memory, ready = rows.isNotEmpty(), fallback = rows.firstOrNull())
+            },
+        ) {
+            Button("Navigation")
+        }
+    }
 
     /**
      * The navigation (Navigation over Settings, an overlay opener), then a screen of [rows] in a focus memory, its first
