@@ -504,7 +504,10 @@ private class FocusKeyNode(
  * user had walked to the navigation), or that key itself took focus out of the screen. A change of the input mode ends
  * any request still waiting, and none outlasts the screen leaving view, an overlay opening over it or closing, or the
  * user's key or press taking focus to one of its elements (a field the user went to while the content was on its way);
- * focus the platform gave one of its elements (the window's first) is the screen's to replace.
+ * focus the platform gave one of its elements (the window's first) is the screen's to replace. On the desktop no
+ * platform gives focus anywhere as touch mode ends: the key that ends it reaches the element that has focus, as any key
+ * does, and focus on an element after it (where the click left it, or where that key took it: a sheet's chips or its
+ * header's buttons as much as the navigation) stays; only a key that found no element focused brings the screen's.
  *
  * Under a [FocusHostBox] its two guarded requests (as the screen comes on view with its content ready, and as touch
  * mode ends, each asked once per frame until it takes) move focus only from the top [FocusLayer], the newest that owns
@@ -610,6 +613,17 @@ public fun RestoreFocus(memory: FocusMemory, ready: Boolean, fallback: String?, 
             }
         }
 
+        // On the desktop the key that ended touch mode (the app's last input) reached the element that has focus: no
+        // platform moved focus as the touch ended, so where focus is now (where the click left it, or that key took it)
+        // is the user's. Focus on the [FocusHost.holder] is on no element.
+        fun keyReachedElement(): Boolean {
+            if (!desktopApp) return false
+            val layer = currentLayer
+            val host = layer?.host ?: viewHost ?: return false
+            val app = if (layer != null) host.appFocus.live else host.appFocus
+            return app.keyLast && app.held && !host.holder.held
+        }
+
         // Where focus was as the input last went into touch mode: the keys that had taken it out of the screen, and
         // whether it was outside the screen (the navigation).
         var exits = exitsOnView
@@ -628,8 +642,9 @@ public fun RestoreFocus(memory: FocusMemory, ready: Boolean, fallback: String?, 
                 }
                 // The key that ends a touch (on Android it puts focus on the window's first element, the navigation)
                 // brings the screen's focus, as it would have come on view, where nothing of the screen has it: unless
-                // focus was outside the screen before the touch, or that key took it out.
-                left -> if (!elsewhere && !(screen?.focused ?: (memory.focusedKey != null))) restore(exits, false, true)
+                // focus was outside the screen before the touch, or that key took it out, or, on the desktop, that key
+                // reached an element.
+                left -> if (!elsewhere && !(screen?.focused ?: (memory.focusedKey != null)) && !keyReachedElement()) restore(exits, false, true)
             }
         }
     }

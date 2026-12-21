@@ -201,6 +201,10 @@ internal class AppFocus {
     var inputs = 0
         private set
 
+    /** The last of [inputs] was a key, not a press. */
+    var keyLast = false
+        private set
+
     /** A surface has taken the drop being told: the surfaces around it leave it. */
     var dropTaken = false
 
@@ -237,14 +241,20 @@ internal class AppFocus {
         private val group = delegate(FocusTargetModifierNode(focusability = Focusability.Never))
 
         override fun onPreKeyEvent(event: KeyEvent): Boolean {
-            if (event.type == KeyEventType.KeyDown) focus.inputs++
+            if (event.type == KeyEventType.KeyDown) {
+                focus.inputs++
+                focus.keyLast = true
+            }
             return false
         }
 
         override fun onKeyEvent(event: KeyEvent): Boolean = false
 
         override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
-            if (pass == PointerEventPass.Initial && pointerEvent.type == PointerEventType.Press) focus.inputs++
+            if (pass == PointerEventPass.Initial && pointerEvent.type == PointerEventType.Press) {
+                focus.inputs++
+                focus.keyLast = false
+            }
         }
 
         override fun onCancelPointerInput() = Unit

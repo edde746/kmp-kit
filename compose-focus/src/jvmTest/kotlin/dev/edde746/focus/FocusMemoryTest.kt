@@ -128,6 +128,34 @@ class FocusMemoryTest {
         onNodeWithText("Navigation").assertIsFocused()
     }
 
+    /**
+     * On the desktop, in a sheet's list that took focus as the sheet opened from a click: the arrow that ends the click's
+     * touch mode moves focus on to the sheet's Refresh, where it stays; the list doesn't take it back.
+     */
+    @Test
+    fun onTheDesktopTheKeyAfterAClickMovesFocusOutOfASheetsList() = runComposeUiTest {
+        desktopSheetAfterAClick()
+        onRoot().performKeyInput { pressKey(Key.DirectionUp) }
+        waitForIdle()
+        onNodeWithText("Refresh").assertIsFocused()
+    }
+
+    /**
+     * On the desktop, in a sheet that opened from a click: a key after a click on its Refresh, out of its list, leaves
+     * focus where the click put it.
+     */
+    @Test
+    fun onTheDesktopAKeyAfterAClickOnASheetsButtonLeavesFocusThere() = runComposeUiTest {
+        desktopSheetAfterAClick()
+        onNodeWithText("Refresh").performMouseInput { click() }
+        runOnIdle { assertEquals(InputMode.Touch, input.inputMode) }
+        onNodeWithText("Refresh").assertIsFocused()
+        onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+        waitForIdle()
+        runOnIdle { assertEquals(InputMode.Keyboard, input.inputMode) }
+        onNodeWithText("Refresh").assertIsFocused()
+    }
+
     /** Focus the user had walked to the navigation before a click moves on in it with the next key. */
     @Test
     fun focusOutsideTheScreenAsATouchBeganStaysOutside() = runComposeUiTest {
@@ -794,6 +822,38 @@ class FocusMemoryTest {
         ) {
             Button("Navigation")
         }
+    }
+
+    /**
+     * The app's Navigation, as a desktop app draws it (an arrow moves focus and ends touch mode: [trackFocusVisibility]),
+     * and a click, still in touch mode as the sheet opens over it: in a modal [FocusLayer], Refresh over a list of [rows]
+     * in a focus memory of its own, its restorer in the sheet, ready at once, which gives the first row focus.
+     */
+    private fun ComposeUiTest.desktopSheetAfterAClick() {
+        setContent {
+            input = LocalInputModeManager.current
+            val host = remember { FocusHost(covered = { lower }) }
+            val visibility = remember { FocusVisibility(false) }
+            FocusHostBox(
+                host,
+                Modifier.trackFocusVisibility(visibility, tv = false).arrowKeyFocus(),
+                overlays = {
+                    if (lower) {
+                        TestDialog {
+                            memory = rememberFocusMemory()
+                            SheetList("Refresh", memory, rows, waitForRows = false)
+                        }
+                    }
+                },
+            ) {
+                Button("Navigation")
+            }
+        }
+        touch()
+        lower = true
+        waitForIdle()
+        runOnIdle { assertEquals(InputMode.Touch, input.inputMode) }
+        onNodeWithText("One").assertIsFocused()
     }
 
     /**
