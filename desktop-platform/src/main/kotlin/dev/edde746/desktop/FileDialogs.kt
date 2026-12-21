@@ -31,10 +31,11 @@ import kotlin.concurrent.thread
  * cause when no dialog could answer (Windows refused the dialog; the portal failed or is out of reach: no session bus,
  * no portal, no dbus-java, the `linux` feature variant). None logs a path; failures go to [log] too.
  *
- * [close] before the window goes (before its Wayland connection closes, before its HWND is destroyed): it ends the
- * dialog that is open (its call fails, handed to [answers] before [close] returns, and the dialog is cancelled without
- * waiting for it) and releases the window's exporter. A call after [close] throws [IllegalStateException]. [answers]
- * runs every task handed to it until [close] has returned.
+ * [close] before the window goes (before its Wayland connection closes, before its HWND is destroyed): it releases
+ * the window's exporter and ends the dialog that is open (cancelled without waiting for it; its call, unless answered
+ * already, fails), and every answer is handed to [answers] by the time it returns. The window stays taken until the
+ * dialog is gone. A call after [close] throws [IllegalStateException]. [answers] runs every task handed to it until
+ * [close] has returned.
  */
 public class FileDialogs(
     private val parent: DialogParent,
@@ -104,21 +105,20 @@ public class FileDialogs(
     }
 
     /**
-     * Ends the open dialog (its call fails through [answers] before this returns; the dialog itself is cancelled
-     * without waiting for it) and releases the window's xdg-foreign exporter. Call it before the window's native
-     * window goes. A second call does nothing.
+     * Ends the open dialog: releases the window's xdg-foreign exporter, cancels the dialog without waiting for it, and
+     * then (unless its answer was handed over already) fails its call through [answers] before this returns. The window
+     * stays taken until the dialog has gone. Call it before the window's native window goes. A second call does
+     * nothing.
      */
     override fun close() {
-        val ended = synchronized(lock) {
+        val request = synchronized(lock) {
             if (closed) return
             closed = true
-            open?.also { end(it) }
+            open
         }
-        if (ended != null) {
-            ended.cancel()
-            answers.execute { ended.failed(IOException("the window's file dialogs were closed")) }
-        }
+        request?.cancel()
         foreign?.close()
+        request?.claim { answers.execute { request.failed(IOException("the window's file dialogs were closed")) } }
     }
 
     /** The portal's dialog [show], given the window's `wayland:` handle ("" without an exporter) and its cancellation. */
@@ -137,9 +137,9 @@ public class FileDialogs(
     /**
      * Takes [parent] for one dialog and runs [show], a dialog that blocks until the user answers, on a thread of its
      * own: what the user chose (null when cancelled) goes to [answered], or [failed] gets why no dialog could answer,
-     * through [answers]. A dialog out of reach (dbus-java missing: a class that fails to load) is a failure too, never
-     * a call left unanswered. A window with a dialog open already fails at once ([DialogAlreadyOpenException]). The
-     * window is free again as the call is answered, or as [close] ends it.
+     * through [answers]; unless [close] claimed the call first. A dialog out of reach (dbus-java missing: a class that
+     * fails to load) is a failure too, never a call left unanswered. A window with a dialog open already fails at once
+     * ([DialogAlreadyOpenException]). The window is free again once that thread is done.
      */
     internal fun ask(answered: (File?) -> Unit, failed: (IOException) -> Unit, show: (Request) -> File?) {
         val request = Request(answered, failed)
@@ -152,37 +152,55 @@ public class FileDialogs(
             return
         }
         thread(name = "Files.dialog", isDaemon = true) {
-            val result = try {
-                Result.success(show(request))
-            } catch (e: IOException) {
-                Result.failure(e)
-            } catch (e: RuntimeException) {
-                Result.failure(IOException("the file dialog failed", e))
-            } catch (e: LinkageError) {
-                Result.failure(IOException("the file dialog is out of reach", e))
+            try {
+                val result = try {
+                    Result.success(show(request))
+                } catch (e: IOException) {
+                    Result.failure(e)
+                } catch (e: RuntimeException) {
+                    Result.failure(IOException("the file dialog failed", e))
+                } catch (e: LinkageError) {
+                    Result.failure(IOException("the file dialog is out of reach", e))
+                }
+                request.claim {
+                    result.exceptionOrNull()?.let { log.w(TAG, it.cause) { "The file dialog couldn't answer: ${it.message}" } }
+                    answers.execute { result.fold(request.answered) { request.failed(it as IOException) } }
+                }
+            } finally {
+                synchronized(lock) {
+                    open = null
+                    busy.remove(parent)
+                }
+                request.ended.complete(Unit)
             }
-            // A dialog close() ended was answered there.
-            val current = synchronized(lock) { (open === request).also { if (it) end(request) } }
-            if (!current) return@thread
-            result.exceptionOrNull()?.let { log.w(TAG, it.cause) { "The file dialog couldn't answer: ${it.message}" } }
-            answers.execute { result.fold(request.answered) { request.failed(it as IOException) } }
         }
     }
 
-    /** Ends [request], the open one: the window is free again. Under [lock]. */
-    private fun end(request: Request) {
-        check(open === request)
-        open = null
-        busy.remove(parent)
-    }
-
-    /** One call's dialog: its answers, and its cancellation by [close]. */
+    /** One call's dialog: its answers, claimed once, and its cancellation by [close]. */
     internal class Request(val answered: (File?) -> Unit, val failed: (IOException) -> Unit) {
         /** On Windows, the dialog's window once the dialog has opened its first folder and takes input. */
         val shown = CompletableFuture<Long>()
 
+        /** Completes as the dialog's thread is done and the window free again. */
+        val ended = CompletableFuture<Unit>()
+
+        // Guarded by this.
+        private var claimed = false
         private var cancelled = false
         private var onCancel: (() -> Unit)? = null
+
+        /**
+         * Runs [answer] (which hands the answer to the app's executor) unless the call was claimed already: the dialog's
+         * thread and [close] each try, and exactly one answers. The other waits until [answer] has returned, so the
+         * answer is handed over by the time [close] returns.
+         */
+        fun claim(answer: () -> Unit) {
+            synchronized(this) {
+                if (claimed) return
+                claimed = true
+                answer()
+            }
+        }
 
         /**
          * Runs [action] once the request is cancelled: at once if it is already, else on [cancel]'s thread. The

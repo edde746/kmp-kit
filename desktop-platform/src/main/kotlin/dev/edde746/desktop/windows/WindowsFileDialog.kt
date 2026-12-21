@@ -20,6 +20,7 @@ import java.lang.invoke.MethodHandles
 import java.lang.invoke.MethodType
 import java.nio.charset.StandardCharsets.UTF_16LE
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Windows' common item dialog ([dev.edde746.desktop.FileDialogs] on Windows) through COM over FFM ([WinRt.call]):
@@ -29,8 +30,8 @@ import java.util.concurrent.ConcurrentHashMap
  * thread, which keeps pumping its messages meanwhile.
  *
  * The dialog tells its [FileDialogs.Request] once it has opened its first folder (`IFileDialogEvents::OnFolderChange`):
- * the request's `shown` gets the dialog's window, and a cancellation of the request from then on (or before) presses
- * the dialog's Cancel.
+ * the request's `shown` gets the dialog's window. A cancellation of the request presses the live dialog's Cancel, or
+ * keeps the dialog from showing at all when it comes first.
  */
 internal object WindowsFileDialog {
     private val CLSID_FILE_OPEN_DIALOG = WinRt.guid("dc1c5a9c-e88a-4dde-a5a1-60f82a20aef7")
@@ -107,15 +108,18 @@ internal object WindowsFileDialog {
                 val out = a.allocate(ADDRESS)
                 WinRt.check("CoCreateInstance(FileDialog)", Api.coCreateInstance.int(clsid, MemorySegment.NULL, CLSCTX_INPROC_SERVER, IID_IFILE_DIALOG, out))
                 val dialog = out.get(ADDRESS, 0)
-                val events = Events.make(a, request)
+                val events = Events(request)
                 try {
                     val defaults = WinRt.invokeForInt("IFileDialog::GetOptions", dialog, GET_OPTIONS)
                     WinRt.invoke("IFileDialog::SetOptions", dialog, SET_OPTIONS, defaults or options or FOS_FORCEFILESYSTEM)
                     setUp(dialog, a)
-                    val cookie = WinRt.invokeForInt("IFileDialog::Advise", dialog, ADVISE, events)
+                    val cookie = WinRt.invokeForInt("IFileDialog::Advise", dialog, ADVISE, events.pointer)
                     val shown = try {
+                        // Cancelled before the dialog is up (the window closing): no dialog, over a window that may be gone.
+                        if (events.isCancelled) return@use null
                         WinRt.call(dialog, SHOW, MemorySegment.ofAddress(owner))
                     } finally {
+                        events.disarm()
                         WinRt.call(dialog, UNADVISE, cookie)
                     }
                     if (shown == CANCELLED) return@use null
@@ -128,7 +132,7 @@ internal object WindowsFileDialog {
                     }
                 } finally {
                     WinRt.release(dialog)
-                    Events.forget(events)
+                    events.release()
                 }
             }
         } catch (e: ComException) {
@@ -175,49 +179,91 @@ internal object WindowsFileDialog {
     }
 
     /**
-     * The dialog's `IFileDialogEvents`: a COM object of a static vtable, its handler found by its address. It lives in
-     * the arena of the [show] that made it, which releases the dialog (and with it the dialog's references) first; its
-     * reference count is never what frees it, so AddRef and Release only answer.
+     * The dialog's `IFileDialogEvents`, and the request's cancellation of the dialog while it is live.
+     *
+     * A COM object of a static vtable, its state found by its address: reference counted (one reference is its
+     * maker's, [release]d once the dialog is), its memory kept until the last reference goes, as [WinRt.Delegate]'s.
+     *
+     * Cancelling presses the dialog's Cancel once its window is known (its first folder change) and until [disarm] (Show
+     * returned): a cancellation before that is pressed as the window becomes known, or stops Show from starting
+     * ([cancelled], read right before it); one after it does nothing.
      */
     private class Events(private val request: FileDialogs.Request) {
-        private var opened = false
+        private val arena = Arena.ofShared()
+        private val references = AtomicInteger(1)
 
-        /** The first folder change: the dialog is up. Its window goes to the request, which may cancel it from now on. */
+        /** The COM object, to hand to Advise. */
+        val pointer: MemorySegment = arena.allocate(ADDRESS).also {
+            it.set(ADDRESS, 0, vtable)
+            objects[it.address()] = this
+        }
+
+        // Guarded by this.
+        private var window: MemorySegment? = null
+        private var cancelled = false
+        private var live = true
+
+        init {
+            request.whenCancelled(::cancel)
+        }
+
+        /** The request was cancelled: Show must not start. */
+        val isCancelled: Boolean get() = synchronized(this) { cancelled }
+
+        private fun cancel() = synchronized(this) {
+            cancelled = true
+            window?.let(::pressCancel)
+        }
+
+        /** Show has returned: the dialog's window is gone, and a cancellation from now on does nothing. */
+        fun disarm() = synchronized(this) {
+            live = false
+            window = null
+        }
+
+        /** The first folder change: the dialog is up, and takes input. */
         fun folderChanged(dialog: MemorySegment) {
-            if (opened) return
-            opened = true
-            val window = WinRt.queryInterface(dialog, IID_IOLE_WINDOW)
-            val hwnd = try {
-                Arena.ofConfined().use { a ->
-                    val out = a.allocate(ADDRESS)
-                    WinRt.invoke("IOleWindow::GetWindow", window, GET_WINDOW, out)
-                    out.get(ADDRESS, 0)
-                }
-            } finally {
-                WinRt.release(window)
+            if (request.shown.isDone) return
+            val hwnd = window(dialog)
+            synchronized(this) {
+                if (!live) return
+                window = hwnd
+                if (cancelled) pressCancel(hwnd)
             }
             request.shown.complete(hwnd.address())
-            request.whenCancelled { Api.postMessageW.invokeWithArguments(hwnd, WM_COMMAND, IDCANCEL, 0L) }
+        }
+
+        private fun pressCancel(hwnd: MemorySegment) {
+            Api.postMessageW.invokeWithArguments(hwnd, WM_COMMAND, IDCANCEL, 0L)
+        }
+
+        fun release() {
+            release(pointer)
         }
 
         companion object {
             private const val S_OK = 0
+            private const val E_POINTER = 0x80004003.toInt()
             private const val E_NOINTERFACE = 0x80004002.toInt()
             private const val E_NOTIMPL = 0x80004001.toInt()
+            private const val E_UNEXPECTED = 0x8000FFFF.toInt()
             private const val TAG = "Files"
             private val IID_IUNKNOWN = WinRt.guid("00000000-0000-0000-c000-000000000046")
             private val IID_IFILE_DIALOG_EVENTS = WinRt.guid("973510db-7d7f-452b-8975-74a85828d354")
             private val objects = ConcurrentHashMap<Long, Events>()
 
-            /** A new events object for [request], in [arena]; [forget] it before the arena closes. */
-            fun make(arena: Arena, request: FileDialogs.Request): MemorySegment {
-                val self = arena.allocate(ADDRESS).also { it.set(ADDRESS, 0, vtable) }
-                objects[self.address()] = Events(request)
-                return self
-            }
-
-            fun forget(self: MemorySegment) {
-                objects.remove(self.address())
+            /** The dialog's window (`IOleWindow::GetWindow`). */
+            private fun window(dialog: MemorySegment): MemorySegment {
+                val window = WinRt.queryInterface(dialog, IID_IOLE_WINDOW)
+                try {
+                    return Arena.ofConfined().use { a ->
+                        val out = a.allocate(ADDRESS)
+                        WinRt.invoke("IOleWindow::GetWindow", window, GET_WINDOW, out)
+                        out.get(ADDRESS, 0)
+                    }
+                } finally {
+                    WinRt.release(window)
+                }
             }
 
             private val vtable: MemorySegment by lazy {
@@ -229,8 +275,8 @@ internal object WindowsFileDialog {
                 )
                 Arena.global().allocate(ADDRESS.byteSize() * 10).also {
                     it.setAtIndex(ADDRESS, 0, stub("queryInterface", 3))
-                    it.setAtIndex(ADDRESS, 1, stub("count", 1))
-                    it.setAtIndex(ADDRESS, 2, stub("count", 1))
+                    it.setAtIndex(ADDRESS, 1, stub("addRef", 1))
+                    it.setAtIndex(ADDRESS, 2, stub("release", 1))
                     it.setAtIndex(ADDRESS, 3, stub("ok", 2)) // OnFileOk
                     it.setAtIndex(ADDRESS, 4, stub("ok", 3)) // OnFolderChanging
                     it.setAtIndex(ADDRESS, 5, stub("folderChange", 2)) // OnFolderChange
@@ -243,19 +289,36 @@ internal object WindowsFileDialog {
 
             @JvmStatic
             fun queryInterface(self: MemorySegment, riid: MemorySegment, out: MemorySegment): Int =
-                upcall(DesktopLog.SystemLogger, TAG, "QueryInterface", E_NOINTERFACE) {
+                upcall(DesktopLog.SystemLogger, TAG, "QueryInterface", E_UNEXPECTED) {
+                    if (out.address() == 0L || riid.address() == 0L) return@upcall E_POINTER
                     val result = out.reinterpret(ADDRESS.byteSize())
+                    val events = objects[self.address()]
                     val iid = riid.reinterpret(16)
-                    if (iid.mismatch(IID_IUNKNOWN) != -1L && iid.mismatch(IID_IFILE_DIALOG_EVENTS) != -1L) {
+                    if (events == null || listOf(IID_IUNKNOWN, IID_IFILE_DIALOG_EVENTS).none { iid.mismatch(it) == -1L }) {
                         result.set(ADDRESS, 0, MemorySegment.NULL)
                         return@upcall E_NOINTERFACE
                     }
+                    events.references.incrementAndGet()
                     result.set(ADDRESS, 0, self)
                     S_OK
                 }
 
             @JvmStatic
-            fun count(self: MemorySegment): Int = 1
+            fun addRef(self: MemorySegment): Int = upcall(DesktopLog.SystemLogger, TAG, "AddRef", 1) {
+                objects[self.address()]?.references?.incrementAndGet() ?: 1
+            }
+
+            /** Drops a reference; the last frees the object's memory. */
+            @JvmStatic
+            fun release(self: MemorySegment): Int = upcall(DesktopLog.SystemLogger, TAG, "Release", 0) {
+                val events = objects[self.address()] ?: return@upcall 0
+                val left = events.references.decrementAndGet()
+                if (left == 0) {
+                    objects.remove(self.address())
+                    events.arena.close()
+                }
+                left
+            }
 
             @JvmStatic
             fun ok(self: MemorySegment, dialog: MemorySegment): Int = S_OK
