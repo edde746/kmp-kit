@@ -566,7 +566,9 @@ public fun RestoreFocus(memory: FocusMemory, ready: Boolean, fallback: String?, 
             // on view, as before layers.
             val layer = currentLayer
             val host = layer?.host ?: viewHost
-            val inputs = host?.appFocus?.inputs
+            // The user's input: in a layer, as the box counts it ([AppFocus.live]); outside one, on the host.
+            val app = if (layer != null) host?.appFocus?.live else host?.appFocus
+            val inputs = app?.inputs
             val closings = host?.closings
             val ownerships = host?.ownerships
             if (host != null && layer != null && !host.onTop(layer)) return
@@ -575,8 +577,8 @@ public fun RestoreFocus(memory: FocusMemory, ready: Boolean, fallback: String?, 
                 if (host != null && (!host.onTop(layer) || host.closings != closings)) return false
                 // In a layer: no other layer took focus meanwhile, even one that gave it back since.
                 if (host != null && layer != null && host.ownerships != ownerships) return false
-                if (afterTouch && host?.appFocus?.inputs != inputs) return false
-                if (screen?.onElement ?: (memory.focusedKey != null)) return !afterTouch && host?.appFocus?.inputs == inputs
+                if (afterTouch && app?.inputs != inputs) return false
+                if (screen?.onElement ?: (memory.focusedKey != null)) return !afterTouch && app?.inputs == inputs
                 return screen == null || screen.focused || screen.keyExits == exits
             }
             repeat(if (touch && !desktopApp) 1 else FOCUS_RETRY_FRAMES) {

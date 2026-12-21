@@ -8,7 +8,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -114,7 +113,7 @@ public class FocusHost(
             if ((layer.modal || layer.focused) && (top == null || layer.since > top.since)) top = layer
         }
         if (covered() && !modal) return null
-        if (!focused && appFocus.held && !contentFocused && !holder.held) return null
+        if (!focused && appFocus.live.held && !contentFocused && !holder.held) return null
         return top
     }
 
@@ -205,9 +204,10 @@ public class FocusHost(
      * control is still there to leave (once that control is gone, the platform puts focus on the window's first
      * control, the navigation): to the opener if it can take it now, else to the [holder]. A frame later, once the
      * screens under it have changed with what closed it (a Connect enabled again as its dialog closes, or turned into
-     * Disconnect as the service connects), [settle] gives focus back. While another overlay stays open, only focus the
-     * [holder] has goes back: closed with [held] false while the holder hasn't focus, the opener isn't tried, and focus
-     * stays where the app or the platform has it.
+     * Disconnect as the service connects), [settle] gives focus back. While another overlay stays open, focus goes back
+     * to the opener only while the [holder] has it, from this close ([held]) or an earlier one still on its way back:
+     * closed with [held] false and none on its way back, the opener isn't tried, and focus stays where the app or the
+     * platform has it.
      */
     public fun closed(opener: FocusOpener?, held: Boolean) {
         closing = opener
@@ -278,9 +278,12 @@ public fun FocusHostBox(
     content: @Composable () -> Unit,
 ) {
     // Whether the content has focus, kept by the box: a host given in place of another is told nothing until focus
-    // changes, and takes it from here.
+    // changes, and takes it from here, before any request starting in the overlays reads it.
     val contentFocused = remember { booleanArrayOf(false) }
-    SideEffect { host.contentFocused = contentFocused[0] }
+    DisposableEffect(host) {
+        host.contentFocused = contentFocused[0]
+        onDispose { }
+    }
     val covered = host.isCovered
     Box(modifier.then(host.appFocus.modifier)) {
         CompositionLocalProvider(LocalFocusHost provides host) {
@@ -337,10 +340,14 @@ public fun FocusHostBox(
 @Composable
 public fun FocusLayer(modal: Boolean, content: @Composable () -> Unit) {
     val host = LocalFocusHost.current
-    // One for as long as the layer is composed, whatever its mode: its focus and its place among the others stay.
+    // One for as long as the layer is composed, whatever its mode: its focus and its place among the others stay. In
+    // its host, by its mode, before the effects of its content start: a request starting as the layer opens finds it.
     val layer = remember { OverlayLayer() }
-    SideEffect { layer.bind(host, modal) }
     DisposableEffect(layer) { onDispose { layer.bind(null, modal = false) } }
+    DisposableEffect(host, modal) {
+        layer.bind(host, modal)
+        onDispose { }
+    }
     Box(Modifier.onFocusChanged { layer.focusChanged(it.hasFocus) }, propagateMinConstraints = true) {
         CompositionLocalProvider(LocalFocusLayer provides layer, content = content)
     }

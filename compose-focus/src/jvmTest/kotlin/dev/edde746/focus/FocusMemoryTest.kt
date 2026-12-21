@@ -36,6 +36,7 @@ import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -59,6 +60,7 @@ class FocusMemoryTest {
     private var line by mutableStateOf(false)
     private var lineTakesFocus = true
     private var sheetModal by mutableStateOf(true)
+    private var generation by mutableStateOf(0)
     private val lineFocus = FocusRequester()
     private val refreshFocus = FocusRequester()
     private lateinit var memory: FocusMemory
@@ -507,6 +509,37 @@ class FocusMemoryTest {
         onNodeWithText("One").assertIsFocused()
     }
 
+    /**
+     * A sheet's restorer whose box is given a new host while touch mode is on: the key that ends the touch, with the
+     * sheet's rows on their way, brings focus to them once they come.
+     */
+    @Test
+    fun aRequestInALayerTakesFocusAfterANewHost() = runComposeUiTest {
+        touchExitAfterANewHost(key = false)
+        onNodeWithText("One").assertIsFocused()
+    }
+
+    /** As above, but a key the user presses on Refresh before the rows come ends that request: focus stays there. */
+    @Test
+    fun aKeyEndsARequestInALayerAfterANewHost() = runComposeUiTest {
+        touchExitAfterANewHost(key = true)
+        onNodeWithText("Refresh").assertIsFocused()
+    }
+
+    /**
+     * A sheet that opens with its rows there, its effects starting as they are remembered (an immediate dispatcher):
+     * its list's restorer finds the sheet's layer and gives focus to the first row.
+     */
+    @Test
+    fun aSheetOpeningWithItsRowsTakesFocusWithEffectsStartingAtOnce() =
+        runComposeUiTest(effectContext = UnconfinedTestDispatcher()) {
+            sheets()
+            waitForIdle()
+            lower = true
+            waitForIdle()
+            onNodeWithText("One").assertIsFocused()
+        }
+
     /** A touch after the key that ended the last one ends the request that key started. */
     @Test
     fun aTouchEndsTheRequestTheKeyBeforeItStarted() = runComposeUiTest {
@@ -756,6 +789,61 @@ class FocusMemoryTest {
                         Button("Line", modifier = Modifier.focusRequester(lineFocus))
                         LaunchedEffect(Unit) { if (lineTakesFocus) lineFocus.requestFocus() }
                     }
+                }
+            },
+        ) {
+            Button("Navigation")
+        }
+    }
+
+    /**
+     * [swapSheet] with its rows there, focus on the first; in touch mode the box is given a new host and the rows go
+     * away; the key that ends the touch (focus on Refresh, as Android puts it on the sheet's first element), then, with
+     * [key], a key pressed on Refresh; then the rows come back.
+     */
+    private fun ComposeUiTest.touchExitAfterANewHost(key: Boolean) {
+        rows = listOf("One", "Two")
+        mainClock.autoAdvance = false
+        swapSheet()
+        frames(5)
+        onNodeWithText("One").assertIsFocused()
+        touch()
+        frames(2)
+        onNodeWithText("One").assertIsNotFocused()
+        generation = 1
+        rows = emptyList()
+        frames(2)
+        runOnIdle {
+            input.requestInputMode(InputMode.Keyboard)
+            refreshFocus.requestFocus()
+        }
+        frames(2)
+        onNodeWithText("Refresh").assertIsFocused()
+        if (key) onRoot().performKeyInput { pressKey(Key.A) }
+        frames(2)
+        rows = listOf("One", "Two")
+        frames(5)
+    }
+
+    /**
+     * The app's Navigation under a sheet in a modal [FocusLayer], its box's host replaced as [generation] changes: Refresh
+     * over a list of [rows] in a focus memory of its own, its restorer in the sheet, ready at once. The rows take no focus
+     * in touch mode, as Android's clickable elements.
+     */
+    private fun ComposeUiTest.swapSheet() = setContent {
+        input = LocalInputModeManager.current
+        val host = remember(generation) { FocusHost(covered = { true }) }
+        FocusHostBox(
+            host,
+            overlays = {
+                FocusLayer(modal = true) {
+                    val sheet = remember { FocusRequester() }
+                    Column(Modifier.focusRequester(sheet).focusGroup()) {
+                        memory = rememberFocusMemory()
+                        val keys = Modifier.focusProperties { canFocus = input.inputMode != InputMode.Touch }
+                        SheetList("Refresh", memory, rows, waitForRows = false, Modifier.focusRequester(refreshFocus), keys)
+                    }
+                    LaunchedEffect(Unit) { sheet.requestFocus() }
                 }
             },
         ) {

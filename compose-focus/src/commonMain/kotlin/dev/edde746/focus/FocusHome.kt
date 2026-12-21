@@ -211,13 +211,23 @@ internal class AppFocus {
      */
     val handOffs = HashSet<Any>()
 
+    /**
+     * The one the box around the app and its overlays counts the user's input into and holds the group of: this one,
+     * or, where the box was given this host in place of another's while it stays, the one it began with (Compose keeps
+     * the box's node). [FocusLayer]'s requests read input and focus here; the rest, as before layers, on their host's.
+     */
+    var live: AppFocus = this
+        private set
+
     /** The group, for the box around the app and its overlays. */
     val modifier: Modifier = AppFocusElement(this)
 
     private data class AppFocusElement(val focus: AppFocus) : ModifierNodeElement<AppFocusNode>() {
         override fun create() = AppFocusNode(focus)
 
-        override fun update(node: AppFocusNode) = Unit
+        override fun update(node: AppFocusNode) {
+            focus.live = node.focus
+        }
     }
 
     private class AppFocusNode(val focus: AppFocus) :
@@ -241,6 +251,7 @@ internal class AppFocus {
 
         override fun onAttach() {
             focus.group = group
+            focus.live = focus
         }
 
         override fun onDetach() {

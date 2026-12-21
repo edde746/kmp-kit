@@ -59,7 +59,7 @@ another layer comes to own focus, even for a moment: a sheet's list takes focus 
 too, while a list that becomes ready behind a dialog, under another sheet or under a line that has focus leaves focus
 where it is. As the overlay over it closes with focus (`held = true`), it offers focus back to where it was as it opened
 (taken only if that control is still there and can take it); the request held back doesn't run then. One that closes
-without focus offers none (see the known limit below).
+without focus offers none, unless an earlier close's focus is still on its way back (see the known limit below).
 
 Adopt it for every overlay or for none. Outside a `FocusLayer` (the content, an overlay drawn without one) the guarded
 requests move focus only while no overlay is open, as before 0.4.0: without `FocusLayer`, none moves focus inside an
@@ -74,10 +74,11 @@ An overlay takes part in three steps:
    it moves focus into itself;
 3. once it has left composition: `host.closed(opener, held)`, `held` being whether it had focus.
 
-Known limit: an overlay that closes while another stays open gives focus back to its opener only when it tells
-`closed` it held focus. If it reports `held = false` (it lost focus as it was removed) and no focus is still on its way
-back from an earlier close, the library doesn't try its opener: focus stays where the app or the platform has it
-(nowhere, the window's first element, or wherever the app moved it).
+Known limit: while another overlay stays open and no earlier close's focus is still on its way back, an overlay that
+closes gives focus back to its opener only when it tells `closed` it held focus. If it reports `held = false` (it lost
+focus as it was removed), the library doesn't try its opener: focus stays where the app or the platform has it
+(nowhere, the window's first element, or wherever the app moved it). While an earlier close's focus is still on its
+way back, the latest opener is tried even with `held = false`.
 
 Back, the scrim's tap and the animations that open and close an overlay stay the app's: the library only moves focus.
 
