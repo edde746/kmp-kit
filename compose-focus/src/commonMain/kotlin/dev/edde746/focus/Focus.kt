@@ -502,9 +502,18 @@ private class FocusKeyNode(
  * the navigation; a desktop key after a click) with nothing of the screen focused, focus comes to the screen as it
  * would have as it came on view, not to the navigation: unless focus was outside the screen as the touch began (the
  * user had walked to the navigation), or that key itself took focus out of the screen. A change of the input mode ends
- * any request still waiting, and none outlasts the screen leaving view, an overlay opening or closing, or the user's
- * key or press taking focus to one of its elements (a field the user went to while the content was on its way); focus
- * the platform gave one of its elements (the window's first) is the screen's to replace.
+ * any request still waiting, and none outlasts the screen leaving view, an overlay opening over it or closing, or the
+ * user's key or press taking focus to one of its elements (a field the user went to while the content was on its way);
+ * focus the platform gave one of its elements (the window's first) is the screen's to replace.
+ *
+ * Under a [FocusHostBox] its two guarded requests (as the screen comes on view with its content ready, and as touch
+ * mode ends, each asked once per frame until it takes) move focus only from the top [FocusLayer], the newest that owns
+ * focus (a sheet's own list); outside one (the content, an overlay drawn without one) only while no overlay is open.
+ * One that may not doesn't start, and one that is waiting ends once it may not, or an overlay closes (one that had
+ * focus offers it back itself), or, in a layer, once another layer has come to own focus, even if it gave focus back
+ * before the next frame. The fallback's follow (below) moves focus only from one of this memory's elements, and a
+ * screen coming on view holds focus only from another screen, or, on the desktop after a click, while nothing in the app
+ * has it: neither takes focus from an overlay over this one.
  *
  * A screen that comes on view while another screen has focus (pushed over it, or popped back to) takes focus at once,
  * holding it itself until its content is [ready].
@@ -539,25 +548,37 @@ public fun RestoreFocus(memory: FocusMemory, ready: Boolean, fallback: String?, 
     val onView by remember(screen) { derivedStateOf { screen?.onView?.invoke() != false } }
     // The keys that had taken focus out of the screen when it came on view.
     val exitsOnView = remember(screen, onView) { screen?.keyExits }
-    val host = LocalFocusHost.current
+    val viewHost = LocalFocusHost.current
+    val currentLayer by rememberUpdatedState(LocalFocusLayer.current)
     HoldsFocusOnView(screen, onView)
     LaunchedEffect(ready && onView) {
         if (!ready || !onView) return@LaunchedEffect
         // Focus to the remembered element, else the fallback, once per frame until one takes it, for as long as the
         // input stays as it is ([touch]); in Android's touch mode, where the screen's elements can't take focus, asked
-        // once. Given up once the screen is off view, an overlay opens or closes (it gives focus back itself), a key
-        // takes focus out of the screen since [exits] keys had, or one of the screen's elements has focus that isn't
-        // the platform's: after the user's input (a field the user went to while the content was on its way), or at
-        // all while the screen is getting its focus back after a touch ([afterTouch]), which any input of the user's
-        // after that touch's last key ends too, wherever focus is.
+        // once. Not asked from a layer that isn't on top ([FocusHost.onTop]); given up once the screen is off view, its
+        // layer isn't on top or another took focus, or an overlay closes (it offers focus back), a key takes focus out
+        // of the screen since [exits] keys had, or one of the screen's elements has focus that isn't the platform's:
+        // after the user's input (a field the user went to while the content was on its way), or at all while the
+        // screen is getting its focus back after a touch ([afterTouch]), which any input of the user's after that
+        // touch's last key ends too, wherever focus is.
         suspend fun restore(exits: Int?, touch: Boolean, afterTouch: Boolean) {
-            val inputs = host?.appFocus?.inputs
+            // In a layer, the layer and its host as the request starts; outside one, the host as the content came ready
+            // on view, as before layers.
+            val layer = currentLayer
+            val host = layer?.host ?: viewHost
+            // The user's input: in a layer, as the box counts it ([AppFocus.live]); outside one, on the host.
+            val app = if (layer != null) host?.appFocus?.live else host?.appFocus
+            val inputs = app?.inputs
             val closings = host?.closings
+            val ownerships = host?.ownerships
+            if (host != null && layer != null && !host.onTop(layer)) return
             fun mayRestore(): Boolean {
                 if (screen?.onView?.invoke() == false || (inputMode.inputMode == InputMode.Touch) != touch) return false
-                if (host != null && (host.overlayOpen() || host.closings != closings)) return false
-                if (afterTouch && host?.appFocus?.inputs != inputs) return false
-                if (screen?.onElement ?: (memory.focusedKey != null)) return !afterTouch && host?.appFocus?.inputs == inputs
+                if (host != null && (!host.onTop(layer) || host.closings != closings)) return false
+                // In a layer: no other layer took focus meanwhile, even one that gave it back since.
+                if (host != null && layer != null && host.ownerships != ownerships) return false
+                if (afterTouch && app?.inputs != inputs) return false
+                if (screen?.onElement ?: (memory.focusedKey != null)) return !afterTouch && app?.inputs == inputs
                 return screen == null || screen.focused || screen.keyExits == exits
             }
             repeat(if (touch && !desktopApp) 1 else FOCUS_RETRY_FRAMES) {
@@ -582,7 +603,7 @@ public fun RestoreFocus(memory: FocusMemory, ready: Boolean, fallback: String?, 
             repeat(FOCUS_RETRY_FRAMES) {
                 withFrameNanos { }
                 if (screen.focused || inputMode.inputMode != InputMode.Touch) return
-                if (host?.appFocus?.held != true) {
+                if (viewHost?.appFocus?.held != true) {
                     screen.hold()
                     return
                 }
@@ -603,7 +624,7 @@ public fun RestoreFocus(memory: FocusMemory, ready: Boolean, fallback: String?, 
                 first -> if (touch && memory.lastFocused != null) holdAfterClick() else restore(exitsOnView, touch, false)
                 touch -> {
                     exits = screen?.keyExits
-                    elsewhere = host?.appFocus?.held == true && !(screen?.focused ?: (memory.focusedKey != null))
+                    elsewhere = viewHost?.appFocus?.held == true && !(screen?.focused ?: (memory.focusedKey != null))
                 }
                 // The key that ends a touch (on Android it puts focus on the window's first element, the navigation)
                 // brings the screen's focus, as it would have come on view, where nothing of the screen has it: unless

@@ -6,7 +6,7 @@ shows only while the user moves by keys.
 
 ```kotlin
 dependencies {
-    implementation("dev.edde746:compose-focus:0.3.0")
+    implementation("dev.edde746:compose-focus:0.4.0")
 }
 ```
 
@@ -37,7 +37,7 @@ CompositionLocalProvider(
     FocusHostBox(
         host,
         Modifier.fillMaxSize().trackFocusVisibility(visibility, tv).arrowKeyFocus(),
-        overlays = { for (overlay in overlays) key(overlay) { overlay() } },
+        overlays = { for (overlay in overlays) key(overlay) { FocusLayer(modal = true) { overlay() } } },
     ) {
         AppContent()
     }
@@ -50,12 +50,35 @@ over the screens) has focus. While covered, the content keeps no focus of its ow
 overlays. Where several overlays are open, keep a screen reader on the newest by clearing the semantics of the others;
 only the app knows their order.
 
+`RestoreFocus` has two guarded requests: the one as its screen comes on view with its content ready, and the one as
+touch mode ends. For them to move focus inside an open overlay (a sheet's own list), draw every overlay in a
+`FocusLayer` of its own: `modal = true` for a dialog or a sheet, `false` for a line over the screens. A modal layer owns
+focus from the moment it opens; any other owns it only while it has focus, so a notice that never takes focus never
+does. The guarded requests move focus only from the layer that came to own focus last, and a waiting one ends once
+another layer comes to own focus, even for a moment: a sheet's list takes focus as its rows come, with a notice over it
+too, while a list that becomes ready behind a dialog, under another sheet or under a line that has focus leaves focus
+where it is. As the overlay over it closes with focus (`held = true`), it offers focus back to where it was as it opened
+(taken only if that control is still there and can take it); the request held back doesn't run then. One that closes
+without focus offers none, unless an earlier close's focus is still on its way back (see the known limit below).
+
+Adopt it for every overlay or for none. Outside a `FocusLayer` (the content, an overlay drawn without one) the guarded
+requests move focus only while no overlay is open, as before 0.4.0: without `FocusLayer`, none moves focus inside an
+open overlay. With some overlays in one and others not, the host can't order them: one outside a layer that has focus,
+or covers the content while no modal layer is open, keeps every layer's requests from moving focus, but one that opens
+over a layer without taking focus yet is under it.
+
 An overlay takes part in three steps:
 
 1. as it opens, before anything in it takes focus: `val opener = remember { LocalFocusHost.current?.opener() }`;
 2. its card holds its own dropped focus: `Modifier.focusHomeGroup { card.requestFocus() }` before its focus group, and
    it moves focus into itself;
 3. once it has left composition: `host.closed(opener, held)`, `held` being whether it had focus.
+
+Known limit: while another overlay stays open and no earlier close's focus is still on its way back, an overlay that
+closes gives focus back to its opener only when it tells `closed` it held focus. If it reports `held = false` (it lost
+focus as it was removed), the library doesn't try its opener: focus stays where the app or the platform has it
+(nowhere, the window's first element, or wherever the app moved it). While an earlier close's focus is still on its
+way back, the latest opener is tried even with `held = false`.
 
 Back, the scrim's tap and the animations that open and close an overlay stay the app's: the library only moves focus.
 

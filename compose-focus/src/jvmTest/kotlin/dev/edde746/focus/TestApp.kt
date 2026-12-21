@@ -33,15 +33,21 @@ internal fun TestApp(
 ) {
     val open by rememberUpdatedState(dialog)
     val host = remember { FocusHost(covered = { open }) }
-    FocusHostBox(host, modifier, overlays = { if (dialog) TestDialog(dialogContent) }, content = content)
+    FocusHostBox(host, modifier, overlays = { if (dialog) TestDialog(content = dialogContent) }, content = content)
 }
 
 /**
- * A dialog as an app draws one: it takes its opener from the [FocusHost] as it opens, moves focus into itself, keeps a
- * dropped focus in it ([focusHomeGroup]) and tells the host when it has closed.
+ * A dialog as an app draws one, in a [FocusLayer] of its own, [modal] unless said otherwise, unless [layer] is false (an
+ * app that gives its overlays none): it takes its opener from the [FocusHost] as it opens, moves focus into itself,
+ * keeps a dropped focus in it ([focusHomeGroup]) and tells the host when it has closed.
  */
 @Composable
-internal fun TestDialog(content: @Composable () -> Unit) {
+internal fun TestDialog(layer: Boolean = true, modal: Boolean = true, content: @Composable () -> Unit) {
+    if (layer) FocusLayer(modal) { DialogCard(content) } else DialogCard(content)
+}
+
+@Composable
+private fun DialogCard(content: @Composable () -> Unit) {
     val host = LocalFocusHost.current
     val opener = remember { host?.opener() }
     val held = remember { booleanArrayOf(false) }

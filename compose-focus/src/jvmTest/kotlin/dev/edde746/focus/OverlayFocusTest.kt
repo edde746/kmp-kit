@@ -180,6 +180,34 @@ class OverlayFocusTest {
     }
 
     /**
+     * The app given a host in place of its last one while the navigation has focus (no overlay drawn in a [FocusLayer]):
+     * the last overlay closing without focus leaves it on the navigation, as the content still has focus.
+     */
+    @Test
+    fun aCloseWithoutFocusAfterTheHostIsReplacedLeavesFocusInTheContent() = runComposeUiTest {
+        var generation by mutableStateOf(0)
+        lateinit var host: FocusHost
+        setContent {
+            host = remember(generation) { FocusHost(covered = { false }) }
+            FocusHostBox(host, Modifier.size(600.dp, 400.dp)) {
+                Row {
+                    CompositionLocalProvider(LocalOverlayOpeners provides false) { Button("Navigation") }
+                    val screen = remember { ScreenFocus { true } }
+                    Box(Modifier.fillMaxSize().then(screen.modifier).focusGate { true }) {
+                        CompositionLocalProvider(LocalScreenFocus provides screen) { Button("Row") }
+                    }
+                }
+            }
+        }
+        onNodeWithText("Navigation").requestFocus()
+        generation = 1
+        waitForIdle()
+        runOnIdle { host.closed(null, held = false) }
+        waitForIdle()
+        onNodeWithText("Navigation").assertIsFocused()
+    }
+
+    /**
      * The navigation (no overlay gives focus back to it), then a screen: a notice while [notice], and a row per service,
      * its Connect or Disconnect by [connected]; a dialog over them while [dialog].
      */
