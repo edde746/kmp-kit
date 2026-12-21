@@ -6,7 +6,7 @@ shows only while the user moves by keys.
 
 ```kotlin
 dependencies {
-    implementation("dev.edde746:compose-focus:0.3.0")
+    implementation("dev.edde746:compose-focus:0.3.2")
 }
 ```
 
@@ -37,7 +37,7 @@ CompositionLocalProvider(
     FocusHostBox(
         host,
         Modifier.fillMaxSize().trackFocusVisibility(visibility, tv).arrowKeyFocus(),
-        overlays = { for (overlay in overlays) key(overlay) { overlay() } },
+        overlays = { for (overlay in overlays) key(overlay) { FocusLayer { overlay() } } },
     ) {
         AppContent()
     }
@@ -49,6 +49,10 @@ CompositionLocalProvider(
 over the screens) has focus. While covered, the content keeps no focus of its own and a screen reader reaches only the
 overlays. Where several overlays are open, keep a screen reader on the newest by clearing the semantics of the others;
 only the app knows their order.
+
+Draw each overlay in a `FocusLayer` of its own. While an overlay is open the newest layer is on top, and only the top
+layer's `RestoreFocus` moves focus: a list that becomes ready behind a dialog, or under another sheet, leaves focus
+where it is, while a sheet's own list takes it. Overlays drawn outside a `FocusLayer` share one layer.
 
 An overlay takes part in three steps:
 
