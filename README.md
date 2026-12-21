@@ -94,7 +94,8 @@ val awake: DisplayAwake = if (windows) WindowsDisplayAwake() else LinuxDisplayAw
   the time `close` returns. The executor queues each task and returns, never blocking on a submission (as
   `runOnUiThread` does), and runs what it is handed until then. The window stays taken until the dialog is gone. A
   dialog with a type lists that type's files; Windows gives a save dialog's name typed without an extension the
-  type's first.
+  type's first. On Windows a dialog without an initial folder opens where the app last chose one, else in Documents,
+  never in the process's working directory.
 - **Media controls** take the dispatcher of their commands; there is no default thread.
 - **`WindowsDisplayAwake`** sets the execution state on a thread of its own (the state is a thread's), as
   `LinuxDisplayAwake` calls the bus on its own; both take calls from any thread. Should Windows refuse to drop the
