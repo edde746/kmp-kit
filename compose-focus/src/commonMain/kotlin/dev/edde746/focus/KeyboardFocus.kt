@@ -76,6 +76,13 @@ public class FocusVisibility(initial: Boolean) {
     internal var keyboardMode: (() -> Unit)? = null
 
     /**
+     * How many times, on the desktop, the app's own input ended Compose's touch mode here: a key that reached the
+     * focused element ([trackFocusVisibility]), or input reported to [reportNonPointerInput]. A touch mode Compose ends
+     * itself (Tab with no element focused, which then focuses the window's first) counts none ([RestoreFocus]).
+     */
+    internal var touchEnds = 0
+
+    /**
      * Input that moves focus without a key event of the window's own (a game controller the app reads itself): focus
      * shows, as for a key.
      */
@@ -269,7 +276,9 @@ private class FocusVisibilityNode(var visibility: FocusVisibility, var tv: Boole
     }
 
     private fun keyboardMode() {
-        if (desktopApp && isAttached) currentValueOf(LocalInputModeManager).requestInputMode(InputMode.Keyboard)
+        if (!desktopApp || !isAttached) return
+        val input = currentValueOf(LocalInputModeManager)
+        if (input.inputMode == InputMode.Touch && input.requestInputMode(InputMode.Keyboard)) visibility.touchEnds++
     }
 
     override fun onPreKeyEvent(event: KeyEvent): Boolean {
