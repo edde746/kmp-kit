@@ -67,6 +67,12 @@ open overlay. With some overlays in one and others not, the host can't order the
 or covers the content while no modal layer is open, keeps every layer's requests from moving focus, but one that opens
 over a layer without taking focus yet is under it.
 
+On the desktop, the request as touch mode ends leaves focus alone, in the content as in a layer, where the app's own
+input ended touch mode and focus is on an element after it: a key `trackFocusVisibility` saw (it reached the element
+that had focus) or `FocusVisibility.reportNonPointerInput()` (a game controller), on the `FocusVisibility` provided as
+`LocalFocusVisibility`. Touch mode Compose ends itself (Tab with nothing focused, which then focuses the window's first
+element) still brings the screen's focus, as does input that left nothing focused.
+
 An overlay takes part in three steps:
 
 1. as it opens, before anything in it takes focus: `val opener = remember { LocalFocusHost.current?.opener() }`;
