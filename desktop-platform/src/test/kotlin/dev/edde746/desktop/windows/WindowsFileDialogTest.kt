@@ -83,15 +83,32 @@ class WindowsFileDialogTest {
         }
     }
 
-    /** Closing the window's dialogs while one shows fails its call at once and cancels the dialog. */
+    /**
+     * Closing the window's dialogs while one shows fails its call at once and cancels the dialog; the window is free
+     * again only once the dialog has gone (and given its owner back).
+     */
     @Test
     fun closingTheDialogsEndsTheOpenOne() {
         OwnerWindow().use { owner ->
             val dialogs = dialogs(owner)
             dialogs.chooseOpenFile("Open", null, answered, failed)
+            val request = checkNotNull(dialogs.openRequest)
             dialogs.shown()
             dialogs.close()
             assertIs<IOException>(answer.get(0, TimeUnit.SECONDS).exceptionOrNull())
+            request.ended.get(30, TimeUnit.SECONDS)
+            assertTrue(Win32.isEnabled(owner.hwnd), "the dialog is gone")
+        }
+    }
+
+    /** A request cancelled before its dialog shows (its window closing) shows none. */
+    @Test
+    fun aRequestCancelledBeforeShowShowsNoDialog() {
+        OwnerWindow().use { owner ->
+            val request = FileDialogs.Request({}, {})
+            request.cancel()
+            assertNull(WindowsFileDialog.chooseOpen(owner.hwnd, "Open", null, request))
+            assertFalse(request.shown.isDone, "no dialog opened")
         }
     }
 

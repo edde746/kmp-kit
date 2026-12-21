@@ -104,7 +104,7 @@ internal object FileChooserPortal {
         options: Map<String, Variant<*>>,
         cancelled: CompletableFuture<Unit>,
         ask: (FileChooser, String, String, Map<String, Variant<*>>) -> DBusPath,
-    ): File? = try {
+    ): File? = if (cancelled.isDone) null else try {
         DBusConnectionBuilder.forSessionBus().withShared(false).build().use { bus ->
             val token = token()
             val handle = "$OBJECT_PATH/request/${bus.uniqueName.removePrefix(":").replace('.', '_')}/$token"
