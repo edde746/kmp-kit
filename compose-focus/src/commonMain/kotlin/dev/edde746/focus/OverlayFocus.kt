@@ -208,15 +208,13 @@ public class FocusHost(
      * [closed]'s second half. Focus that is in no screen (the [holder] kept it, or the overlay had let it go as it slid
      * away and nothing took it) goes to the opener, else (gone) to its screen's place for it or the control nearest its
      * place, else to the screen on view ([home]); focus something took meanwhile (the next screen) stays. While an
-     * overlay is still open ([overlayOpen]) focus goes back to an opener in it, else that overlay takes it back itself:
-     * focus the [holder] kept, focus nowhere (the overlay had lost it as it left, before telling [closed]), and focus on
-     * the content an overlay still covers (where Android drops it) go to the opener; focus in an overlay stays.
+     * overlay is still open ([overlayOpen]) focus goes back to an opener in it, else that overlay takes it back itself.
      */
     internal fun settle() {
         val opener = closing
         closing = null
         if (overlayOpen()) {
-            if (holder.held || !appFocus.held || (contentFocused && covered())) opener?.exact(this)
+            if (holder.held) opener?.exact(this)
             return
         }
         if (!contentFocused && opener?.restore(this) != true) home()

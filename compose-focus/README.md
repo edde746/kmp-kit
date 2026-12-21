@@ -70,6 +70,10 @@ An overlay takes part in three steps:
    it moves focus into itself;
 3. once it has left composition: `host.closed(opener, held)`, `held` being whether it had focus.
 
+Known limit: an overlay that closes while another stays open gives focus back to its opener only when it tells
+`closed` it held focus. One that lost focus as it was removed (`held = false`) leaves focus where the platform put it,
+nowhere or on the window's first element.
+
 Back, the scrim's tap and the animations that open and close an overlay stay the app's: the library only moves focus.
 
 ### Input and look

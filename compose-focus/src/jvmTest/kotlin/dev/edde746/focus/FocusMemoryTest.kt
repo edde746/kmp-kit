@@ -447,47 +447,6 @@ class FocusMemoryTest {
         onNodeWithText("Line").assertIsFocused()
     }
 
-    /** Focus on a sheet's Refresh as another sheet opens over it goes back to Refresh once that sheet has gone. */
-    @Test
-    fun aSheetClosingOverAnotherGivesFocusBackToItsOpener() = runComposeUiTest {
-        rows = emptyList()
-        lower = true
-        mainClock.autoAdvance = false
-        sheets()
-        frames(5)
-        onNodeWithText("Refresh").requestFocus()
-        frames(2)
-        upper = true
-        frames(5)
-        onNodeWithText("Upper").assertIsFocused()
-        upper = false
-        frames(10)
-        onNodeWithText("Refresh").assertIsFocused()
-    }
-
-    /**
-     * As [aSheetClosingOverAnotherGivesFocusBackToItsOpener], with focus dropping on the window's first element (the
-     * navigation, under the sheets) as the upper sheet's focused element leaves, as Android does.
-     */
-    @Test
-    fun aSheetClosingOverAnotherGivesFocusBackToItsOpenerFromTheNavigation() = runComposeUiTest {
-        rows = emptyList()
-        lower = true
-        mainClock.autoAdvance = false
-        sheets()
-        frames(5)
-        onNodeWithText("Refresh").requestFocus()
-        frames(2)
-        upper = true
-        frames(5)
-        onNodeWithText("Upper").assertIsFocused()
-        upper = false
-        frames(1)
-        runOnIdle { navigation.requestFocus() }
-        frames(10)
-        onNodeWithText("Refresh").assertIsFocused()
-    }
-
     /** A touch after the key that ended the last one ends the request that key started. */
     @Test
     fun aTouchEndsTheRequestTheKeyBeforeItStarted() = runComposeUiTest {
@@ -741,7 +700,7 @@ class FocusMemoryTest {
                 }
             },
         ) {
-            Button("Navigation", modifier = Modifier.focusRequester(navigation))
+            Button("Navigation")
         }
     }
 
