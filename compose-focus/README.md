@@ -72,7 +72,9 @@ input ended touch mode and focus is on an element after it: a key `trackFocusVis
 reached the element that had focus; `trackFocusVisibility` or the window ended touch mode on its way) or
 `FocusVisibility.reportNonPointerInput()` (a game controller), on the `FocusVisibility` provided as
 `LocalFocusVisibility`. Touch mode Compose ends itself (Tab with nothing focused, which then focuses the window's first
-element) still brings the screen's focus, as does input that left nothing focused.
+element) still brings the screen's focus, as does input that left nothing focused. Give `trackFocusVisibility` the same
+`FocusVisibility` you provide as `LocalFocusVisibility`: with a tracker of its own instance, or none, the desktop's
+touch exit behaves as in 0.4.0, and a list can take focus back from where the key or the click left it.
 
 An overlay takes part in three steps:
 

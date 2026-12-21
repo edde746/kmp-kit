@@ -52,6 +52,8 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 
 /**
@@ -619,13 +621,16 @@ public fun RestoreFocus(memory: FocusMemory, ready: Boolean, fallback: String?, 
         }
 
         // On the desktop, where the app's own input has come out of touch mode since it began
-        // ([FocusVisibility.keyboardInputs], read with the input mode as it went into touch mode: [touchInputs]),
-        // nothing moved focus as the touch ended, so focus on an element now (where the click left it, or that input
-        // took it) is the user's. Compose's own Tab with no element focused counts no such input, and focus on the
-        // [FocusHost.holder] is on no element.
+        // ([FocusVisibility.keyboardInputs] of [touchSource], read with the input mode as it went into touch mode, or as
+        // the app's FocusVisibility was replaced while in it: [touchInputs]), nothing moved focus as the touch ended, so
+        // focus on an element now (where the click left it, or that input took it) is the user's. Compose's own Tab with
+        // no element focused counts no such input, and focus on the [FocusHost.holder] is on no element. A count of
+        // another FocusVisibility than the one read says nothing.
+        var touchSource: FocusVisibility? = null
         var touchInputs = 0
         fun inputKeptFocus(): Boolean {
-            if (!desktopApp || visibility.keyboardInputs == touchInputs) return false
+            val source = visibility
+            if (!desktopApp || source !== touchSource || source.keyboardInputs == touchInputs) return false
             val layer = currentLayer
             val host = layer?.host ?: viewHost ?: return false
             val app = if (layer != null) host.appFocus.live else host.appFocus
@@ -637,13 +642,23 @@ public fun RestoreFocus(memory: FocusMemory, ready: Boolean, fallback: String?, 
         var exits = exitsOnView
         var elsewhere = false
         var was: Boolean? = null
-        // Each change of the input mode ends what the last one started; the app's inputs out of touch mode read with it.
-        val modes = snapshotFlow { (inputMode.inputMode == InputMode.Touch) to visibility.keyboardInputs }
-        modes.distinctUntilChanged { old, new -> old.first == new.first }.collectLatest { (touch, keyboardInputs) ->
+        // The input mode with the app's FocusVisibility and its count, read together. Going into touch mode, or the
+        // FocusVisibility replaced while in it, reads the count from then; only a change of the input mode reaches the
+        // collector below, so a replacement doesn't end what the mode started.
+        var inTouch = false
+        val modes = snapshotFlow { Triple(inputMode.inputMode == InputMode.Touch, visibility, visibility.keyboardInputs) }
+        val touches = modes.onEach { (touch, source, keyboardInputs) ->
+            if (touch && (!inTouch || source !== touchSource)) {
+                touchSource = source
+                touchInputs = keyboardInputs
+            }
+            inTouch = touch
+        }
+        // Each change of the input mode ends what the last one started.
+        touches.map { it.first }.distinctUntilChanged().collectLatest { touch ->
             val first = was == null
             val left = was == true && !touch
             was = touch
-            if (touch) touchInputs = keyboardInputs
             when {
                 first -> if (touch && memory.lastFocused != null) holdAfterClick() else restore(exitsOnView, touch, false)
                 touch -> {

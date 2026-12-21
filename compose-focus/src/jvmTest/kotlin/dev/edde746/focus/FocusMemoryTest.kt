@@ -70,7 +70,7 @@ class FocusMemoryTest {
     private lateinit var memory: FocusMemory
     private lateinit var input: InputModeManager
     private val navigation = FocusRequester()
-    private val visibility = FocusVisibility(false)
+    private var visibility by mutableStateOf(FocusVisibility(false))
 
     /**
      * A screen that came on view in touch mode, where its elements can't take focus: the key that ends the touch (on
@@ -248,6 +248,35 @@ class FocusMemoryTest {
         waitForIdle()
         runOnIdle { assertEquals(InputMode.Keyboard, input.inputMode) }
         onNodeWithText("Two").assertIsFocused()
+    }
+
+    /**
+     * [onTheDesktopATabThatReachesNoElementAfterAClickBringsTheListsFocus] after an arrow the app counted, with the app's
+     * [FocusVisibility] replaced (a new form factor's) while touch mode lasts: the new one has counted none of the app's
+     * input, and the list still takes focus as Compose's Tab focuses the window's first element.
+     */
+    @Test
+    fun onTheDesktopATabThatReachesNoElementAfterTheFocusVisibilityIsReplacedBringsTheListsFocus() = runComposeUiTest {
+        desktopList()
+        onNodeWithText("One").assertIsFocused()
+        onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        onNodeWithText("Two").assertIsFocused()
+        touch()
+        visibility = FocusVisibility(false)
+        waitForIdle()
+        runOnIdle { assertEquals(InputMode.Touch, input.inputMode) }
+        onNodeWithText("Two").assertIsFocused()
+        onRoot().performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        runOnIdle {
+            assertEquals(listOf("One", "Three"), rows)
+            assertEquals(InputMode.Touch, input.inputMode)
+        }
+        onNodeWithText("Navigation").assertIsNotFocused()
+        onRoot().performKeyInput { pressKey(Key.Tab) }
+        waitForIdle()
+        runOnIdle { assertEquals(InputMode.Keyboard, input.inputMode) }
+        onNodeWithText("One").assertIsFocused()
     }
 
     /** Focus the user had walked to the navigation before a click moves on in it with the next key. */
