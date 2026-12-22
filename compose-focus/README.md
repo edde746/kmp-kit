@@ -6,7 +6,7 @@ shows only while the user moves by keys.
 
 ```kotlin
 dependencies {
-    implementation("dev.edde746:compose-focus:0.4.2")
+    implementation("dev.edde746:compose-focus:0.5.0")
 }
 ```
 
@@ -20,100 +20,118 @@ dependencies {
 
 ## Setting up an app
 
-Place the focus host once around the app, with its overlays (dialogs, sheets) drawn in it:
+Place `FocusHostBox` once around the app, its overlays drawn in it:
 
 ```kotlin
-val overlays = remember { mutableStateListOf<@Composable () -> Unit>() }
-var lineHasFocus by remember { mutableStateOf(false) }
-val host = remember { FocusHost(covered = { overlays.isNotEmpty() }, overlayFocused = { lineHasFocus }) }
 val tv = input == PrimaryInput.Remote // input: the app's PrimaryInput, from its form factor or a setting
 val visibility = remember(tv) { FocusVisibility(initial = tv) }
 
 CompositionLocalProvider(
-    LocalPrimaryInput provides input, // optional; see below
-    LocalFocusLook provides look, // optional; see below
+    LocalPrimaryInput provides input, // optional: see "Input and look"
+    LocalFocusLook provides look, // see "Input and look"
     LocalFocusVisibility provides visibility,
 ) {
     FocusHostBox(
-        host,
         Modifier.fillMaxSize().trackFocusVisibility(visibility, tv).arrowKeyFocus(),
-        overlays = { for (overlay in overlays) key(overlay) { FocusLayer(modal = true) { overlay() } } },
+        overlays = { for (overlay in overlays) key(overlay) { overlay() } }, // the app's own list
     ) {
         AppContent()
     }
 }
 ```
 
-`FocusHost` is the one place that knows which overlays are open, and reads it from the app's own overlay state:
-`covered` while a modal overlay (one with a scrim) is open, `overlayFocused` while an overlay that covers nothing (a line
-over the screens) has focus. While covered, the content keeps no focus of its own and a screen reader reaches only the
-overlays. Where several overlays are open, keep a screen reader on the newest by clearing the semantics of the others;
-only the app knows their order.
+## Overlays
 
-`RestoreFocus` has two guarded requests: the one as its screen comes on view with its content ready, and the one as
-touch mode ends. For them to move focus inside an open overlay (a sheet's own list), draw every overlay in a
-`FocusLayer` of its own: `modal = true` for a dialog or a sheet, `false` for a line over the screens. A modal layer owns
-focus from the moment it opens; any other owns it only while it has focus, so a notice that never takes focus never
-does. The guarded requests move focus only from the layer that came to own focus last, and a waiting one ends once
-another layer comes to own focus, even for a moment: a sheet's list takes focus as its rows come, with a notice over it
-too, while a list that becomes ready behind a dialog, under another sheet or under a line that has focus leaves focus
-where it is. As the overlay over it closes with focus (`held = true`), it offers focus back to where it was as it opened
-(taken only if that control is still there and can take it); the request held back doesn't run then. One that closes
-without focus offers none, unless an earlier close's focus is still on its way back (see the known limit below).
+Draw every overlay in a `FocusLayer`. As it opens, the element that has focus is its opener; as it closes, focus goes
+back there or, once the opener is gone, to its screen's fallback or the control nearest its place. Back, the scrim and
+the animations stay the app's.
 
-Adopt it for every overlay or for none. Outside a `FocusLayer` (the content, an overlay drawn without one) the guarded
-requests move focus only while no overlay is open, as before 0.4.0: without `FocusLayer`, none moves focus inside an
-open overlay. With some overlays in one and others not, the host can't order them: one outside a layer that has focus,
-or covers the content while no modal layer is open, keeps every layer's requests from moving focus, but one that opens
-over a layer without taking focus yet is under it.
+| | `modal = true` | `modal = false` |
+|---|---|---|
+| For | a dialog, a sheet, a page over the whole app | a line over the screens, a menu in a popup |
+| Focus | taken as it opens, kept inside, taken back when its control leaves or the overlay over it closes | the app moves it in; the keys may take it out |
+| Under it | takes no focus, hidden from screen readers | as it was |
 
-On the desktop, the request as touch mode ends leaves focus alone, in the content as in a layer, where the app's own
-input ended touch mode and focus is on an element after it: a key `trackFocusVisibility` saw out of touch mode (it
-reached the element that had focus; `trackFocusVisibility` or the window ended touch mode on its way) or
-`FocusVisibility.reportNonPointerInput()` (a game controller), on the `FocusVisibility` provided as
-`LocalFocusVisibility`. Touch mode Compose ends itself (Tab with nothing focused, which then focuses the window's first
-element) still brings the screen's focus, as does input that left nothing focused. Give `trackFocusVisibility` the same
-`FocusVisibility` you provide as `LocalFocusVisibility`: with a tracker of its own instance, or none, the desktop's
-touch exit behaves as in 0.4.0, and a list can take focus back from where the key or the click left it.
+A dialog:
 
-An overlay takes part in three steps:
+```kotlin
+@Composable
+fun ConfirmDialog(onClose: () -> Unit) {
+    val cancel = remember { FocusRequester() }
+    FocusLayer(modal = true, initialFocus = cancel) { // without initialFocus: its first control
+        Column {
+            Button("Confirm", onClose)
+            Button("Cancel", onClose, Modifier.focusRequester(cancel))
+        }
+    }
+}
+```
 
-1. as it opens, before anything in it takes focus: `val opener = remember { LocalFocusHost.current?.opener() }`;
-2. its card holds its own dropped focus: `Modifier.focusHomeGroup { card.requestFocus() }` before its focus group, and
-   it moves focus into itself;
-3. once it has left composition: `host.closed(opener, held)`, `held` being whether it had focus.
+A sheet that slides away: focus goes back as `open` turns false, while the sheet is still drawn.
 
-Known limit: while another overlay stays open and no earlier close's focus is still on its way back, an overlay that
-closes gives focus back to its opener only when it tells `closed` it held focus. If it reports `held = false` (it lost
-focus as it was removed), the library doesn't try its opener: focus stays where the app or the platform has it
-(nowhere, the window's first element, or wherever the app moved it). While an earlier close's focus is still on its
-way back, the latest opener is tried even with `held = false`.
+```kotlin
+@Composable
+fun Sheet(open: Boolean, content: @Composable () -> Unit) {
+    FocusLayer(modal = true, open = open) {
+        AnimatedVisibility(open, enter = slideInVertically { it }, exit = slideOutVertically { it }) { content() }
+    }
+}
+```
 
-Back, the scrim's tap and the animations that open and close an overlay stay the app's: the library only moves focus.
+A menu in a popup, and any overlay drawn elsewhere than where it is asked for: remember its state where it is asked
+for, which is when the opener still has focus.
 
-### Input and look
+```kotlin
+@Composable
+fun Menu(open: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    val layer = rememberFocusLayerState(modal = false, open = open)
+    if (!open) return
+    Popup(onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
+        FocusLayer(layer, Modifier.arrowKeyFocus()) { Column { content() } }
+    }
+}
 
-`primaryInput()` is what the helpers that differ by device follow. By default it is the platform's: on Android
-`Remote` on a television (its UI mode) and `Touch` elsewhere; on the desktop `Pointer`. Provide `LocalPrimaryInput`
-where the app decides otherwise (a desktop app in a 10-foot layout provides `Remote`).
+/** A dialog a screen asks for, drawn in the `overlays` of the FocusHostBox. */
+@Composable
+fun HostedDialog(content: @Composable () -> Unit) {
+    val overlays = LocalOverlays.current // the app's own list, a mutableStateListOf
+    val layer = rememberFocusLayerState(modal = true)
+    val current by rememberUpdatedState(content)
+    DisposableEffect(overlays) {
+        val overlay: @Composable () -> Unit = { FocusLayer(layer) { current() } }
+        overlays += overlay
+        onDispose { overlays -= overlay }
+    }
+}
+```
 
-| | Android phone or tablet | Android TV | Desktop |
-|---|---|---|---|
-| `primaryInput()` | `Touch` | `Remote` | `Pointer` (or the app's `Remote` in a 10-foot layout) |
-| `FocusVisibility(initial)` | `false` | `true` | `false` |
-| `trackFocusVisibility(tv)` | `false` | `true` | `true` in a 10-foot layout |
-| `rememberHitTarget()` | a 48 dp square (`side`: the theme's minimum) | nothing | nothing |
-| `rememberKeyboardOnSelect()` | editable | waits for Select | editable |
+A line over the screens (a player's hand-off), which takes focus when the app says so and gives it back to where it was
+then:
 
-On the desktop `trackFocusVisibility(…, hiddenCursor = …)` hides the mouse cursor over the app while focus shows, and
-a move of the mouse hides focus again: pass the window host's cursor that draws nothing (compose-dcomp's
-`Win32PointerIcons.None`). The library itself has no cursor of its own and uses nothing of AWT.
+```kotlin
+@Composable
+fun PlayerLine(takesFocus: Boolean) {
+    val play = remember { FocusRequester() }
+    FocusLayer(modal = false) { Button("Play here", modifier = Modifier.focusRequester(play)) }
+    LaunchedEffect(takesFocus) { if (takesFocus) play.requestFocus() }
+}
+```
 
-`LocalFocusLook` sets the ring and how much artwork and controls grow when focused, each on its own
-(`FocusLook(artworkScale = 1.1f, controlScale = 1.06f)` for a TV); `animate = false` for reduced motion. Keep
-`look.reach` of room around focusable elements, and pad lists by it, so nothing clips the growth.
+A page over the whole app may be drawn in the content itself. The layer then keeps focus as any modal one, but can't
+hide the rest of the content from screen readers:
 
-### Screens and controls
+```kotlin
+@Composable
+fun Page(content: @Composable () -> Unit) {
+    FocusLayer(modal = true, Modifier.fillMaxSize()) { content() }
+}
+```
+
+Overlays nest: the one opened last is on top, and each gives focus back to the one under it. `FocusHost.isOverlayOpen`
+(`LocalFocusHost`) says whether one owns focus, for keys that act on the screens. Key handling that a layer needs also
+while its list is loading goes on the `FocusLayer`'s `modifier`: the layer has focus itself then.
+
+## Screens and controls
 
 ```kotlin
 val screen = remember { ScreenFocus(onView = { route == stack.last() && !sheetOpen }) }
@@ -126,9 +144,33 @@ Box(screen.modifier.focusGate(screen.onView)) {
 }
 ```
 
+- `RestoreFocus` works in an overlay's own list too. It never takes focus from the user or from an overlay on top.
 - Give every control `Modifier.overlayOpener()` before its focus target, and the navigation
   `LocalOverlayOpeners provides false`.
 - Draw focus with `focusRing` (artwork), `focusGrowth` (a control with a focused fill) or `focusInset` (a chip), and
   wrap the theme's indication in `FocusVisibleIndication` so its focus layer follows the same visibility.
 - A shelf that hands focus on itself when its focused card leaves tells the host: `host.startHandOff(shelf)` until focus
   has moved, then `host.endHandOff(shelf)`.
+- A navigation column that gives Right back to the card it was entered from keeps `host.focusedPlace()` as focus leaves
+  the screen, and calls its `returnFocus()`.
+
+## Input and look
+
+The helpers that differ by device follow `primaryInput()`: the platform's, or what the app provides as
+`LocalPrimaryInput` (a desktop app in a 10-foot layout provides `Remote`).
+
+| | Android phone or tablet | Android TV | Desktop |
+|---|---|---|---|
+| `primaryInput()` | `Touch` | `Remote` | `Pointer` (or the app's `Remote` in a 10-foot layout) |
+| `FocusVisibility(initial)` | `false` | `true` | `false` |
+| `trackFocusVisibility(tv)` | `false` | `true` | `true` in a 10-foot layout |
+| `rememberHitTarget()` | a 48 dp square (`side`: the theme's minimum) | nothing | nothing |
+| `rememberKeyboardOnSelect()` | editable | waits for Select | editable |
+
+On the desktop `trackFocusVisibility(…, hiddenCursor = …)` hides the mouse cursor while focus shows: pass the window
+host's cursor that draws nothing (compose-dcomp's `Win32PointerIcons.None`). A game controller the app reads itself
+reports its input with `FocusVisibility.reportNonPointerInput()`.
+
+`LocalFocusLook` sets the ring and how much artwork and controls grow when focused, each on its own
+(`FocusLook(ringColor = LocalContentColor, artworkScale = 1.1f, controlScale = 1.06f)` for a TV); `animate = false` for
+reduced motion. Keep `look.reach` of room around focusable elements, and pad lists by it, so nothing clips the growth.

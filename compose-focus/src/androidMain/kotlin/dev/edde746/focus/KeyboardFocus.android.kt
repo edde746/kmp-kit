@@ -11,7 +11,7 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.platform.LocalConfiguration
 
-internal actual val desktopApp: Boolean = false
+internal actual val desktopPlatform: Boolean = false
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

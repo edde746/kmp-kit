@@ -93,7 +93,93 @@ class OverlayFocusTest {
         onNodeWithText("Connect Second").assertIsFocused()
     }
 
-    /** A dialog's scrim keeps a screen reader from what lies under it: the host's covered state hides the content. */
+    /** Turned off as openers while one of them has focus: the overlay gives focus to the screen, not back to it. */
+    @Test
+    fun aFocusedControlThatIsNoOpenerAnyMoreGetsNoFocusBack() = runComposeUiTest {
+        navigationOpens = true
+        screen()
+        onNodeWithText("Navigation").requestFocus()
+        navigationOpens = false
+        waitForIdle()
+        dialog = true
+        waitForIdle()
+        dialog = false
+        waitForIdle()
+        onNodeWithText("Disconnect First").assertIsFocused()
+    }
+
+    /** A control that becomes an opener while it has focus is one at once. */
+    @Test
+    fun aFocusedControlThatBecomesAnOpenerGetsFocusBack() = runComposeUiTest {
+        screen()
+        onNodeWithText("Navigation").requestFocus()
+        navigationOpens = true
+        waitForIdle()
+        dialog = true
+        waitForIdle()
+        dialog = false
+        waitForIdle()
+        onNodeWithText("Navigation").assertIsFocused()
+    }
+
+    /** A chip keyed by its value, whose menu picks another: focus goes back to the chip, not to the fallback. */
+    @Test
+    fun anOpenerWhoseKeyFollowsTheValuePickedGetsFocusBack() = runComposeUiTest {
+        var sort by mutableStateOf("Title")
+        setContent {
+            TestApp(Modifier.size(600.dp, 400.dp), dialog = dialog, dialogContent = { Button("Year") }) {
+                val screen = remember { ScreenFocus { !dialog } }
+                Box(screen.modifier.focusGate(screen.onView)) {
+                    CompositionLocalProvider(LocalScreenFocus provides screen) {
+                        val memory = rememberFocusMemory()
+                        Column {
+                            Button("Shuffle", modifier = Modifier.rememberFocus(memory, "shuffle"))
+                            Button("Sort: $sort", modifier = Modifier.rememberFocus(memory, "sort:$sort"))
+                        }
+                        RestoreFocus(memory, ready = true, fallback = "shuffle")
+                    }
+                }
+            }
+        }
+        onNodeWithText("Sort: Title").requestFocus()
+        dialog = true
+        waitForIdle()
+        onNodeWithText("Year").assertIsFocused()
+        sort = "Year"
+        dialog = false
+        waitForIdle()
+        onNodeWithText("Sort: Year").assertIsFocused()
+    }
+
+    /**
+     * Another screen takes the place of the one a dialog opened over, on the same node: with no opener, focus goes to the
+     * screen now there, not to the navigation.
+     */
+    @Test
+    fun aScreenSwappedInPlaceUnderADialogTakesFocusAsItCloses() = runComposeUiTest {
+        var route by mutableStateOf("A")
+        setContent {
+            TestApp(Modifier.size(600.dp, 400.dp), dialog = dialog, dialogContent = { Button("Cancel") }) {
+                Row {
+                    CompositionLocalProvider(LocalOverlayOpeners provides false) { Button("Navigation") }
+                    val screen = remember(route) { ScreenFocus { true } }
+                    Box(screen.modifier.focusGate(screen.onView)) {
+                        CompositionLocalProvider(LocalScreenFocus provides screen) { key(route) { Button("Card $route") } }
+                    }
+                }
+            }
+        }
+        onNodeWithText("Navigation").requestFocus()
+        dialog = true
+        waitForIdle()
+        route = "B"
+        waitForIdle()
+        dialog = false
+        waitForIdle()
+        onNodeWithText("Card B").assertIsFocused()
+    }
+
+    /** A dialog's scrim keeps a screen reader from what lies under it: the open layer hides the content. */
     @Test
     fun whileADialogCoversTheContentAScreenReaderReachesOnlyTheDialog() = runComposeUiTest {
         screen()
@@ -129,7 +215,7 @@ class OverlayFocusTest {
     @Test
     fun focusGivenBackToAnOpenerGoneWithItsScreenEntersTheScreenOnView() = runComposeUiTest {
         var top by mutableStateOf("Video Playback")
-        var opener: FocusOpener? = null
+        var opener: FocusPlace? = null
         setContent {
             TestApp(Modifier.size(600.dp, 400.dp)) {
                 val host = LocalFocusHost.current
@@ -138,13 +224,13 @@ class OverlayFocusTest {
                         // As an app's navigation gives Right back to the element focus left the screen from.
                         Button("Navigation", modifier = Modifier.onPreviewKeyEvent { event ->
                             val back = opener
-                            if (event.type != KeyEventType.KeyDown || event.key != Key.DirectionRight || host == null || back == null) return@onPreviewKeyEvent false
+                            if (event.type != KeyEventType.KeyDown || event.key != Key.DirectionRight || back == null) return@onPreviewKeyEvent false
                             opener = null
-                            host.closed(back, held = true)
+                            back.returnFocus()
                             true
                         })
                     }
-                    Box(Modifier.fillMaxSize().focusProperties { onExit = { opener = host?.opener() } }.focusGroup()) {
+                    Box(Modifier.fillMaxSize().focusProperties { onExit = { opener = host?.focusedPlace() } }.focusGroup()) {
                         key(top) {
                             val screen = remember { ScreenFocus { true } }
                             Box(Modifier.fillMaxSize().then(screen.modifier).focusGate { true }) {
@@ -177,34 +263,6 @@ class OverlayFocusTest {
         onRoot().performKeyInput { pressKey(Key.DirectionRight) }
         waitForIdle()
         onNodeWithText("Line").assertIsFocused()
-    }
-
-    /**
-     * The app given a host in place of its last one while the navigation has focus (no overlay drawn in a [FocusLayer]):
-     * the last overlay closing without focus leaves it on the navigation, as the content still has focus.
-     */
-    @Test
-    fun aCloseWithoutFocusAfterTheHostIsReplacedLeavesFocusInTheContent() = runComposeUiTest {
-        var generation by mutableStateOf(0)
-        lateinit var host: FocusHost
-        setContent {
-            host = remember(generation) { FocusHost(covered = { false }) }
-            FocusHostBox(host, Modifier.size(600.dp, 400.dp)) {
-                Row {
-                    CompositionLocalProvider(LocalOverlayOpeners provides false) { Button("Navigation") }
-                    val screen = remember { ScreenFocus { true } }
-                    Box(Modifier.fillMaxSize().then(screen.modifier).focusGate { true }) {
-                        CompositionLocalProvider(LocalScreenFocus provides screen) { Button("Row") }
-                    }
-                }
-            }
-        }
-        onNodeWithText("Navigation").requestFocus()
-        generation = 1
-        waitForIdle()
-        runOnIdle { host.closed(null, held = false) }
-        waitForIdle()
-        onNodeWithText("Navigation").assertIsFocused()
     }
 
     /**

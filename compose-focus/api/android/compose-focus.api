@@ -5,7 +5,7 @@ public final class dev/edde746/focus/ArrowKeyFocusKt {
 public final class dev/edde746/focus/ComposableSingletons$OverlayFocusKt {
 	public static final field INSTANCE Ldev/edde746/focus/ComposableSingletons$OverlayFocusKt;
 	public fun <init> ()V
-	public final fun getLambda$710343175$dev_edde746_compose_focus ()Lkotlin/jvm/functions/Function2;
+	public final fun getLambda$555555931$dev_edde746_compose_focus ()Lkotlin/jvm/functions/Function2;
 }
 
 public final class dev/edde746/focus/FocusHomeKt {
@@ -16,11 +16,9 @@ public final class dev/edde746/focus/FocusHomeKt {
 
 public final class dev/edde746/focus/FocusHost {
 	public static final field $stable I
-	public fun <init> (Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;)V
-	public synthetic fun <init> (Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun closed (Ldev/edde746/focus/FocusOpener;Z)V
 	public final fun endHandOff (Ljava/lang/Object;)V
-	public final fun opener ()Ldev/edde746/focus/FocusOpener;
+	public final fun focusedPlace ()Ldev/edde746/focus/FocusPlace;
+	public final fun isOverlayOpen ()Z
 	public final fun startHandOff (Ljava/lang/Object;)V
 }
 
@@ -37,17 +35,20 @@ public final class dev/edde746/focus/FocusKt {
 	public static final fun focusRing (Landroidx/compose/ui/Modifier;Landroidx/compose/ui/graphics/Shape;Z)Landroidx/compose/ui/Modifier;
 	public static synthetic fun focusRing$default (Landroidx/compose/ui/Modifier;Landroidx/compose/ui/graphics/Shape;ILjava/lang/Object;)Landroidx/compose/ui/Modifier;
 	public static final fun getLocalFocusLook ()Landroidx/compose/runtime/ProvidableCompositionLocal;
-	public static final fun getLocalFocusRingColor ()Landroidx/compose/runtime/ProvidableCompositionLocal;
 	public static final fun rememberFocus (Landroidx/compose/ui/Modifier;Ldev/edde746/focus/FocusMemory;Ljava/lang/String;Landroidx/compose/ui/focus/FocusRequester;)Landroidx/compose/ui/Modifier;
 	public static synthetic fun rememberFocus$default (Landroidx/compose/ui/Modifier;Ldev/edde746/focus/FocusMemory;Ljava/lang/String;Landroidx/compose/ui/focus/FocusRequester;ILjava/lang/Object;)Landroidx/compose/ui/Modifier;
 	public static final fun rememberFocusMemory (Landroidx/compose/runtime/Composer;I)Ldev/edde746/focus/FocusMemory;
 }
 
+public final class dev/edde746/focus/FocusLayerState {
+	public static final field $stable I
+	public final fun getHasFocus ()Z
+}
+
 public final class dev/edde746/focus/FocusLook {
 	public static final field $stable I
-	public fun <init> ()V
-	public synthetic fun <init> (FFFLandroidx/compose/runtime/CompositionLocal;JZILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (FFFLandroidx/compose/runtime/CompositionLocal;JZLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Landroidx/compose/runtime/CompositionLocal;FFFJZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Landroidx/compose/runtime/CompositionLocal;FFFJZLkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAnimate ()Z
 	public final fun getArtworkScale ()F
@@ -72,8 +73,9 @@ public final class dev/edde746/focus/FocusMemory {
 	public static synthetic fun restore$default (Ldev/edde746/focus/FocusMemory;Ljava/lang/String;ILjava/lang/Object;)Z
 }
 
-public final class dev/edde746/focus/FocusOpener {
+public final class dev/edde746/focus/FocusPlace {
 	public static final field $stable I
+	public final fun returnFocus ()V
 }
 
 public final class dev/edde746/focus/FocusVisibility {
@@ -106,7 +108,7 @@ public final class dev/edde746/focus/KeyboardFocusKt {
 	public static final fun OnTextChange (Landroidx/compose/foundation/text/input/TextFieldState;Lkotlin/jvm/functions/Function1;Landroidx/compose/runtime/Composer;I)V
 	public static final fun getLocalFocusVisibility ()Landroidx/compose/runtime/ProvidableCompositionLocal;
 	public static final fun getLocalSoftKeyboardShown ()Landroidx/compose/runtime/ProvidableCompositionLocal;
-	public static final fun inViewAboveKeyboard (Landroidx/compose/ui/Modifier;ILandroidx/compose/runtime/Composer;II)Landroidx/compose/ui/Modifier;
+	public static final fun inViewAboveKeyboard (Landroidx/compose/ui/Modifier;Landroidx/compose/foundation/layout/WindowInsets;Landroidx/compose/runtime/Composer;II)Landroidx/compose/ui/Modifier;
 	public static final fun isFocusVisible (Landroidx/compose/runtime/Composer;I)Z
 	public static final fun ownsArrows (Landroidx/compose/ui/Modifier;Lkotlin/jvm/functions/Function1;Landroidx/compose/runtime/Composer;I)Landroidx/compose/ui/Modifier;
 	public static final fun rememberKeyboardOnSelect (ZLandroidx/compose/runtime/Composer;II)Ldev/edde746/focus/KeyboardOnSelect;
@@ -124,11 +126,13 @@ public final class dev/edde746/focus/KeyboardOnSelect {
 }
 
 public final class dev/edde746/focus/OverlayFocusKt {
-	public static final fun FocusHostBox (Ldev/edde746/focus/FocusHost;Landroidx/compose/ui/Modifier;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;II)V
-	public static final fun FocusLayer (ZLkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;I)V
+	public static final fun FocusHostBox (Landroidx/compose/ui/Modifier;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;II)V
+	public static final fun FocusLayer (Ldev/edde746/focus/FocusLayerState;Landroidx/compose/ui/Modifier;Lkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;II)V
+	public static final fun FocusLayer (ZLandroidx/compose/ui/Modifier;ZLandroidx/compose/ui/focus/FocusRequester;Lkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;II)V
 	public static final fun getLocalFocusHost ()Landroidx/compose/runtime/ProvidableCompositionLocal;
 	public static final fun getLocalOverlayOpeners ()Landroidx/compose/runtime/ProvidableCompositionLocal;
 	public static final fun overlayOpener (Landroidx/compose/ui/Modifier;)Landroidx/compose/ui/Modifier;
+	public static final fun rememberFocusLayerState (ZZLandroidx/compose/ui/focus/FocusRequester;Landroidx/compose/runtime/Composer;II)Ldev/edde746/focus/FocusLayerState;
 }
 
 public final class dev/edde746/focus/PrimaryInput : java/lang/Enum {

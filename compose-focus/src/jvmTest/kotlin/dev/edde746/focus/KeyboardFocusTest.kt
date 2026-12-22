@@ -1,18 +1,32 @@
 package dev.edde746.focus
 
+import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.FocusInteraction
+import androidx.compose.foundation.interaction.Interaction
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -35,12 +49,14 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.launch
 
 /**
  * Focus shows from a key that moves through the app by focus until a press of the mouse or a touch (or, with the cursor
@@ -49,7 +65,7 @@ import kotlin.test.assertTrue
  */
 @OptIn(ExperimentalTestApi::class)
 class KeyboardFocusTest {
-    private val visibility = FocusVisibility(initial = false)
+    private var visibility by mutableStateOf(FocusVisibility(initial = false))
     private lateinit var keyboard: KeyboardOnSelect
     private val first = FocusRequester()
     private val video = FocusRequester()
@@ -150,6 +166,97 @@ class KeyboardFocusTest {
         onRoot().performKeyInput { pressKey(Key.DirectionDown) }
         onNodeWithText("First").performMouseInput { click() }
         runOnIdle { assertFalse(visibility.visible) }
+    }
+
+    /** On Android TV the system makes up pointer input from the remote: it doesn't hide focus. */
+    @Test
+    fun onAndroidTvAPointerPressLeavesFocusShowing() = runComposeUiTest {
+        app(tv = true, android = true)
+        onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        onNodeWithText("First").performMouseInput { click() }
+        runOnIdle { assertTrue(visibility.visible) }
+    }
+
+    /** The app's [FocusVisibility] replaced (a new form factor's) while an element that owns the arrows has focus. */
+    @Test
+    fun anElementOwnsTheArrowsAlsoForAFocusVisibilityReplacedMeanwhile() = runComposeUiTest {
+        app()
+        runOnIdle { video.requestFocus() }
+        visibility = FocusVisibility(initial = false)
+        waitForIdle()
+        onRoot().performKeyInput { pressKey(Key.DirectionLeft) }
+        assertFalse(visibility.visible)
+    }
+
+    /** The theme's focus layer follows the [FocusVisibility] provided now, not the one the element was composed with. */
+    @Test
+    fun theIndicationFollowsAReplacedFocusVisibility() = runComposeUiTest {
+        val shown = mutableListOf<Interaction>()
+        val theme = object : IndicationNodeFactory {
+            override fun create(interactionSource: InteractionSource) = object : Modifier.Node() {
+                override fun onAttach() {
+                    coroutineScope.launch { interactionSource.interactions.collect { shown += it } }
+                }
+            }
+
+            override fun equals(other: Any?) = other === this
+
+            override fun hashCode() = 0
+        }
+        val source = MutableInteractionSource()
+        val element = FocusRequester()
+        setContent {
+            CompositionLocalProvider(LocalFocusVisibility provides visibility) {
+                Box(Modifier.size(40.dp).indication(source, remember { FocusVisibleIndication(theme) }).focusRequester(element).focusable(interactionSource = source))
+            }
+        }
+        runOnIdle { element.requestFocus() }
+        runOnIdle { assertEquals(emptyList(), shown) }
+        visibility = FocusVisibility(initial = true)
+        waitForIdle()
+        runOnIdle { assertTrue(shown.single() is FocusInteraction.Focus) }
+        visibility.visible = false
+        waitForIdle()
+        runOnIdle { assertTrue(shown.last() is FocusInteraction.Unfocus) }
+    }
+
+    /** The keyboard coming up over a focused field: the field is scrolled above it, and not composed again for it. */
+    @Test
+    fun aFocusedFieldStaysAboveTheKeyboardWithoutComposingAgain() = runComposeUiTest {
+        var height by mutableIntStateOf(0)
+        val keyboard = object : WindowInsets {
+            override fun getLeft(density: Density, layoutDirection: LayoutDirection) = 0
+            override fun getTop(density: Density) = 0
+            override fun getRight(density: Density, layoutDirection: LayoutDirection) = 0
+            override fun getBottom(density: Density) = height
+        }
+        var compositions = 0
+        setContent {
+            Box(Modifier.size(300.dp).windowInsetsPadding(keyboard)) {
+                Column(Modifier.fillMaxSize().testTag("page").verticalScroll(rememberScrollState())) {
+                    Box(Modifier.size(300.dp, 200.dp))
+                    KeyboardField(keyboard) { compositions++ }
+                    Box(Modifier.size(300.dp, 200.dp))
+                }
+            }
+        }
+        onNodeWithTag("field").requestFocus()
+        waitForIdle()
+        val before = compositions
+        for (step in 1..5) {
+            height = step * 30
+            waitForIdle()
+        }
+        assertEquals(before, compositions)
+        val field = onNodeWithTag("field").fetchSemanticsNode().boundsInRoot
+        val page = onNodeWithTag("page").fetchSemanticsNode().boundsInRoot
+        assertTrue(field.height > 0f && field.bottom <= page.bottom, "$field isn't above the keyboard, in $page")
+    }
+
+    @Composable
+    private fun KeyboardField(keyboard: WindowInsets, onCompose: () -> Unit) {
+        SideEffect(onCompose)
+        BasicTextField(rememberTextFieldState("Text"), Modifier.size(300.dp, 40.dp).inViewAboveKeyboard(keyboard).testTag("field"))
     }
 
     /** Without the cursor hidden, a mouse that only moves leaves focus showing. */
@@ -304,6 +411,23 @@ class KeyboardFocusTest {
         runOnIdle { assertFalse(keyboard.readOnly) }
     }
 
+    /** On Android the on-screen keyboard would take the remote's keys: the field waits for Select. */
+    @Test
+    fun onAndroidARemotesFieldWaitsForSelect() = runComposeUiTest {
+        setContent {
+            CompositionLocalProvider(LocalDesktopApp provides false) {
+                Remote {
+                    keyboard = rememberKeyboardOnSelect()
+                    BasicTextField(rememberTextFieldState("Text"), Modifier.then(keyboard.modifier).testTag("field"), readOnly = keyboard.readOnly)
+                }
+            }
+        }
+        onNodeWithTag("field").requestFocus()
+        runOnIdle { assertTrue(keyboard.readOnly) }
+        onNodeWithTag("field").performKeyInput { pressKey(Key.DirectionCenter) }
+        runOnIdle { assertFalse(keyboard.readOnly) }
+    }
+
     @Test
     fun theArrowsMoveASliderATwentiethOfItsRangeAPressClamped() = runComposeUiTest {
         var value by mutableFloatStateOf(0.5f)
@@ -337,9 +461,14 @@ class KeyboardFocusTest {
      * A button and a video (an element that takes focus itself and owns Left and Right, and Up and Down while
      * [ownsVertical]) under [trackFocusVisibility].
      */
-    private fun ComposeUiTest.app(tv: Boolean = false, ownsVertical: Boolean = true, hiddenCursor: PointerIcon? = null) {
+    private fun ComposeUiTest.app(
+        tv: Boolean = false,
+        ownsVertical: Boolean = true,
+        hiddenCursor: PointerIcon? = null,
+        android: Boolean = false,
+    ) {
         setContent {
-            CompositionLocalProvider(LocalFocusVisibility provides visibility) {
+            CompositionLocalProvider(LocalFocusVisibility provides visibility, LocalDesktopApp provides !android) {
                 Column(Modifier.size(400.dp).trackFocusVisibility(visibility, tv, hiddenCursor)) {
                     Button("First", { clicks++ }, Modifier.focusRequester(first))
                     Box(
