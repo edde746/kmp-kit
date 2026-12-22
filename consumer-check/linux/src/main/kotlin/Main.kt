@@ -17,6 +17,9 @@ private object NoSecretService : SecretStore {
 }
 
 fun main() = runBlocking {
+    // The feature brings dbus-java and its unix socket transport.
+    Class.forName("org.freedesktop.dbus.connections.impl.DBusConnection")
+    Class.forName("org.freedesktop.dbus.transport.jre.NativeTransportProvider")
     val folder = Files.createTempDirectory("consumer-secrets")
     val store = LinuxSecretStore(NoSecretService, folder.resolve("secrets.properties"), log = { _, _, _, _ -> })
     store.put("session", "token".encodeToByteArray())

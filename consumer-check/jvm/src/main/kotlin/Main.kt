@@ -10,9 +10,8 @@ fun main() {
     check(T.items(1) == "1 item") { T.items(1) }
     check(T.items(2) == "2 items") { T.items(2) }
     check(T.locale == "en")
-    // desktop-platform's linux feature brings dbus-java and its unix socket transport.
-    Class.forName("org.freedesktop.dbus.connections.impl.DBusConnection")
-    Class.forName("org.freedesktop.dbus.transport.jre.NativeTransportProvider")
+    // Only desktop-platform's linux feature brings dbus-java.
+    check(runCatching { Class.forName("org.freedesktop.dbus.connections.impl.DBusConnection") }.isFailure)
     // The libraries' classes load from the published jars.
     val classes = listOf(DisplayAwake::class, FocusMemory::class).joinToString("; ") { it.simpleName.orEmpty() }
     println("strings ok; ${TrackerService.TRAKT.id}; $classes")

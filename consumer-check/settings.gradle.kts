@@ -1,8 +1,8 @@
 // A consumer of the libraries as published, before a release: every dev.edde746 module and the strings plugin come
 // from the Maven repository -PkitRepo names (`./gradlew publishToMavenLocal -Dmaven.repo.local=<it>` fills it), the
 // rest from Maven Central and Google. `../gradlew -p consumer-check build -PkitRepo=<it>` compiles, tests and runs:
-// - jvm: a desktop JVM app on desktop-platform, trackers and compose-focus, with one strings locale and
-//   plurals;
+// - jvm: a desktop JVM app on desktop-platform (without its linux feature), trackers and compose-focus, with one strings
+//   locale and plurals;
 // - linux: desktop-platform's linux feature alone, its Linux secret store and media controls made at run time;
 // - kmp: a Kotlin Multiplatform library in strict explicit API mode on trackers for the JVM and every Apple target
 //   (macOS only), with two locales;
