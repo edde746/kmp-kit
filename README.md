@@ -4,10 +4,10 @@ Kotlin libraries for media apps on Android, the desktop JVM and Apple platforms,
 
 | Library | Coordinates | What it is |
 |---|---|---|
-| `desktop-platform/` | `dev.edde746:desktop-platform:0.4.2` | Windows and Linux (Wayland) system services for JVM desktop apps, over the JDK's FFM API and D-Bus, on a window's native handles and without AWT: media controls (SMTC, MPRIS), secret stores, keeping the display awake, display changes, single instance, Discord IPC and presence, file dialogs ([below](#desktop-platform)) |
-| `trackers/` | `dev.edde746:trackers:0.4.2` | Trakt, Simkl, MyAnimeList, AniList and MDBList API clients for Kotlin Multiplatform (Android, JVM, iOS, macOS, tvOS); setup in [trackers/README.md](trackers/README.md) |
-| `compose-focus/` | `dev.edde746:compose-focus:0.4.2` | D-pad, remote and keyboard focus for Compose Multiplatform on Android and the desktop JVM; setup in [compose-focus/README.md](compose-focus/README.md) |
-| `strings-gradle-plugin/` | plugin `dev.edde746.strings` `0.4.2` (`dev.edde746:strings-gradle-plugin:0.4.2`) | Gradle plugin that generates Kotlin string accessors, with CLDR plural rules, from `<locale>.i18n.json` files ([below](#strings)) |
+| `desktop-platform/` | `dev.edde746:desktop-platform:0.5.0` | Windows and Linux (Wayland) system services for JVM desktop apps, over the JDK's FFM API and D-Bus, on a window's native handles and without AWT: media controls (SMTC, MPRIS), secret stores, keeping the display awake, display changes, single instance, Discord IPC and presence, file dialogs ([below](#desktop-platform)) |
+| `trackers/` | `dev.edde746:trackers:0.5.0` | Trakt, Simkl, MyAnimeList, AniList and MDBList API clients for Kotlin Multiplatform (Android, JVM, iOS, macOS, tvOS); setup in [trackers/README.md](trackers/README.md) |
+| `compose-focus/` | `dev.edde746:compose-focus:0.5.0` | D-pad, remote and keyboard focus for Compose Multiplatform on Android and the desktop JVM; setup in [compose-focus/README.md](compose-focus/README.md) |
+| `strings-gradle-plugin/` | plugin `dev.edde746.strings` `0.5.0` (`dev.edde746:strings-gradle-plugin:0.5.0`) | Gradle plugin that generates Kotlin string accessors, with CLDR plural rules, from `<locale>.i18n.json` files ([below](#strings)) |
 
 The coordinates resolve from the Maven repository https://maven.edde746.dev/ ([edde746/maven](https://github.com/edde746/maven)).
 
@@ -30,7 +30,7 @@ The coordinates resolve from the Maven repository https://maven.edde746.dev/ ([e
   controls (MPRIS), the screen saver inhibition and the file chooser portal need dbus-java 5.2: depend on the library's
   `linux` feature, which brings `dbus-java-core` and
   `dbus-java-transport-native-unixsocket` (the POM lists both as optional):
-  `implementation("dev.edde746:desktop-platform:0.4.2") { capabilities { requireCapability("dev.edde746:desktop-platform-linux") } }`.
+  `implementation("dev.edde746:desktop-platform:0.5.0") { capabilities { requireCapability("dev.edde746:desktop-platform-linux") } }`.
   A Windows-only build depends on it plainly and ships without dbus-java; the Linux classes' constructors name what is
   missing.
 - **Maven or other non-Gradle JVM builds** don't read Gradle's module metadata, so they name the JVM artifact of a
@@ -54,7 +54,7 @@ dependencyResolutionManagement {
 
 // build.gradle.kts
 dependencies {
-    implementation("dev.edde746:trackers:0.4.2")
+    implementation("dev.edde746:trackers:0.5.0")
 }
 ```
 
@@ -121,7 +121,7 @@ pluginManagement {
 // build.gradle.kts of a Kotlin Multiplatform, Kotlin JVM or Android module
 plugins {
     kotlin("multiplatform") version "2.4.21"
-    id("dev.edde746.strings") version "0.4.2"
+    id("dev.edde746.strings") version "0.5.0"
 }
 
 strings {
