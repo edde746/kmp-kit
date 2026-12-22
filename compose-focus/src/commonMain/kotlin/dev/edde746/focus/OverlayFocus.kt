@@ -432,6 +432,8 @@ internal class OpenerNode :
     private var anchor: ScreenAnchorNode? = null
 
     val screen: ScreenFocus? get() = anchor?.screen
+    val layer: FocusLayerState? get() = currentValueOf(LocalFocusLayer)
+    val isOpener: Boolean get() = host != null
 
     /** The lazy list item the control is in: its row. */
     private var item: PinnableContainer? = null
@@ -491,7 +493,7 @@ internal class OpenerNode :
         this.host = null
     }
 
-    fun currentPlace(): ControlPlace? = if (isAttached) ControlPlace(screen, item, requireLayoutCoordinates().boundsInRoot()) else null
+    fun currentPlace(): ControlPlace? = if (isAttached) ControlPlace(screen, layer, item, requireLayoutCoordinates().boundsInRoot()) else null
 
     /** Focus to the control; false once it has left, or while it is disabled. */
     fun takeFocus(): Boolean = isAttached && requestFocus()
@@ -507,17 +509,24 @@ internal class OpenerNode :
     }
 }
 
-/** A control's screen, lazy list item (its row) and bounds in the root (pixels). */
-internal class ControlPlace(private val screen: ScreenFocus?, private val item: PinnableContainer?, private val bounds: Rect) {
+/** A control's screen, overlay, lazy list item (its row) and bounds in the root (pixels). */
+internal class ControlPlace(
+    private val screen: ScreenFocus?,
+    private val layer: FocusLayerState?,
+    private val item: PinnableContainer?,
+    private val bounds: Rect,
+) {
     /**
-     * Focus to the control nearest this place on its screen, one in the same row first: what replaced the control can
-     * move the row too.
+     * Focus to the opener nearest this place on its screen and in its overlay, one in the same row first: what replaced
+     * the control can move the row too.
      */
     fun nearest(): OpenerNode? {
         val anchor = screen?.anchor ?: return null
         val candidates = ArrayList<Pair<OpenerNode, Float>>()
         anchor.traverseDescendants(OpenerKey) { node ->
-            if (node is OpenerNode && node.screen === screen) node.distanceTo(bounds)?.let { candidates += node to it }
+            if (node is OpenerNode && node.isOpener && node.screen === screen && node.layer === layer) {
+                node.distanceTo(bounds)?.let { candidates += node to it }
+            }
             TraverseDescendantsAction.ContinueTraversal
         }
         candidates.sortWith(compareBy({ (node, _) -> !node.isIn(item) }, { (_, distance) -> distance }))

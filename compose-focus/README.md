@@ -43,8 +43,9 @@ CompositionLocalProvider(
 ## Overlays
 
 Draw every overlay in a `FocusLayer`. As it opens, the element that has focus is its opener; as it closes, focus goes
-back there or, once the opener is gone, to the control nearest its place, else to its screen's fallback. Back, the scrim
-and the animations stay the app's.
+back there. Once the opener is gone, focus goes to the control nearest its place, else to its screen's fallback. A
+control in the same lazy list item (its row) comes before a nearer one elsewhere; one in another overlay, or with
+`LocalOverlayOpeners` false, is left out. Back, the scrim and the animations stay the app's.
 
 | | `modal = true` | `modal = false` |
 |---|---|---|

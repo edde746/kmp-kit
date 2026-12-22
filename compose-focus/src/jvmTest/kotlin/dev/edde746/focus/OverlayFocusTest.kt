@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -124,6 +125,65 @@ class OverlayFocusTest {
             waitForIdle()
             onNodeWithText(taker).assertIsFocused()
         }
+    }
+
+    /**
+     * A page drawn in the screen's content, whose button opens a dialog and goes: focus stays in the page, not on the
+     * screen's button under it, which is nearer.
+     */
+    @Test
+    fun anOpenerGoneFromAPageInTheContentLeavesFocusInThePage() = runComposeUiTest {
+        var deleted by mutableStateOf(false)
+        setContent {
+            TestApp(Modifier.size(600.dp, 400.dp), dialog = dialog, dialogContent = { Button("Cancel") }) {
+                val screen = remember { ScreenFocus { true } }
+                Box(Modifier.fillMaxSize().then(screen.modifier).focusGate { true }) {
+                    CompositionLocalProvider(LocalScreenFocus provides screen) {
+                        Button("Under", modifier = Modifier.offset(y = 200.dp))
+                        FocusLayer(modal = true, Modifier.fillMaxSize()) {
+                            Box(Modifier.fillMaxSize()) {
+                                Button("Save")
+                                if (!deleted) Button("Delete", modifier = Modifier.offset(y = 200.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        onNodeWithText("Delete").requestFocus()
+        dialog = true
+        waitForIdle()
+        onNodeWithText("Cancel").assertIsFocused()
+        deleted = true
+        waitForIdle()
+        dialog = false
+        waitForIdle()
+        onNodeWithText("Save").assertIsFocused()
+    }
+
+    /** A sidebar in the screen, no opener, nearer to the card that went than the row's other card is. */
+    @Test
+    fun anOpenerGoneBesideASidebarGivesFocusToTheRowsOtherCard() = runComposeUiTest {
+        var cards by mutableStateOf(listOf("A", "B"))
+        setContent {
+            TestApp(Modifier.size(600.dp, 400.dp), dialog = dialog, dialogContent = { Button("Cancel") }) {
+                val screen = remember { ScreenFocus { true } }
+                Box(Modifier.fillMaxSize().then(screen.modifier).focusGate { true }) {
+                    CompositionLocalProvider(LocalScreenFocus provides screen) {
+                        CompositionLocalProvider(LocalOverlayOpeners provides false) { Button("Sidebar") }
+                        for (card in cards) key(card) { Button(card, modifier = Modifier.offset(x = if (card == "A") 80.dp else 400.dp)) }
+                    }
+                }
+            }
+        }
+        onNodeWithText("A").requestFocus()
+        dialog = true
+        waitForIdle()
+        cards = listOf("B")
+        waitForIdle()
+        dialog = false
+        waitForIdle()
+        onNodeWithText("B").assertIsFocused()
     }
 
     /** Turned off as openers while one of them has focus: the overlay gives focus to the screen, not back to it. */
