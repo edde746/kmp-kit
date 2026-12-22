@@ -64,6 +64,7 @@ internal class MprisControls(
     private val raise: () -> Unit,
     dispatcher: Executor,
     private val log: DesktopLog,
+    private val nanoTime: () -> Long = System::nanoTime,
 ) : MediaSession {
     private val busName = "org.mpris.MediaPlayer2.$appId"
     private val trackPath = "/" + appId.split('.').joinToString("/") { it.replace(Regex("[^A-Za-z0-9_]"), "_") } + "/track"
@@ -76,62 +77,76 @@ internal class MprisControls(
     private var ownedName: String? = null
     private var failed = false
     private var track = 0
-    private val artwork = MprisArtwork(MprisArtwork.runtimeDirectory(System.getenv()), Path.of(System.getProperty("java.io.tmpdir")), appId)
+    private val artwork = MprisArtwork(MprisArtwork.runtimeDirectory(System.getenv()) ?: Path.of(System.getProperty("java.io.tmpdir")), appId)
     private var artworkFetch: Job? = null
 
-    /** The artwork URL [artUri] is (or will be, once loaded) the file of; the mpris thread's. */
-    private var artworkSource: String? = null
-
-    /** The `file://` URI of the artwork's private file, once loaded; read by the bus's threads. */
-    @Volatile private var artUri: String? = null
-
-    /** What the controls show, read by the bus's threads. */
+    /** What the controls show: written on the mpris thread, read by the bus's. */
     @Volatile private var shown: Shown? = null
 
-    /** What the controls show, and the [playback] its commands belong to ([MediaCommands.attach]). */
-    private class Shown(val state: MediaState, val trackId: DBusPath, val atNanos: Long, val playback: Long) {
-        /** The position now: [MediaState.positionSeconds] advanced at its rate while it plays. */
-        fun positionMicros(): Long {
-            val np = state
-            val elapsed = if (np.status == PlaybackStatus.PLAYING) (System.nanoTime() - atNanos) / 1e9 * np.rate else 0.0
-            val position = np.positionSeconds + elapsed
-            val capped = if (np.durationSeconds > 0) position.coerceAtMost(np.durationSeconds) else position
-            return (capped.coerceAtLeast(0.0) * 1e6).roundToLong()
+    /**
+     * What the controls show since [atNanos].
+     *
+     * @param playback the playback its commands belong to ([MediaCommands.attach]).
+     * @param heardMicros where the clients had the position at [atNanos]: they learn it from Seeked alone, and advance
+     *   it at the published rate while the published status is "Playing" (a stall too).
+     * @param artUri the `file://` URI of the artwork's private file, once loaded.
+     */
+    private data class Shown(
+        val state: MediaState,
+        val trackId: DBusPath,
+        val atNanos: Long,
+        val playback: Long,
+        val heardMicros: Double,
+        val artUri: String?,
+    ) {
+        /** Where the playback is at [nanos]. */
+        fun positionMicros(nanos: Long): Double = advanced(state.positionSeconds * 1e6, state.status == PlaybackStatus.PLAYING, nanos)
+
+        /** Where the clients have it at [nanos]. */
+        fun heardMicros(nanos: Long): Double = advanced(heardMicros, state.playing, nanos)
+
+        private fun advanced(micros: Double, advances: Boolean, nanos: Long): Double {
+            val now = if (advances) micros + (nanos - atNanos) / 1e3 * state.rate else micros
+            return (if (state.durationSeconds > 0) now.coerceAtMost(state.durationSeconds * 1e6) else now).coerceAtLeast(0.0)
         }
     }
 
-    override fun show(state: MediaState, onCommand: (MediaCommand) -> Unit) {
-        val show = commands.attach(onCommand) ?: return
-        val at = System.nanoTime()
+    override fun show(state: MediaState, onCommand: (MediaCommand) -> Unit) = commands.attach(onCommand) { playback ->
+        val at = nanoTime()
         post {
-            if (!commands.publishes(show)) return@post // a hide, a close or a later show came since
+            val bus = connection ?: connect() ?: return@post
             val previous = shown
             val sameTrack = previous != null && previous.state.sameTrack(state)
-            val trackId = if (sameTrack) previous.trackId else DBusPath("$trackPath/${++track}")
-            val next = Shown(state, trackId, at, show.playback)
+            val sameArtwork = previous != null && previous.state.artworkUrl == state.artworkUrl
+            val arrived = Shown(
+                state = state,
+                trackId = if (sameTrack) previous.trackId else DBusPath("$trackPath/${++track}"),
+                atNanos = at,
+                playback = playback,
+                heardMicros = 0.0, // the spec: clients take a new track to start at 0
+                artUri = if (sameArtwork) previous.artUri else null,
+            )
+            val position = arrived.positionMicros(at)
+            val heard = if (sameTrack) previous.heardMicros(at) else 0.0
+            val jumped = abs(position - heard) > DRIFT_MICROS
+            // A new player's clients read the position with everything else.
+            val next = arrived.copy(heardMicros = if (jumped || ownedName == null) position else heard)
             shown = next
-            loadArtwork(state.artworkUrl)
-            val bus = connection ?: connect() ?: return@post
+            if (!sameArtwork) loadArtwork(state.artworkUrl)
             if (ownedName == null) {
                 bus.exportObject(OBJECT_PATH, Exported())
                 ownedName = requestName(bus)
-                return@post // a new player: clients read everything
+                return@post
             }
-            val changed = playerProperties(next).filter { (name, value) -> previous == null || playerProperties(previous)[name] != value }
-            if (changed.isNotEmpty()) bus.sendMessage(Properties.PropertiesChanged(OBJECT_PATH, PLAYER, changed, emptyList()))
-            // A seek, or a stall the controls should hear of: they extrapolate the position themselves otherwise.
-            if (previous != null && sameTrack && abs(state.positionSeconds * 1e6 - previous.positionMicros()) > DRIFT_MICROS) {
-                bus.sendMessage(MprisPlayer.Seeked(OBJECT_PATH, next.positionMicros()))
-            }
+            publishChanges(bus, previous, next)
+            if (jumped) bus.sendMessage(MprisPlayer.Seeked(OBJECT_PATH, next.positionMicros(nanoTime()).roundToLong()))
         }
     }
 
-    override fun hide() {
-        val token = commands.detach()
+    override fun hide() = commands.detach { token ->
         post {
-            if (!commands.hides(token)) return@post // a show or close came since
+            if (!commands.hides(token)) return@post
             shown = null
-            loadArtwork(null)
             val bus = connection ?: return@post
             ownedName?.let { name ->
                 try {
@@ -142,6 +157,7 @@ internal class MprisControls(
             }
             ownedName = null
             bus.unExportObject(OBJECT_PATH)
+            loadArtwork(null)
         }
     }
 
@@ -185,26 +201,30 @@ internal class MprisControls(
     }
 
     /**
-     * Fetches [url]'s bytes off this thread into the private artwork file, then publishes the metadata with it; null
-     * takes the artwork away. A newer artwork, or the end of the playback, drops a fetch still under way. On the mpris
-     * thread.
+     * Takes the artwork away, then fetches [url]'s bytes (if any) off this thread and publishes the metadata with
+     * their file. Drops a fetch still under way.
      */
     private fun loadArtwork(url: String?) {
-        if (url == artworkSource) return
-        artworkSource = url
         artworkFetch?.cancel()
-        artUri = null
         artwork.clear()
         if (url == null) return
         artworkFetch = fetches.launch {
             val bytes = loader.loadBounded(url, log, TAG) ?: return@launch
             post {
-                if (artworkSource != url) return@post
-                artUri = artwork.write(bytes)
                 val bus = connection ?: return@post
-                if (ownedName != null) bus.sendMessage(Properties.PropertiesChanged(OBJECT_PATH, PLAYER, mapOf("Metadata" to Variant(metadata(shown), "a{sv}")), emptyList()))
+                val previous = shown?.takeIf { it.state.artworkUrl == url } ?: return@post
+                val next = previous.copy(artUri = artwork.write(bytes))
+                shown = next
+                publishChanges(bus, previous, next)
             }
         }
+    }
+
+    /** Sends the Player properties that differ between [previous] and [next] as PropertiesChanged. */
+    private fun publishChanges(bus: DBusConnection, previous: Shown?, next: Shown) {
+        val before = playerProperties(previous)
+        val changed = playerProperties(next).filter { (name, value) -> before[name] != value }
+        if (changed.isNotEmpty()) bus.sendMessage(Properties.PropertiesChanged(OBJECT_PATH, PLAYER, changed, emptyList()))
     }
 
     private fun connect(): DBusConnection? = try {
@@ -272,10 +292,10 @@ internal class MprisControls(
             "CanPause" to Variant(np?.canPlayPause == true),
             "CanSeek" to Variant(np?.canSeek == true),
             "CanControl" to Variant(true),
-        ).apply { if (withPosition) put("Position", Variant(s?.positionMicros() ?: 0L)) }
+        ).apply { if (withPosition) put("Position", Variant(s?.positionMicros(nanoTime())?.roundToLong() ?: 0L)) }
     }
 
-    /** The metadata of [s]: never its artwork URL, only [artUri], the artwork's private `file://` copy, once loaded. */
+    /** The metadata of [s]: its artwork as the private copy's URI, never as [MediaState.artworkUrl]. */
     private fun metadata(s: Shown?): Map<String, Variant<*>> {
         val np = s?.state ?: return emptyMap()
         return buildMap {
@@ -284,7 +304,7 @@ internal class MprisControls(
             put("xesam:title", Variant(np.title))
             np.subtitle?.let { put("xesam:artist", Variant(listOf(it), "as")) }
             np.album?.let { put("xesam:album", Variant(it)) }
-            artUri?.let { put("mpris:artUrl", Variant(it)) }
+            s.artUri?.let { put("mpris:artUrl", Variant(it)) }
         }
     }
 
@@ -364,7 +384,7 @@ internal class MprisControls(
         const val ROOT = "org.mpris.MediaPlayer2"
         const val PLAYER = "org.mpris.MediaPlayer2.Player"
 
-        /** A position this far from where the controls extrapolate it is a seek: they hear of it as Seeked. */
+        /** Clients this far from the position hear of it as Seeked. */
         const val DRIFT_MICROS = 1_000_000.0
     }
 }

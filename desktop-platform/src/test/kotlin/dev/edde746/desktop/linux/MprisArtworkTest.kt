@@ -8,6 +8,7 @@ import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermissions
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
+import kotlin.io.path.listDirectoryEntries
 import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -32,11 +33,11 @@ class MprisArtworkTest {
     /** MPRIS gets a file of the bytes only this user can read, never the URL; a newer one replaces it, and none is left. */
     @Test
     fun mprisGetsAPrivateFileOfTheBytes() {
-        val runtime = Files.createDirectory(folder.resolve("runtime"))
-        val artwork = MprisArtwork(runtime, folder, "org.example.app")
+        val runtime = folder.resolve("runtime") // made on first use
+        val artwork = MprisArtwork(runtime, "org.example.app")
         val first = Path.of(URI(artwork.write(image)))
         assertContentEquals(image, Files.readAllBytes(first))
-        assertEquals(runtime.resolve("org.example.app-artwork"), first.parent)
+        assertEquals(runtime, first.parent.parent)
         assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(first)))
         assertEquals("rwx------", PosixFilePermissions.toString(Files.getPosixFilePermissions(first.parent)))
 
@@ -45,19 +46,19 @@ class MprisArtworkTest {
         assertNotEquals(first, second, "a new name, which clients don't take from their cache")
 
         artwork.clear()
-        assertFalse(Files.exists(first.parent))
+        assertEquals(emptyList(), runtime.listDirectoryEntries(), "nothing is left")
     }
 
     /**
-     * Without a runtime directory the artwork goes into a new private directory under the shared temporary one, never
-     * into a directory of the predictable name, which another user could have made there.
+     * The parent may be the shared temporary directory: the artwork goes into a new directory, never into one another
+     * user could have made there.
      */
     @Test
-    fun withoutARuntimeDirectoryNoSharedDirectoryIsUsedOrChanged() {
+    fun noDirectoryAlreadyThereIsUsedOrChanged() {
         val planted = Files.createDirectory(folder.resolve("org.example.app-artwork"), PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwxrwxrwx")))
         Files.setPosixFilePermissions(planted, PosixFilePermissions.fromString("rwxrwxrwx"))
-        val first = Path.of(URI(MprisArtwork(null, folder, "org.example.app").write(image)))
-        val second = Path.of(URI(MprisArtwork(null, folder, "org.example.app").write(image)))
+        val first = Path.of(URI(MprisArtwork(folder, "org.example.app").write(image)))
+        val second = Path.of(URI(MprisArtwork(folder, "org.example.app").write(image)))
         assertNotEquals(planted, first.parent)
         assertNotEquals(first.parent, second.parent, "a name nobody can guess")
         assertEquals("rwx------", PosixFilePermissions.toString(Files.getPosixFilePermissions(first.parent)))

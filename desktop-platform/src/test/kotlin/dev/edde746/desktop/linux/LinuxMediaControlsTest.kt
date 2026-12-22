@@ -22,6 +22,7 @@ import java.nio.file.Path
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
 import kotlin.test.AfterTest
@@ -42,13 +43,17 @@ class LinuxMediaControlsTest {
     private val commands = LinkedBlockingQueue<MediaCommand>()
     private val raised = LinkedBlockingQueue<String>()
     @Volatile private var artworkBytes: ByteArray? = null
-    private val controls = LinuxMediaControls(
+
+    /** The controls' clock, which stands still unless a test moves it. */
+    private val clock = AtomicLong()
+    private val controls = MprisControls(
         appId = "org.example.app",
         identity = "Example",
         loader = { _, _ -> artworkBytes },
         raise = { raised += Thread.currentThread().name },
         dispatcher = ui,
         log = { level, tag, message, error -> System.err.println("$level $tag $message ${error?.stackTraceToString().orEmpty()}") },
+        nanoTime = clock::get,
     )
     private val client: DBusConnection = DBusConnectionBuilder.forAddress(address).withShared(false).build()
 
@@ -154,6 +159,102 @@ class LinuxMediaControlsTest {
         show(state(title = "Arrival (Remastered)", trackKey = "item-2"))
         eventually("a new track id") { metadata()["mpris:trackid"] != first }
         assertNotEquals(first, metadata()["mpris:trackid"], "another item of the same title is another track")
+    }
+
+    /** The positions a client hears of as Seeked, in seconds, from now on. */
+    private fun seeks(): LinkedBlockingQueue<Double> {
+        val seeks = LinkedBlockingQueue<Double>()
+        client.addSigHandler(MprisPlayer.Seeked::class.java) { seeks += it.position / 1e6 }
+        return seeks
+    }
+
+    private fun LinkedBlockingQueue<Double>.next(): Double? = poll(5, TimeUnit.SECONDS)
+
+    private fun passSeconds(seconds: Double) = clock.addAndGet((seconds * 1e9).toLong()).let { }
+
+    @Test
+    fun aStallTheClientsPlayedThroughIsCorrected() {
+        val seeks = seeks()
+        showAndWait(state().copy(positionSeconds = 100.0))
+        show(state().copy(positionSeconds = 100.0, status = PlaybackStatus.BUFFERING))
+        passSeconds(10.0)
+        show(state().copy(positionSeconds = 100.0))
+        assertEquals(100.0, seeks.next(), "the clients, told Playing throughout, were at 110 s")
+        passSeconds(5.0)
+        show(state().copy(positionSeconds = 105.0))
+        show(state().copy(positionSeconds = 200.0))
+        assertEquals(200.0, seeks.next(), "once corrected, they are right until the next jump")
+    }
+
+    @Test
+    fun smallDriftsAddUpToACorrection() {
+        val seeks = seeks()
+        showAndWait(state())
+        for (update in 1..3) {
+            passSeconds(5.0)
+            show(state().copy(positionSeconds = 10.0 + 4.6 * update))
+        }
+        assertEquals(23.8, seeks.next(), "0.4 s behind at each update, 1.2 s at the third")
+    }
+
+    @Test
+    fun steadyPlaybackIsNeverCorrected() {
+        val seeks = seeks()
+        showAndWait(state())
+        passSeconds(20.0)
+        show(state().copy(positionSeconds = 30.3, rate = 2.0))
+        passSeconds(20.0)
+        show(state().copy(positionSeconds = 70.0, rate = 2.0, status = PlaybackStatus.PAUSED))
+        passSeconds(60.0)
+        show(state().copy(positionSeconds = 70.0))
+        passSeconds(10.0)
+        show(state().copy(positionSeconds = 79.8))
+        // The user's seek is the first the clients hear of.
+        show(state().copy(positionSeconds = 150.0))
+        assertEquals(150.0, seeks.next())
+    }
+
+    /** The spec: clients take a new track to start at 0. */
+    @Test
+    fun aTrackResumedMidwayTellsItsPosition() {
+        val seeks = seeks()
+        showAndWait(state(trackKey = "item-1").copy(positionSeconds = 50.0))
+        show(state(trackKey = "item-2").copy(positionSeconds = 0.0))
+        show(state(trackKey = "item-3").copy(positionSeconds = 50.0))
+        assertEquals(50.0, seeks.next())
+        assertTrue(seeks.isEmpty())
+    }
+
+    @Test
+    fun artworkThatGoesOrFailsLeavesTheMetadata() {
+        assumeTrue("POSIX permissions", "posix" in FileSystems.getDefault().supportedFileAttributeViews())
+        val artworks = LinkedBlockingQueue<Boolean>()
+        client.addSigHandler(Properties.PropertiesChanged::class.java) { signal ->
+            signal.propertiesChanged["Metadata"]?.let { artworks += "mpris:artUrl" in (it.value as Map<*, *>) }
+        }
+        fun published() = artworks.poll(5, TimeUnit.SECONDS)
+        artworkBytes = byteArrayOf(1, 2, 3)
+        showAndWait(state())
+        show(state(artworkUrl = "https://example.com/cover.jpg"))
+        assertEquals(true, published(), "loaded")
+        show(state())
+        assertEquals(false, published(), "removed")
+        show(state(artworkUrl = "https://example.com/cover.jpg"))
+        assertEquals(true, published(), "loaded again")
+        artworkBytes = null
+        show(state(artworkUrl = "https://example.com/missing.jpg"))
+        assertEquals(false, published(), "the new one didn't load")
+        assertNull(metadata()["mpris:artUrl"])
+    }
+
+    @Test
+    fun hideTakesThePlayerOffTheBusUntilTheNextShow() {
+        val bus = client.getRemoteObject("org.freedesktop.DBus", "/org/freedesktop/DBus", DBus::class.java)
+        showAndWait(state())
+        controls.hide()
+        eventually("the name is released") { BUS_NAME !in bus.ListNames() }
+        showAndWait(state(title = "Departure"))
+        assertTrue(BUS_NAME in bus.ListNames())
     }
 
     /** An artwork that can't be cleaned up (its directory already gone) still lets close release the player. */

@@ -33,19 +33,13 @@ import java.util.concurrent.TimeUnit
 
 /**
  * The System Media Transport Controls of the app's window ([MediaSession] on Windows): the media overlay (volume and
- * media keys), the lock screen and other apps' media sessions (`GlobalSystemMediaTransportControlsSessionManager`)
- * show what plays, and the media keys control it while the app is in the background.
+ * media keys), the lock screen and other apps' media sessions show what plays, and the media keys control it while the
+ * app is in the background.
  *
- * Through FFM into the Windows Runtime ([WinRt]): `ISystemMediaTransportControlsInterop::GetForWindow` on the window's
- * HWND ([window]), the display updater (a video with title and subtitle, or a music track with title, artist and
- * album, and a thumbnail), the playback status, the play, pause, previous and next buttons, the timeline and rate, and
- * the ButtonPressed (play, pause, stop, previous, next) and PlaybackPositionChangeRequested (seek) events. Every call
- * runs on one thread of the multithreaded apartment; the events arrive on the runtime's threads and run the
- * playback's handler through [dispatcher] ([MediaSession]'s contract). [close] releases everything. Failures go to
- * [log].
+ * Every Windows Runtime call ([WinRt]) runs on one thread of the multithreaded apartment. Failures go to [log].
  *
- * The artwork URL is never handed to the system (see [MediaSession]): its bytes come from the app's [loader] and go to
- * the system as a stream, so the thumbnail appears once it has loaded, and only when the artwork changes.
+ * @param window the window's HWND, or 0 while there is none: the controls attach on the first [show] that finds one.
+ *   Called on [show]'s thread.
  */
 public class WindowsMediaControls(
     private val loader: ArtworkLoader,
@@ -58,41 +52,37 @@ public class WindowsMediaControls(
     private val commands = MediaCommands(dispatcher, log, TAG)
 
     // The smtc thread's state.
-    private var controls: MemorySegment? = null
-    private var controls2: MemorySegment? = null
-    private var updater: MemorySegment? = null
-    private var buttonPressed: WinRt.Delegate? = null
-    private var positionRequested: WinRt.Delegate? = null
-    private var buttonToken = 0L
-    private var positionToken = 0L
+    private var controls: Controls? = null
     private var artwork: Job? = null
     private var initialized = false
     private var failed = false
 
-    /** What the controls show, and the playback its commands belong to: written on the smtc thread, read by the runtime's. */
+    /** The controls may be up, even if what they show failed to apply. */
+    private var enabled = false
+
+    /** What the controls show: written on the smtc thread, read by the runtime's. */
     @Volatile private var shown: Shown? = null
 
+    /** [playback]: the one its commands belong to ([MediaCommands.attach]). */
     private class Shown(val state: MediaState, val playback: Long)
 
-    /**
-     * The controls attach to the window on the first [show] once it has its HWND ([window] returns 0 until then), so
-     * a playback that starts before the window is up gets them from its next update.
-     */
+    /** The window's controls with their event handlers attached; [release] undoes all of it. */
+    private class Controls(val smtc: MemorySegment, val smtc2: MemorySegment, val updater: MemorySegment, val release: () -> Unit)
+
     override fun show(state: MediaState, onCommand: (MediaCommand) -> Unit) {
-        val show = commands.attach(onCommand) ?: return
+        if (commands.isClosed) return
         val hwnd = window()
-        post {
-            if (!commands.publishes(show)) return@post // a hide, a close or a later show came since
-            if (controls == null && hwnd != 0L) attach(hwnd)
-            apply(state, show.playback)
+        commands.attach(onCommand) { playback ->
+            post {
+                if (controls == null && hwnd != 0L) controls = attach(hwnd)
+                controls?.let { apply(it, state, playback) }
+            }
         }
     }
 
-    override fun hide() {
-        val token = commands.detach()
+    override fun hide(): Unit = commands.detach { token ->
         post {
-            if (!commands.hides(token)) return@post // a show or close came since
-            controls?.let { if (shown != null) hide(it) }
+            if (commands.hides(token)) controls?.let(::hide)
         }
     }
 
@@ -129,7 +119,13 @@ public class WindowsMediaControls(
         fetches.cancel()
         val queued = thread.offer {
             try {
-                if (!failed) detach()
+                controls?.let {
+                    try {
+                        hide(it)
+                    } finally {
+                        it.release()
+                    }
+                }
             } catch (e: Exception) {
                 log.w(TAG, e) { "media controls release failed" }
             } finally {
@@ -141,42 +137,59 @@ public class WindowsMediaControls(
         thread.awaitTermination(3, TimeUnit.SECONDS)
     }
 
-    private fun attach(hwnd: Long) {
-        val interop = WinRt.activationFactory(SMTC_CLASS, IID_INTEROP)
-        val smtc = try {
-            WinRt.invokeForObject("GetForWindow", interop, 6, MemorySegment.ofAddress(hwnd), IID_SMTC)
-        } finally {
-            WinRt.release(interop)
-        }
-        controls = smtc
-        controls2 = WinRt.queryInterface(smtc, IID_SMTC2)
-        updater = WinRt.invokeForObject("get_DisplayUpdater", smtc, 8)
-        WinRt.invoke("put_IsStopEnabled", smtc, 15, true)
-        val button = WinRt.Delegate(IID_BUTTON_HANDLER, log) { _, args ->
-            when (WinRt.invokeForInt("get_Button", args, 6)) {
-                BUTTON_PLAY -> deliverIf({ it.canPlayPause }, MediaCommand.Play)
-                BUTTON_PAUSE -> deliverIf({ it.canPlayPause }, MediaCommand.Pause)
-                BUTTON_STOP -> deliverIf({ true }, MediaCommand.Stop)
-                BUTTON_NEXT -> deliverIf({ it.canSkipNext }, MediaCommand.Next)
-                BUTTON_PREVIOUS -> deliverIf({ it.canSkipPrevious }, MediaCommand.Previous)
+    /** The controls of the window [hwnd]; a failure releases what was made until then. */
+    private fun attach(hwnd: Long): Controls {
+        val releases = ArrayDeque<() -> Unit>()
+        val release = { releases.forEach { it() } }
+        try {
+            val interop = WinRt.activationFactory(SMTC_CLASS, IID_INTEROP)
+            val smtc = try {
+                WinRt.invokeForObject("GetForWindow", interop, 6, MemorySegment.ofAddress(hwnd), IID_SMTC)
+            } finally {
+                WinRt.release(interop)
             }
+            releases.addFirst { WinRt.release(smtc) }
+            val smtc2 = WinRt.queryInterface(smtc, IID_SMTC2)
+            releases.addFirst { WinRt.release(smtc2) }
+            val updater = WinRt.invokeForObject("get_DisplayUpdater", smtc, 8)
+            releases.addFirst { WinRt.release(updater) }
+            WinRt.invoke("put_IsStopEnabled", smtc, 15, true)
+
+            val button = WinRt.Delegate(IID_BUTTON_HANDLER, log) { _, args ->
+                when (WinRt.invokeForInt("get_Button", args, 6)) {
+                    BUTTON_PLAY -> deliverIf({ it.canPlayPause }, MediaCommand.Play)
+                    BUTTON_PAUSE -> deliverIf({ it.canPlayPause }, MediaCommand.Pause)
+                    BUTTON_STOP -> deliverIf({ true }, MediaCommand.Stop)
+                    BUTTON_NEXT -> deliverIf({ it.canSkipNext }, MediaCommand.Next)
+                    BUTTON_PREVIOUS -> deliverIf({ it.canSkipPrevious }, MediaCommand.Previous)
+                }
+            }
+            releases.addFirst { button.release() }
+            val buttonToken = WinRt.invokeForLong("add_ButtonPressed", smtc, 32, button.pointer)
+            releases.addFirst { WinRt.call(smtc, 33, buttonToken) }
+
+            val position = WinRt.Delegate(IID_POSITION_HANDLER, log) { _, args ->
+                val ticks = WinRt.invokeForLong("get_RequestedPlaybackPosition", args, 6)
+                deliverIf({ it.canSeek }, MediaCommand.SeekTo(ticks / TICKS_PER_SECOND))
+            }
+            releases.addFirst { position.release() }
+            val positionToken = WinRt.invokeForLong("add_PlaybackPositionChangeRequested", smtc2, 13, position.pointer)
+            releases.addFirst { WinRt.call(smtc2, 14, positionToken) }
+            return Controls(smtc, smtc2, updater, release)
+        } catch (e: Throwable) {
+            release()
+            throw e
         }
-        buttonPressed = button
-        buttonToken = WinRt.invokeForLong("add_ButtonPressed", smtc, 32, button.pointer)
-        val position = WinRt.Delegate(IID_POSITION_HANDLER, log) { _, args ->
-            val ticks = WinRt.invokeForLong("get_RequestedPlaybackPosition", args, 6)
-            deliverIf({ it.canSeek }, MediaCommand.SeekTo(ticks / TICKS_PER_SECOND))
-        }
-        positionRequested = position
-        positionToken = WinRt.invokeForLong("add_PlaybackPositionChangeRequested", checkNotNull(controls2), 13, position.pointer)
     }
 
-    private fun apply(next: MediaState, playback: Long) {
-        val smtc = controls ?: return
-        val updater = checkNotNull(updater)
-        val controls2 = checkNotNull(controls2)
+    private fun apply(controls: Controls, next: MediaState, playback: Long) {
+        val smtc = controls.smtc
+        val updater = controls.updater
         val before = shown?.state
-        if (before == null) WinRt.invoke("put_IsEnabled", smtc, 11, true)
+        if (before == null) {
+            enabled = true
+            WinRt.invoke("put_IsEnabled", smtc, 11, true)
+        }
         if (before == null || before.kind != next.kind || before.title != next.title || before.subtitle != next.subtitle || before.album != next.album) {
             if (next.kind == MediaKind.MUSIC) showTrack(updater, next) else showVideo(updater, next)
             WinRt.invoke("Update", updater, 17)
@@ -189,10 +202,8 @@ public class WindowsMediaControls(
         }
         if (before == null || before.canSkipNext != next.canSkipNext) WinRt.invoke("put_IsNextEnabled", smtc, 27, next.canSkipNext)
         if (before == null || before.canSkipPrevious != next.canSkipPrevious) WinRt.invoke("put_IsPreviousEnabled", smtc, 25, next.canSkipPrevious)
-        if (before == null || before.rate != next.rate) WinRt.invoke("put_PlaybackRate", controls2, 11, next.rate)
-        if (before == null || before.durationSeconds != next.durationSeconds || before.positionSeconds != next.positionSeconds || before.canSeek != next.canSeek) {
-            updateTimeline(controls2, next.durationSeconds, next.positionSeconds, next.canSeek)
-        }
+        if (before == null || before.rate != next.rate) WinRt.invoke("put_PlaybackRate", controls.smtc2, 11, next.rate)
+        if (before == null || !before.sameTimeline(next)) updateTimeline(controls.smtc2, next.durationSeconds, next.positionSeconds, next.canSeek)
         shown = Shown(next, playback)
     }
 
@@ -226,15 +237,15 @@ public class WindowsMediaControls(
         }
     }
 
-    private fun hide(smtc: MemorySegment) {
+    private fun hide(controls: Controls) {
         artwork?.cancel()
-        WinRt.invoke("put_PlaybackStatus", smtc, 7, STATUS_CLOSED)
-        updater?.let {
-            WinRt.invoke("ClearAll", it, 16)
-            WinRt.invoke("Update", it, 17)
-        }
-        WinRt.invoke("put_IsEnabled", smtc, 11, false)
         shown = null
+        if (!enabled) return
+        WinRt.invoke("put_PlaybackStatus", controls.smtc, 7, STATUS_CLOSED)
+        WinRt.invoke("ClearAll", controls.updater, 16)
+        WinRt.invoke("Update", controls.updater, 17)
+        WinRt.invoke("put_IsEnabled", controls.smtc, 11, false)
+        enabled = false
     }
 
     /**
@@ -250,9 +261,8 @@ public class WindowsMediaControls(
             val image = loader.loadBounded(url, log, TAG) ?: return@launch
             post {
                 if (shown?.state?.artworkUrl != url) return@post
-                val current = this@WindowsMediaControls.updater ?: return@post
-                setThumbnail(current, image)
-                WinRt.invoke("Update", current, 17)
+                setThumbnail(updater, image)
+                WinRt.invoke("Update", updater, 17)
             }
         }
     }
@@ -285,7 +295,7 @@ public class WindowsMediaControls(
     }
 
     /** The seek range is the whole file where [canSeek], else empty (no seek bar). */
-    private fun updateTimeline(controls2: MemorySegment, durationSeconds: Double, positionSeconds: Double, canSeek: Boolean) {
+    private fun updateTimeline(smtc2: MemorySegment, durationSeconds: Double, positionSeconds: Double, canSeek: Boolean) {
         val instance = WinRt.activateInstance(TIMELINE_CLASS)
         val timeline = try {
             WinRt.queryInterface(instance, IID_TIMELINE)
@@ -299,27 +309,10 @@ public class WindowsMediaControls(
             WinRt.invoke("put_MinSeekTime", timeline, 11, 0L)
             WinRt.invoke("put_MaxSeekTime", timeline, 13, if (canSeek) end else 0L)
             WinRt.invoke("put_Position", timeline, 15, ticks(positionSeconds.coerceIn(0.0, durationSeconds.coerceAtLeast(0.0))))
-            WinRt.invoke("UpdateTimelineProperties", controls2, 12, timeline)
+            WinRt.invoke("UpdateTimelineProperties", smtc2, 12, timeline)
         } finally {
             WinRt.release(timeline)
         }
-    }
-
-    private fun detach() {
-        val smtc = controls ?: return
-        if (shown != null) hide(smtc)
-        controls2?.let { if (positionRequested != null) WinRt.call(it, 14, positionToken) }
-        if (buttonPressed != null) WinRt.call(smtc, 33, buttonToken)
-        positionRequested?.release()
-        buttonPressed?.release()
-        WinRt.release(updater)
-        WinRt.release(controls2)
-        WinRt.release(smtc)
-        positionRequested = null
-        buttonPressed = null
-        updater = null
-        controls2 = null
-        controls = null
     }
 
     private companion object {
@@ -389,3 +382,11 @@ public class WindowsMediaControls(
             shcore.bind("CreateRandomAccessStreamOverStream", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, ADDRESS))
     }
 }
+
+/**
+ * Whether [next] leaves the timeline as it was sent: clients advance it from the time of its last update, so a change
+ * of status or rate needs a new one too. A stall counts, though its status code is playing's.
+ */
+internal fun MediaState.sameTimeline(next: MediaState): Boolean =
+    status == next.status && rate == next.rate && positionSeconds == next.positionSeconds &&
+        durationSeconds == next.durationSeconds && canSeek == next.canSeek
