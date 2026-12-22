@@ -6,7 +6,7 @@ shows only while the user moves by keys.
 
 ```kotlin
 dependencies {
-    implementation("dev.edde746:compose-focus:0.5.0")
+    implementation("dev.edde746:compose-focus:0.5.1")
 }
 ```
 
@@ -43,8 +43,8 @@ CompositionLocalProvider(
 ## Overlays
 
 Draw every overlay in a `FocusLayer`. As it opens, the element that has focus is its opener; as it closes, focus goes
-back there or, once the opener is gone, to its screen's fallback or the control nearest its place. Back, the scrim and
-the animations stay the app's.
+back there or, once the opener is gone, to the control nearest its place, else to its screen's fallback. Back, the scrim
+and the animations stay the app's.
 
 | | `modal = true` | `modal = false` |
 |---|---|---|
