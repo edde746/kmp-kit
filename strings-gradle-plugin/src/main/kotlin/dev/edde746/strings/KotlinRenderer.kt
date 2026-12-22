@@ -28,12 +28,6 @@ internal class KotlinRenderer(private val packageName: String, private val objec
 
         /** The classes the generated runtime declares besides the accessors. */
         val RUNTIME_CLASSES = listOf("Locales", "LocaleTable", "PluralCategory")
-
-        /**
-         * The standard library classes the generated code names without their package. A class of the same name in
-         * the package would take their place there.
-         */
-        val STANDARD_CLASSES = listOf("Array", "Boolean", "Int", "IntArray", "List", "Map", "OptIn", "String")
     }
 
     fun render(catalog: Catalog): Map<String, String> {
@@ -83,10 +77,8 @@ internal class KotlinRenderer(private val packageName: String, private val objec
             errors += "objectName \"$objectName\" must match ${CLASS_NAME.pattern}, a Kotlin class name that no key or parameter can shadow"
         } else if (RUNTIME_CLASSES.any { it.equals(objectName, ignoreCase = true) }) {
             errors += "objectName \"$objectName\" is the name of a generated class (${RUNTIME_CLASSES.joinToString()})"
-        } else if (objectName in STANDARD_CLASSES) {
-            errors += "objectName \"$objectName\" is a standard library class the generated code uses (${STANDARD_CLASSES.joinToString()})"
         }
-        if (errors.isNotEmpty()) throw StringsException(errors.joinToString("\n"))
+        if (errors.isNotEmpty()) throw StringsException(errors)
     }
 
     /** `internal object Locales`: the locale files' constants, their CLDR parent locales and plural rules. */
@@ -114,13 +106,19 @@ internal class KotlinRenderer(private val packageName: String, private val objec
     }
 
     /**
-     * CLDR's parent locales ([Cldr.parents]) that a lookup among the catalog's translations can meet: those of the
-     * languages that have one. The base ends every chain, so its language alone needs none.
+     * CLDR's parent locales ([Cldr.parents]) that a lookup needs: every entry whose chain reaches a translation's
+     * language, and those from another language to the base's (`nb` → `no`).
      */
     private fun parents(catalog: Catalog): Map<String, String> {
-        val languages = catalog.locales.drop(1).map { it.tag.lowercase().substringBefore('-') }.toSet()
-        return Cldr.parents.filterKeys { it.substringBefore('-') in languages }.toSortedMap()
+        val base = language(catalog.base.tag)
+        val translated = catalog.locales.drop(1).map { language(it.tag) }.toSet()
+        return Cldr.parents.filterKeys { child ->
+            val chain = generateSequence(child) { Cldr.parent(it) }.map(::language)
+            chain.any { it in translated } || language(child) != base && base in chain
+        }.toSortedMap()
     }
+
+    private fun language(tag: String) = tag.lowercase().substringBefore('-')
 
     /**
      * Each locale's plural rule (its categories → conditions; [Cldr.pluralRule]), or null when no plural has a form
@@ -137,7 +135,7 @@ internal class KotlinRenderer(private val packageName: String, private val objec
                 }
             }
         }
-        if (errors.isNotEmpty()) throw StringsException(errors.joinToString("\n"))
+        if (errors.isNotEmpty()) throw StringsException(errors)
         return rules
     }
 
@@ -341,7 +339,7 @@ internal class KotlinRenderer(private val packageName: String, private val objec
             }
         }
         visit("", base.root)
-        if (errors.isNotEmpty()) throw StringsException(errors.joinToString("\n"))
+        if (errors.isNotEmpty()) throw StringsException(errors)
         return byPath
     }
 
@@ -421,11 +419,10 @@ private val RUNTIME = """
      * may happen on any thread.
      *
      * [tags]: every locale file's tag, the base first. [parents]: CLDR's parent locales (lower case) where a locale's
-     * parent isn't the locale without its last subtag; `und`, the root, ends a chain before the language
-     * (`zh-hant` → `und`: Traditional Chinese never falls back to the `zh` file).
+     * parent isn't the locale without its last subtag; `und`, the root, ends a chain (`zh-hant` → `und`).
      */
     internal abstract class LocaleTable(private val tags: Array<String>, private val parents: Map<String, String>) {
-        private val keys = tags.map { it.lowercase() }
+        private val keys = tags.map { key(it) }
 
         @Volatile private var selection = Selection(tags[0], IntArray(0))
 
@@ -442,59 +439,44 @@ private val RUNTIME = """
         val chain: IntArray get() = selection.chain
 
         fun select(tag: String) {
-            selection = Selection(tag, lookup(tag))
+            selection = Selection(tag, lookup(tag).filter { it != 0 }.toIntArray())
         }
 
         /** Whether [tag]'s language has strings: it is the base's language, or a locale file serves it. */
-        fun hasStrings(tag: String): Boolean = language(tag) == language(tags[0]) || lookup(tag).isNotEmpty()
+        fun hasStrings(tag: String): Boolean = language(key(tag)) == language(keys[0]) || lookup(tag).isNotEmpty()
 
         /** The tag of the locale file whose strings [tag] shows first: the most specific file there is, else the base. */
-        fun resolve(tag: String): String = lookup(tag).firstOrNull()?.let { tags[it] } ?: tags[0]
+        fun resolve(tag: String): String = tags[lookup(tag).firstOrNull() ?: 0]
 
         /**
-         * The index of every locale file among [tag] and its parents, most specific first, the base left out: the base
-         * ends the chain where the lookup meets it (an `en-US` base comes before an `en` file for `en-US`), and every
-         * accessor ends with it anyway. Case-insensitive; `_` works as a separator.
-         * - A file for the tag itself comes first.
-         * - Chinese with the region TW, HK or MO and no script falls back as Traditional (`zh-Hant`), CLDR's likely
-         *   script there, and never to `zh`; `zh-Hant-TW` and `zh-TW` read each other's files.
-         * - A language that has only regional files (`fr-CA`, no `fr`) serves every region of the language: `fr-FR` and
-         *   plain `fr` use the first such file. Chinese is left out: its regions differ in script.
+         * The index of every locale file among [tag] and its parents, most specific first. The base ends the lookup
+         * where it meets it: an `en-US` base comes before an `en` file for `en-US`. A tag that meets no file reads
+         * the [variant] of its language, if there is one.
          */
-        private fun lookup(tag: String): IntArray {
-            val subtags = tag.trim().replace('_', '-').lowercase().split('-').filter { it.isNotEmpty() }.toMutableList()
-            val language = subtags.firstOrNull() ?: return IntArray(0)
-            val exact = subtags.joinToString("-")
-            val candidates = if (language == "zh" && subtags.getOrNull(1) in TRADITIONAL_CHINESE_REGIONS) {
-                subtags.add(1, "hant")
-                sequenceOf(exact) + traditionalChinese(subtags.joinToString("-"))
-            } else if (language == "zh" && subtags.getOrNull(1) == "hant" && subtags.getOrNull(2) in TRADITIONAL_CHINESE_REGIONS) {
-                traditionalChinese(exact)
-            } else {
-                generateSequence(exact) { parent(it) }
-            }
-            val chain = mutableListOf<Int>()
-            for (candidate in candidates) {
-                val index = keys.indexOf(candidate)
-                if (index == 0) return chain.toIntArray()
-                if (index > 0 && index !in chain) chain += index
-            }
-            if (chain.isEmpty() && language != "zh" && language !in keys) {
-                val regional = keys.indexOfFirst { it.startsWith("${'$'}language-") && isRegion(it.split('-')[1]) }
-                if (regional > 0) chain += regional
-            }
-            return chain.toIntArray()
+        private fun lookup(tag: String): List<Int> {
+            val locale = key(tag)
+            val found = generateSequence(locale) { parent(it) }.map { keys.indexOf(it) }.filter { it >= 0 }.toList()
+            if (found.isEmpty()) return listOfNotNull(variant(locale))
+            return if (0 in found) found.take(found.indexOf(0) + 1) else found
         }
 
         /**
-         * [locale] (`zh-hant-<region>…`) and its parents, each followed by its twin without the script
-         * (`zh-<region>…`) while it has a region that writes Traditional.
+         * The file of another region or script of [locale]'s language (`fr-CA` for `fr-FR`, `sr-Cyrl` for `sr-RS`),
+         * one in the language's usual script if there is a choice. Never one in another script than [locale] names.
          */
-        private fun traditionalChinese(locale: String): Sequence<String> = generateSequence(locale) { parent(it) }.flatMap {
-            val subtags = it.split('-')
-            if (subtags.getOrNull(2) !in TRADITIONAL_CHINESE_REGIONS) sequenceOf(it)
-            else sequenceOf(it, (listOf("zh") + subtags.drop(2)).joinToString("-"))
+        private fun variant(locale: String): Int? {
+            val script = script(locale)
+            val variants = keys.indices.filter {
+                val key = keys[it]
+                val region = key.split('-').getOrNull(if (script(key) == null) 1 else 2)
+                language(key) == language(locale) && (region == null || isRegion(region)) &&
+                    (script == null || script == script(key) || script(key) == null && isUsualScript(locale))
+            }
+            return variants.firstOrNull { isUsualScript(keys[it]) } ?: variants.firstOrNull()
         }
+
+        /** CLDR gives a language's unusual scripts the root as their parent: `sr-latn`, `uz-cyrl`. */
+        private fun isUsualScript(locale: String): Boolean = parents[language(locale) + "-" + script(locale)] != ROOT
 
         /** CLDR's parent of [locale], or null when that is the root. A private use singleton (`-x-`) goes with its subtag. */
         private fun parent(locale: String): String? {
@@ -509,9 +491,23 @@ private val RUNTIME = """
 
         private companion object {
             const val ROOT = "und"
-            val TRADITIONAL_CHINESE_REGIONS = setOf("tw", "hk", "mo")
 
-            fun language(tag: String): String = tag.trim().replace('_', '-').substringBefore('-').lowercase()
+            /**
+             * [tag] in lower case with `-` separators. Chinese without a script gets its likely one, Traditional in
+             * Taiwan, Hong Kong and Macao, else Simplified, so neither is ever read for the other.
+             */
+            fun key(tag: String): String {
+                val subtags = tag.trim().replace('_', '-').lowercase().split('-').filter { it.isNotEmpty() }.toMutableList()
+                if (subtags.firstOrNull() == "zh" && script(subtags.joinToString("-")) == null) {
+                    subtags.add(1, if (subtags.getOrNull(1) in listOf(${Cldr.TRADITIONAL_CHINESE_REGIONS.joinToString { "\"$it\"" }})) "hant" else "hans")
+                }
+                return subtags.joinToString("-")
+            }
+
+            fun language(locale: String): String = locale.substringBefore('-')
+
+            fun script(locale: String): String? =
+                locale.split('-').getOrNull(1)?.takeIf { it.length == 4 && it.all { c -> c in 'a'..'z' } }
 
             fun isRegion(subtag: String): Boolean =
                 subtag.length == 2 && subtag.all { it in 'a'..'z' } || subtag.length == 3 && subtag.all { it in '0'..'9' }

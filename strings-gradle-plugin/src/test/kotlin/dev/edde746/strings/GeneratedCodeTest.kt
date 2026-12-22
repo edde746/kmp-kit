@@ -15,6 +15,7 @@ import java.net.URLClassLoader
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * Generates code from fixture catalogs, compiles what the generator writes and nothing else (`-Werror`, so the output
@@ -75,10 +76,7 @@ class GeneratedCodeTest {
         // French only for Canada: it serves every French.
         "fr-CA" to """{ "title": "fr-CA", "category": $ALL_CATEGORIES }""",
         "ru" to """{ "category": $ALL_CATEGORIES }""",
-        "uk" to """{ "category": $ALL_CATEGORIES }""",
         "ar" to """{ "category": $ALL_CATEGORIES }""",
-        "cs" to """{ "category": $ALL_CATEGORIES }""",
-        "es" to """{ "category": $ALL_CATEGORIES }""",
     )
 
     /** A regional base with a file for its language: the base is the more specific of the two for its own tag. */
@@ -144,7 +142,7 @@ class GeneratedCodeTest {
     private fun get(obj: String, property: String, from: ClassLoader = loader): Any =
         obj(obj, from).let { it.javaClass.getMethod("get" + property.replaceFirstChar(Char::uppercaseChar)).invoke(it) }
 
-    private fun call(obj: String, method: String, vararg args: Any): String = obj(obj).let { instance ->
+    private fun call(obj: String, method: String, vararg args: Any, from: ClassLoader = loader): String = obj(obj, from).let { instance ->
         val types = args.map { if (it is Int) Int::class.javaPrimitiveType!! else it.javaClass }.toTypedArray()
         instance.javaClass.getMethod(method, *types).invoke(instance, *args) as String
     }
@@ -213,20 +211,27 @@ class GeneratedCodeTest {
         return numbers.map { call("T", "category", it) }
     }
 
+    /** CLDR lists sample integers for each category (`1, 21, 101~104, 1c6, …`; `1c6` is a compact 1 million). */
     @Test
-    fun pluralsFollowCldrRules() {
-        val edges = intArrayOf(0, 1, 2, 5, 21, 22, 101)
-        assertEquals(listOf("other", "one", "other", "other", "other", "other", "other"), categories("en", *edges))
-        assertEquals(listOf("one", "one", "other", "many", "many", "other"), categories("fr", 0, 1, 2, 1_000_000, 2_000_000, 1_000_001))
-        assertEquals(listOf("many", "one", "few", "many", "one", "few", "one"), categories("ru", *edges))
-        assertEquals(listOf("many", "many", "many", "few"), categories("ru", 11, 111, 12, 1_002))
-        assertEquals(categories("ru", *edges), categories("uk", *edges))
-        assertEquals(listOf("zero", "one", "two", "few", "many", "many", "other"), categories("ar", *edges))
-        assertEquals(listOf("few", "few", "many", "many", "other", "other", "few", "many"), categories("ar", 3, 10, 11, 99, 100, 102, 103, 111))
-        assertEquals(listOf("other", "one", "few", "few", "other"), categories("cs", 0, 1, 2, 4, 5))
-        assertEquals(listOf("other", "one", "other", "many"), categories("es", 0, 1, 2, 1_000_000))
-        assertEquals(listOf("other", "other", "other"), categories("ja", 0, 1, 2))
-        assertEquals(listOf("other", "other"), categories("zh", 1, 2))
+    fun pluralsFollowCldrsSamplesInEveryLanguage() {
+        val json = Cldr::class.java.getResourceAsStream("cldr/plurals.json")!!.use { it.readBytes().decodeToString() }
+        val supplemental = (Json.parse(json) as JsonObject).members.getValue("supplemental") as JsonObject
+        val languages = (supplemental.members.getValue("plurals-type-cardinal") as JsonObject).members
+        val every = compile(render(languages.mapValues { """{ "category": $ALL_CATEGORIES }""" }, base = "en"), dir.resolve("cldr"))
+        var checked = 0
+        for ((tag, rules) in languages) {
+            locale(tag, every)
+            for ((rule, condition) in (rules as JsonObject).members) {
+                val samples = (condition as JsonString).value.substringAfter("@integer", "").substringBefore("@decimal")
+                for (sample in samples.split(',').map { it.trim() }.filter { it.isNotEmpty() && it != "…" && 'c' !in it }) {
+                    for (count in sample.substringBefore('~').toInt()..sample.substringAfter('~').toInt()) {
+                        assertEquals(rule.removePrefix("pluralRule-count-"), call("T", "category", count, from = every), "$tag: $count")
+                        checked++
+                    }
+                }
+            }
+        }
+        assertTrue(checked > languages.size * 10, "$checked samples in ${languages.size} languages")
     }
 
     @Test
@@ -305,6 +310,8 @@ class GeneratedCodeTest {
         assertEquals("zh-Hant", resolve("zh-HK"))
         assertEquals(listOf("zh"), chain("zh-CN"))
         assertEquals(listOf("zh"), chain("zh-Hans-TW"))
+        assertEquals(listOf("zh"), chain("zh-Hans"))
+        assertEquals(listOf("zh"), chain("zh"))
         locale("zh-TW")
         assertEquals("zh-TW", get("T", "title"))
         assertEquals("zh-Hant", get("T", "keep"))
@@ -324,6 +331,56 @@ class GeneratedCodeTest {
         assertEquals(true, hasStrings("en-AU"))
         assertEquals(true, hasStrings("pt-MZ"))
         assertEquals(false, hasStrings("fi"))
+    }
+
+    /** The generated `Locales` of a catalog with one string in each of [tags], the base first. */
+    private fun catalogOf(vararg tags: String): ClassLoader {
+        val sources = tags.associateWith { """{ "text": "$it" }""" }
+        return compile(render(sources, base = tags[0]), dir.resolve(tags.joinToString("+")))
+    }
+
+    private fun hasStrings(tag: String, from: ClassLoader): Boolean =
+        obj("Locales", from).let { it.javaClass.getMethod("hasStrings", String::class.java).invoke(it, tag) as Boolean }
+
+    @Test
+    fun aParentInAnotherLanguageServesItsChildren() {
+        val no = catalogOf("en", "no", "fr")
+        for (tag in listOf("nb-NO", "nb", "nn-NO", "no-NO")) {
+            assertEquals(listOf("no"), chain(tag, no), tag)
+            assertEquals(true, hasStrings(tag, no), tag)
+        }
+        assertEquals(listOf("fr"), chain("ht", no))
+        val both = catalogOf("en", "nb", "no")
+        assertEquals(listOf("nb", "no"), chain("nb-NO", both))
+        assertEquals(listOf("no"), chain("nn-NO", both))
+        // hi-Latn's parent is en-IN, whose own parent is en-001.
+        assertEquals(listOf("en-001", "en"), chain("hi-Latn", catalogOf("de", "en", "en-001")))
+        val base = catalogOf("no", "en")
+        assertEquals("no", resolve("nb-NO", base))
+        assertEquals(true, hasStrings("nb-NO", base))
+    }
+
+    @Test
+    fun aScriptOnlyFileServesTagsWithoutTheScript() {
+        val hans = catalogOf("en", "zh-Hans", "sr-Cyrl")
+        for (tag in listOf("zh", "zh-CN", "zh-SG", "zh-Hans-CN")) assertEquals(listOf("zh-Hans"), chain(tag, hans), tag)
+        for (tag in listOf("zh-TW", "zh-Hant", "zh-HK")) assertEquals(false, hasStrings(tag, hans), tag)
+        for (tag in listOf("sr", "sr-RS", "sr-Cyrl-RS")) assertEquals(listOf("sr-Cyrl"), chain(tag, hans), tag)
+        assertEquals(false, hasStrings("sr-Latn-RS", hans))
+    }
+
+    @Test
+    fun noOtherScriptThanTheTagNamesIsRead() {
+        val latin = catalogOf("en", "sr-Latn")
+        assertEquals(listOf("sr-Latn"), chain("sr-RS", latin))
+        assertEquals(emptyList(), chain("sr-Cyrl", latin))
+        assertEquals(emptyList(), chain("sr-Cyrl-RS", latin))
+        assertEquals(emptyList(), chain("sr-Latn", catalogOf("en", "sr-RS")))
+        // With both, a tag without a script gets the language's usual one.
+        val both = catalogOf("en", "sr-Cyrl", "sr-Latn", "uz-Cyrl", "uz-Latn")
+        assertEquals(listOf("sr-Cyrl"), chain("sr-RS", both))
+        assertEquals(listOf("sr-Latn"), chain("sr-Latn-ME", both))
+        assertEquals(listOf("uz-Latn"), chain("uz-UZ", both))
     }
 
     @Test

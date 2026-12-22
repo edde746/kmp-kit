@@ -8,7 +8,6 @@ import org.gradle.api.Project
 import org.gradle.api.attributes.Attribute
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
-import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.MapProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.CacheableTask
@@ -46,18 +45,14 @@ import org.jetbrains.kotlin.gradle.plugin.KotlinTargetsContainer
 public class StringsPlugin : Plugin<Project> {
     override fun apply(project: Project) {
         val ext = project.extensions.create("strings", StringsExtension::class.java)
-        ext.locales.convention(emptyList())
         ext.infoPlistKeys.convention(emptyMap())
-        ext.interpolation.convention(Interpolation.BRACES)
         ext.swiftNames.convention(false)
         val root = project.layout.settingsDirectory
-        val sourceFiles = ext.sourceDir.map { dir -> project.fileTree(dir) { include("*$SOURCE_SUFFIX") } }
+        val sourceFiles = ext.sourceDir.asFileTree.matching { include("*$SOURCE_SUFFIX") }
         project.tasks.withType(StringsTask::class.java).configureEach {
             sources.from(sourceFiles)
             displayRoot.set(root)
             baseLocale.set(ext.baseLocale)
-            locales.set(ext.locales)
-            interpolation.set(ext.interpolation)
             swiftNames.set(ext.swiftNames)
         }
         val generate = project.tasks.register("generateStrings", GenerateStrings::class.java) {
@@ -109,19 +104,6 @@ public class StringsPlugin : Plugin<Project> {
     }
 }
 
-/** How a string writes its parameters. */
-public enum class Interpolation {
-    /** `${name}` is a parameter; every other character, `$` and `\` included, is literal text. */
-    BRACES,
-
-    /**
-     * Slang's default (`dart`): `${name}` and `$name` are parameters (`$name` ends at the first character that isn't a
-     * letter, digit or `_`); `\$` is a literal `$`, as is a `$` that no name follows (`$ 5`, `5$`). Any other backslash
-     * fails, as slang would read it as a Dart string escape.
-     */
-    DART,
-}
-
 public abstract class StringsExtension {
     /** The folder of `<locale>.i18n.json` files. */
     public abstract val sourceDir: DirectoryProperty
@@ -133,19 +115,13 @@ public abstract class StringsExtension {
     public abstract val packageName: Property<String>
 
     /**
-     * The object that holds every string, a Kotlin class name (`[A-Z][A-Za-z0-9_]*`) other than the standard library
-     * classes the generated code names (`String`, `Int`, `List`, …): `T` gives `T.player.play`.
+     * The object that holds every string, a Kotlin class name (`[A-Z][A-Za-z0-9_]*`) other than the standard
+     * library's: `T` gives `T.player.play`.
      */
     public abstract val objectName: Property<String>
 
     /** The locale that defines every key and its shape, and that every string falls back to: `en`. */
     public abstract val baseLocale: Property<String>
-
-    /** The locales to read, by tag, the base among them. Empty, the default, reads every file in [sourceDir]. */
-    public abstract val locales: ListProperty<String>
-
-    /** How strings write parameters; [Interpolation.BRACES] by default. */
-    public abstract val interpolation: Property<Interpolation>
 
     /**
      * Whether keys that are poor Swift names (Swift keywords, `NSObject` members: `copy`, `description`, `default`)
@@ -174,22 +150,12 @@ public abstract class StringsTask : DefaultTask() {
     public abstract val baseLocale: Property<String>
 
     @get:Input
-    public abstract val locales: ListProperty<String>
-
-    @get:Input
-    public abstract val interpolation: Property<Interpolation>
-
-    @get:Input
     public abstract val swiftNames: Property<Boolean>
 
     internal fun catalog(): Catalog {
         val root = displayRoot.get().asFile
         val files = sources.files.map { StringsSource(it.relativeToOrSelf(root).invariantSeparatorsPath, it.name, it.readBytes()) }
-        return try {
-            CatalogReader.read(files, baseLocale.get(), locales.get(), interpolation.get(), swiftNames.get())
-        } catch (e: StringsException) {
-            throw GradleException("Invalid string sources:\n${e.message}")
-        }
+        return CatalogReader.read(files, baseLocale.get(), swiftNames.get())
     }
 }
 
@@ -210,12 +176,7 @@ public abstract class GenerateStrings : StringsTask() {
 
     @TaskAction
     public fun generate() {
-        val renderer = KotlinRenderer(packageName.get(), objectName.get(), sourcePattern.get())
-        val output = try {
-            renderer.render(catalog())
-        } catch (e: StringsException) {
-            throw GradleException("Invalid string sources:\n${e.message}")
-        }
+        val output = KotlinRenderer(packageName.get(), objectName.get(), sourcePattern.get()).render(catalog())
         val dir = outputDir.get().asFile
         dir.deleteRecursively()
         for ((path, text) in output) dir.resolve(path).apply { parentFile.mkdirs() }.writeText(text)
@@ -224,8 +185,8 @@ public abstract class GenerateStrings : StringsTask() {
 
 /**
  * Writes `<locale>.lproj/InfoPlist.strings` for every locale: the Info.plist keys whose text people read (a permission
- * prompt's purpose), from the strings [keys] names, in the base locale where a translation lacks one. No keys, no
- * files. Nothing copies them into an app: an Apple app's build adds the `<locale>.lproj` folders to its bundle's
+ * prompt's purpose), from the strings [keys] names. A string a translation lacks comes from the files of its CLDR
+ * parent locales, then the base. No keys, no files. Nothing copies them into an app: an Apple app's build adds the `<locale>.lproj` folders to its bundle's
  * resources (an Xcode build phase, or XcodeGen sources), where the system reads them; the Info.plist itself holds the
  * base text as the key's value.
  */
@@ -250,12 +211,14 @@ public abstract class GenerateInfoPlistStrings : StringsTask() {
             }
         }
         val catalog = catalog()
+        val byKey = catalog.locales.associateBy { Cldr.lookupKey(it.tag) }
         for (locale in catalog.locales) {
+            val chain = generateSequence(Cldr.lookupKey(locale.tag)) { Cldr.parent(it) }.mapNotNull { byKey[it] } + catalog.base
             val entries = keys.map { (plistKey, path) ->
-                val text = text(locale.root, path) ?: text(catalog.base.root, path)
+                val (source, text) = chain.firstNotNullOfOrNull { from -> text(from.root, path)?.let { from.source to it } }
                     ?: throw GradleException("${catalog.base.source} has no string $path for the Info.plist's $plistKey")
                 text.codePoints().filter { !isXmlCharacter(it) }.findFirst().ifPresent {
-                    throw GradleException("${locale.source}: $path holds U+%04X, which an XML property list can't".format(it))
+                    throw GradleException("$source: $path holds U+%04X, which an XML property list can't".format(it))
                 }
                 plistKey to text
             }

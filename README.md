@@ -179,39 +179,40 @@ T.files(22)                       // "22 pliki"
 
 `consumer-check/kmp` builds this example.
 
-- `generateStrings` writes the accessors and the runtime they call (`LocaleTable.kt`: the locale lookup and
-  `PluralCategory`) into `build/generated/strings/kotlin`, with nothing but the standard library. The plugin adds that
-  folder to the sources itself: to `commonMain` with Kotlin Multiplatform, to `main` with Kotlin JVM, to every variant
-  of an Android app or library through AGP's variant API (AGP 9's built-in Kotlin). Compiling runs the generator.
+- `generateStrings` writes the accessors and the runtime they call into `build/generated/strings/kotlin`, with nothing
+  but the standard library. The plugin adds that folder to the sources itself (`commonMain` with Kotlin Multiplatform,
+  `main` with Kotlin JVM, every variant of an Android app or library), and compiling runs the generator.
+- `${name}` in a string is a parameter; everything else, `$` and `\` included, is text. Slang's linked translations
+  (`@:key`) fail.
 - Each string comes from the most specific locale file that has it, else from the base locale; an empty string counts
-  as missing. A file for the tag itself comes first (`zh-TW` reads `zh-TW`, then `zh-Hant`), then those of CLDR's
-  parent locales (`pt-AO` reads `pt-PT`, then `pt`); Chinese of Taiwan, Hong Kong and Macao falls back as Traditional,
-  never to `zh`. The base ends the lookup where it meets it: with an `en-US` base and an `en` file, `en-US` reads the
-  base and `en-AU` reads `en`. A language with only regional files (`fr-CA`) serves all of its regions.
+  as missing. A file for the tag itself comes first, then those of its CLDR parent locales: `pt-AO` reads `pt-PT`, then
+  `pt`; `nb` reads `nb`, then `no`. The base ends the lookup where it meets it: with an `en-US` base and an `en` file,
+  `en-US` reads the base and `en-AU` reads `en`.
+- Chinese without a script is Traditional in Taiwan, Hong Kong and Macao and Simplified elsewhere, in file names and
+  tags alike: `zh-TW` reads `zh-TW`, then `zh-Hant`, never `zh`; a `zh` file serves `zh`, `zh-CN` and `zh-Hans`. So
+  `zh` and `zh-Hans` name one locale, as `zh-TW` and `zh-Hant-TW` do, and a folder may hold only one of the two.
+- A tag that finds no file this way reads another regional or script file of its language (`fr-CA` for `fr-FR`,
+  `sr-Cyrl` for `sr-RS`), but never one in another script than the tag names.
 - Plurals take the count first (`n: Int`) and choose a form by the CLDR 48 integer plural rules of the language the
   chosen text is written in. A locale whose plurals have forms besides `other` needs a language CLDR has rules for.
-- The accessors are `public` and state their types, so a module in strict explicit API mode compiles them.
-  `Locales` (internal, in the same package) offers `available` (the locale files, the base first), `resolve(tag)` (the
-  file a tag reads first) and `hasStrings(tag)`, for a language picker. The package is the module's own: the runtime
-  is internal to it.
-- File names are language tags: a 2-3 letter language, then subtags of 1-8 letters or digits, `-` or `_` between
-  them (`en`, `pt-BR`, `zh_Hant`). Keys and parameters are Kotlin names (`[a-z][A-Za-z0-9_]*`, no keywords);
-  `objectName` is a class name (`[A-Z][A-Za-z0-9_]*`) other than the standard library's that the generated code uses
-  (`String`, `Int`, `List`, …); every generated class needs a name of its own, ignoring case.
+- The accessors are `public` and compile in strict explicit API mode. `Locales`, internal to the module, offers
+  `available` (the locale files, the base first), `resolve(tag)` (the file a tag reads first) and `hasStrings(tag)`,
+  for a language picker. Each module needs a package of its own.
+- File names are language tags, `-` or `_` between the subtags (`en`, `pt-BR`, `zh_Hant`). Keys and parameters are
+  Kotlin names (`[a-z][A-Za-z0-9_]*`, no keywords); `objectName` is a class name (`[A-Z][A-Za-z0-9_]*`) other than the
+  standard library's (`String`, `List`). Every generated class needs a name of its own, ignoring case.
 
 Settings beyond the four above:
 
 | Setting | Default | What it does |
 |---|---|---|
-| `locales` | every file | The locales to read, by tag (`listOf("en", "de")`); each must have its file. |
-| `interpolation` | `Interpolation.BRACES` | `BRACES`: `${name}` is a parameter and everything else is text. `DART`, slang's default: `$name` is one too, `\$` is a literal `$`, any other backslash fails. Slang's linked translations (`@:key`) always fail. |
 | `swiftNames` | on with an Apple target | A key that is a Swift keyword or an `NSObject` member (`copy`, `description`, `default`) keeps its Kotlin name and is read as `<key>Text` in Swift (`@ObjCName("copyText")`); its group may not also hold `<key>Text`. |
 | `infoPlistKeys` | none | Info.plist key → string path (`"NSLocalNetworkUsageDescription" to "app.localNetworkUsage"`), for `generateInfoPlistStrings`. |
 
 `generateInfoPlistStrings` writes `build/generated/strings/apple/<locale>.lproj/InfoPlist.strings` for those keys,
-falling back to the base locale. Nothing adds them to an app: the Apple app's project lists the `.lproj` folders among
-its bundle's resources (an Xcode build phase that copies them, or an XcodeGen `sources` entry with
-`buildPhase: resources`), and its Info.plist holds the base text as each key's value.
+falling back through the CLDR parent locales to the base as the accessors do. Nothing adds them to an app: the Apple
+app's project lists the `.lproj` folders among its bundle's resources (an Xcode build phase that copies them, or an
+XcodeGen `sources` entry with `buildPhase: resources`), and its Info.plist holds the base text as each key's value.
 
 `checkTranslations` fails, listing them per locale, on the base strings a translation lacks. Nothing runs it unless a
 build asks: `./gradlew checkTranslations`, or `tasks.named("check") { dependsOn("checkTranslations") }`.

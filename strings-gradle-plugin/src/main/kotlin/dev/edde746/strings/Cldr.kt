@@ -10,6 +10,9 @@ internal object Cldr {
     /** CLDR's root locale, the parent of every language and of the locales whose parent skips their language. */
     private const val ROOT = "und"
 
+    /** The regions whose Chinese is likely Traditional; elsewhere it is likely Simplified. */
+    val TRADITIONAL_CHINESE_REGIONS = listOf("tw", "hk", "mo")
+
     /** Language tag → category → condition, as written in CLDR (samples removed); `other` has none. */
     private val pluralRules: Map<String, Map<PluralCategory, String>> by lazy {
         val categories = PluralCategory.entries.associateBy { "pluralRule-count-${it.key}" }
@@ -25,6 +28,16 @@ internal object Cldr {
     val parents: Map<String, String> by lazy {
         member(read("parentLocales.json"), "supplemental", "parentLocales", "parentLocale").members
             .entries.associate { (child, parent) -> child.lowercase() to (parent as JsonString).value.lowercase() }
+    }
+
+    /** The locale the generated lookup files [tag] under: Chinese with its likely script (`zh-TW` → `zh-hant-tw`). */
+    fun lookupKey(tag: String): String {
+        val subtags = tag.lowercase().split('-').toMutableList()
+        val next = subtags.getOrNull(1)
+        if (subtags[0] == "zh" && !(next?.length == 4 && next.all { it in 'a'..'z' })) {
+            subtags.add(1, if (next in TRADITIONAL_CHINESE_REGIONS) "hant" else "hans")
+        }
+        return subtags.joinToString("-")
     }
 
     /** [tag]'s parent locale, or null when the next one is the root. Private use subtags (`-x-…`) go together. */
