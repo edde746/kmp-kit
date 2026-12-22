@@ -16,15 +16,6 @@ class WindowsPlatformTest {
     fun windowsOnly() = assumeTrue("Windows", System.getProperty("os.name").startsWith("Windows"))
 
     @Test
-    fun twoDisplayChangeListenersCoexistAndClose() {
-        val first = WindowsDisplayChanges(onResume = {}, onChange = {}, log = { _, _, _, _ -> })
-        val second = WindowsDisplayChanges(onResume = {}, onChange = {}, log = { _, _, _, _ -> })
-        first.close()
-        first.close()
-        second.close()
-    }
-
-    @Test
     fun theUsersFoldersAreKnown() {
         assertNotNull(WindowsKnownFolders.documents())
         assertNotNull(WindowsKnownFolders.videos())
@@ -44,7 +35,7 @@ class WindowsPlatformTest {
         }
         store.put("${prefix}other.small", byteArrayOf(1, 2, 3))
         assertContentEquals(large, store.get("${prefix}large"))
-        store.deleteAll("${prefix}large")
+        store.deleteAll("${prefix}LARGE") // Credential Manager's keys ignore case
         assertNull(store.get("${prefix}large"))
         assertContentEquals(byteArrayOf(1, 2, 3), store.get("${prefix}other.small"))
         store.deleteAll(prefix)

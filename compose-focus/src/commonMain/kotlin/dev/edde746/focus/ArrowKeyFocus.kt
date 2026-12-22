@@ -14,10 +14,9 @@ import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.platform.LocalFocusManager
 
 /**
- * The arrow keys move focus to the nearest element in their direction, as a D-pad does. Compose Desktop moves focus
- * with Tab only, so without this a keyboard can't walk a shelf or a grid. Place it once around the app's content: an
- * element that handles an arrow itself (a text field's cursor, the player's seek) keeps it, since this only sees the
- * arrows nothing under it took. On Android, where the platform does the same for the D-pad, it changes nothing.
+ * The arrow keys move focus to the nearest element in their direction, as a D-pad does: Compose Desktop moves it with
+ * Tab only. Place it once around the app's content; it only sees the arrows nothing under it took. On Android the
+ * platform already does this.
  */
 public fun Modifier.arrowKeyFocus(): Modifier = this then ArrowKeyFocusElement
 

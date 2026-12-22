@@ -40,9 +40,10 @@ public abstract class TrackerException internal constructor(
     }
 
     /**
-     * The session doesn't work. [permanent]: the service's own verdict that it is dead (a refused refresh, a 401 where
-     * tokens don't refresh, no refresh token), or the [TrackerCredentials] no longer have the connection; the
-     * connection is to be dropped. Otherwise the refresh endpoint misbehaved (5xx, network) and a later try may work.
+     * The session doesn't work. [permanent]: the service's own verdict that it is dead (a refused refresh, a refused
+     * token where tokens don't refresh, no refresh token), or the [TrackerCredentials] no longer have the connection;
+     * the connection is to be dropped. Otherwise the refresh failed for a reason that isn't the session's
+     * ([TokenRefresher.refresh]), and a later try may work.
      */
     public class Auth(service: TrackerService, message: String, public val status: Int? = null, public val permanent: Boolean) :
         TrackerException(service, "${service.id}: $message" + (status?.let { " (HTTP $it)" } ?: "")) {
@@ -75,23 +76,22 @@ public abstract class TrackerException internal constructor(
         override val transient: Boolean get() = false
     }
 
-    /** A sign-in didn't complete: the OAuth relay or the device-code endpoint refused, or the answer was unusable. */
+    /**
+     * A sign-in didn't complete: the OAuth relay or the device-code endpoint refused, or the answer was unusable. An
+     * endpoint that is rate limited or down fails as [RateLimited] or [Api].
+     */
     public class SignIn(service: TrackerService, reason: String) : TrackerException(service, "${service.id}: sign-in failed, $reason") {
         override val transient: Boolean get() = false
     }
 }
 
-/** Why an accepted answer still failed. A later version may add categories. */
-public class ApiFailureCategory private constructor(private val name: String) {
-    override fun toString(): String = name
+/** Why an accepted answer still failed. */
+public enum class ApiFailureCategory {
+    /** AniList answers GraphQL errors in a 200 body. */
+    GRAPHQL_ERRORS,
 
-    public companion object {
-        /** AniList answers GraphQL errors in a 200 body. */
-        public val GRAPHQL_ERRORS: ApiFailureCategory = ApiFailureCategory("GRAPHQL_ERRORS")
-
-        /** The answer's body isn't what the call reads: not JSON, or JSON without the shape the service documents. */
-        public val UNREADABLE: ApiFailureCategory = ApiFailureCategory("UNREADABLE")
-    }
+    /** The answer's body isn't what the call reads: not JSON, or JSON without the shape the service documents. */
+    UNREADABLE,
 }
 
 /**

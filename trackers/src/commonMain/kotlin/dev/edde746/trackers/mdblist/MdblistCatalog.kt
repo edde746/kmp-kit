@@ -11,12 +11,14 @@ import dev.edde746.trackers.catalog.TrackerCatalogPage
 import dev.edde746.trackers.catalog.TrackerCatalogSource
 import dev.edde746.trackers.catalog.TrackerWatchlist
 import dev.edde746.trackers.catalog.WatchlistTarget
-import dev.edde746.trackers.client.TrackerHttp
+import dev.edde746.trackers.client.AccountApi
 import dev.edde746.trackers.client.anyNotFound
 import dev.edde746.trackers.client.flexibleLong
 import dev.edde746.trackers.client.obj
 import dev.edde746.trackers.client.objects
 import dev.edde746.trackers.client.string
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -25,10 +27,10 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * MDBList's rows: the watchlist, which is also
- * writable, and each list the user made (`GET /lists/user`), movies and shows together in the list's order.
+ * MDBList's rows: the watchlist, which is also writable, and each list the user made (`GET /lists/user`), movies and
+ * shows together in the list's order.
  */
-internal class MdblistCatalog(private val api: MdblistApi) : TrackerCatalogSource, TrackerWatchlist {
+internal class MdblistCatalog(private val api: AccountApi) : TrackerCatalogSource, TrackerWatchlist {
     override val service: TrackerService get() = TrackerService.MDBLIST
 
     /**
@@ -83,11 +85,15 @@ internal class MdblistCatalog(private val api: MdblistApi) : TrackerCatalogSourc
             else -> throw TrackerException.Unsupported(service, "${catalog.kind} row")
         }
         val offset = cursor?.toIntOrNull()?.coerceAtLeast(0) ?: 0
-        val response = api.get("$path?limit=$PAGE_SIZE&offset=$offset&append_to_response=poster")
-        val body = response.jsonObject()
-        val rows = body["movies"].objects.map { it to CatalogType.MOVIE } + body["shows"].objects.map { it to CatalogType.SERIES }
-        val items = rows.mapNotNull { (entry, type) -> if (catalog.type == null || catalog.type == type) preview(entry, type) else null }
-        return TrackerCatalogPage(items, next = if (hasMore(response, body, rows.size)) (offset + PAGE_SIZE).toString() else null)
+        val response = api.get(path, "limit=$PAGE_SIZE&offset=$offset&unified=true&append_to_response=poster,description")
+        val body = response.json()
+        if (body !is JsonArray && body !is JsonObject) throw response.unreadable("a list's items")
+        val rows = rows(body)
+        val items = rows.mapNotNull { (entry, type) -> if (type == null || catalog.type != null && catalog.type != type) null else preview(entry, type) }
+        val hasMore = (body.obj?.get("pagination").obj?.get("has_more") as? JsonPrimitive)?.booleanOrNull
+            ?: response.headers["X-Has-More"]?.toBooleanStrictOrNull()
+            ?: (rows.size >= PAGE_SIZE)
+        return TrackerCatalogPage(items, next = if (hasMore) (offset + PAGE_SIZE).toString() else null)
     }
 
     private companion object {
@@ -95,11 +101,22 @@ internal class MdblistCatalog(private val api: MdblistApi) : TrackerCatalogSourc
         const val LIST_PREFIX = "list."
         const val PAGE_SIZE = 100
 
-        /** `pagination.has_more`, else the `X-Has-More` header, else whether the page came back full. */
-        fun hasMore(response: TrackerHttp.Response, body: JsonObject, rows: Int): Boolean =
-            (body["pagination"].obj?.get("has_more") as? JsonPrimitive)?.booleanOrNull
-                ?: response.headers["X-Has-More"]?.toBooleanStrictOrNull()
-                ?: (rows >= PAGE_SIZE)
+        /**
+         * A page's entries with their types, in the list's order: with `unified` one array of both, whose place in the
+         * answer MDBList doesn't document; split into `movies` and `shows`, merged back by `rank`.
+         */
+        fun rows(body: JsonElement): List<Pair<JsonObject, CatalogType?>> {
+            if (body is JsonArray) return body.objects.map { it to type(it["mediatype"].string) }
+            return body.obj.orEmpty()
+                .flatMap { (group, entries) -> entries.objects.map { it to (type(it["mediatype"].string) ?: type(group.removeSuffix("s"))) } }
+                .sortedBy { (entry) -> entry["rank"].flexibleLong ?: Long.MAX_VALUE }
+        }
+
+        private fun type(name: String?): CatalogType? = when (name) {
+            "movie" -> CatalogType.MOVIE
+            "show" -> CatalogType.SERIES
+            else -> null
+        }
 
         /** A list item; `id` is the TMDB id when `ids` doesn't say. */
         fun preview(entry: JsonObject, type: CatalogType): CatalogItem? {

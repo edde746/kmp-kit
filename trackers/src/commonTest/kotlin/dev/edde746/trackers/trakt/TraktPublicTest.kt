@@ -113,6 +113,18 @@ class TraktPublicTest {
         assertEquals(listOf("/movies/12601/ratings", "/shows/breaking-bad/ratings"), service.requests.map { it.path })
     }
 
+    /** Slugs are only unique to their user; the row keeps the list's own number. */
+    @Test
+    fun aUsersListIsLookedUpUnderItsUser() = runTest {
+        val service = ScriptedService(this) { json("""{"name":"Best picture","ids":{"trakt":42,"slug":"best-picture"}}""") }
+        val lists = provider(service).lists
+        val row = lists.publicList("https://trakt.tv/users/someone/lists/best-picture?sort=rank")
+        assertEquals("42" to "Best picture", row?.let { it.id to it.name })
+        assertEquals(listOf("/users/someone/lists/best-picture"), service.requests.map { it.path })
+        assertNull(lists.publicList("best-picture"))
+        assertEquals(1, service.requests.size, "a slug alone isn't asked")
+    }
+
     @Test
     fun aPublicListRowRefusesAnythingButANumericId() = runTest {
         val lists = provider(ScriptedService(this) { error("nothing asked") }).lists

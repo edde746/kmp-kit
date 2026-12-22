@@ -1,11 +1,11 @@
 package dev.edde746.trackers.simkl
 
-import dev.edde746.trackers.TrackerException
 import dev.edde746.trackers.TrackerService
 import dev.edde746.trackers.client.flexibleDouble
 import dev.edde746.trackers.client.flexibleLong
 import dev.edde746.trackers.client.imdbId
 import dev.edde746.trackers.client.obj
+import dev.edde746.trackers.client.orNullIfUnknown
 import io.ktor.http.encodeURLParameter
 import dev.edde746.trackers.ratings.RatingSource
 import dev.edde746.trackers.ratings.RatingTitle
@@ -27,12 +27,7 @@ internal class SimklRatings(private val api: SimklApi) : TrackerRatingsSource {
     override suspend fun ratings(title: RatingTitle): List<TitleRating> {
         val query = redirectQuery(title) ?: return emptyList()
         val (kind, id) = api.redirect(query)?.let(::detailPath) ?: return emptyList()
-        val response = try {
-            api.record("/$kind/$id")
-        } catch (e: TrackerException.Api) {
-            if (e.status == 404) return emptyList() else throw e
-        }
-        return parse(response.jsonObject())
+        return parse(orNullIfUnknown { api.record("/$kind/$id") }?.jsonObject() ?: return emptyList())
     }
 
     internal companion object {

@@ -11,6 +11,7 @@ import dev.edde746.trackers.catalog.TrackerCatalogPage
 import dev.edde746.trackers.catalog.TrackerCatalogSource
 import dev.edde746.trackers.catalog.TrackerWatchlist
 import dev.edde746.trackers.catalog.WatchlistTarget
+import dev.edde746.trackers.client.AccountApi
 import dev.edde746.trackers.client.TrackerHttp
 import dev.edde746.trackers.client.anyNotFound
 import dev.edde746.trackers.client.arr
@@ -25,30 +26,38 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * Trakt's rows: the watchlist, personal
- * recommendations and trending (movies and shows apart), then the user's own lists. The watchlist is also writable.
+ * Trakt's rows: the watchlist, personal recommendations and trending (movies and shows apart), then the user's own
+ * lists. The watchlist is also writable.
  */
-internal class TraktCatalog(private val api: TraktApi) : TrackerCatalogSource, TrackerWatchlist {
+internal class TraktCatalog(private val api: AccountApi) : TrackerCatalogSource, TrackerWatchlist {
     override val service: TrackerService get() = TrackerService.TRAKT
 
-    /** docs.trakt.tv/reference/getuserslistspersonal for the lists. */
     override suspend fun catalogs(): List<TrackerCatalog> = listOf(
         TrackerCatalog(service, WATCHLIST, TrackerCatalog.Kind.WATCHLIST, type = null),
         TrackerCatalog(service, "recommended.movie", TrackerCatalog.Kind.RECOMMENDED, CatalogType.MOVIE),
         TrackerCatalog(service, "recommended.series", TrackerCatalog.Kind.RECOMMENDED, CatalogType.SERIES),
         TrackerCatalog(service, "trending.movie", TrackerCatalog.Kind.TRENDING, CatalogType.MOVIE),
         TrackerCatalog(service, "trending.series", TrackerCatalog.Kind.TRENDING, CatalogType.SERIES),
-    ) + api.get("/users/me/lists").jsonArray().objects.mapNotNull { list ->
+    ) + lists().mapNotNull { list ->
         val id = list["ids"].obj?.get("trakt").flexibleLong ?: return@mapNotNull null
         TrackerCatalog(service, "$LIST_PREFIX$id", TrackerCatalog.Kind.LIST, type = null, name = list["name"].string)
     }
 
+    private suspend fun lists(): List<JsonObject> = buildList {
+        var page = 0
+        do {
+            page++
+            val response = api.get("/users/me/lists", "page=$page&limit=$LIST_LIMIT")
+            addAll(response.jsonArray().objects)
+        } while (hasNext(response, page))
+    }
+
     /**
-     * docs.trakt.tv/reference/postsyncwatchlist and its `/remove`. Trakt answers an add with 201 whatever it resolved,
-     * listing under `not_found` what it couldn't: then the title isn't on the list.
+     * Trakt answers an add with 201 whatever it resolved, listing under `not_found` what it couldn't: then the title
+     * isn't on the list.
      */
     override suspend fun addToWatchlist(target: WatchlistTarget) {
-        val answer = api.post("/sync/watchlist", watchlistBody(target)) { it == 200 || it == 201 }.fields()
+        val answer = api.post("/sync/watchlist", watchlistBody(target)).fields()
         if (anyNotFound(answer)) throw TrackerException.Unsupported(service, "watchlist add of a title Trakt doesn't know")
     }
 
@@ -68,23 +77,23 @@ internal class TraktCatalog(private val api: TraktApi) : TrackerCatalogSource, T
         val path = pathOf(catalog.type)
         val type = catalog.type ?: CatalogType.SERIES
         return when (catalog.kind) {
-            // docs.trakt.tv/reference/getsyncwatchlist: `{rank, type, movie|show}` entries in the user's order.
+            // `{rank, type, movie|show}` entries in the user's order.
             TrackerCatalog.Kind.WATCHLIST ->
-                paged(api.get("/sync/watchlist?$EXTENDED&page=$page&limit=$WATCHLIST_LIMIT"), page) { watchlistEntry(it) }
+                paged(api.get("/sync/watchlist", "$EXTENDED&page=$page&limit=$LIST_LIMIT"), page) { watchlistEntry(it) }
             // Personal, limit-only (no pages); leaves out what is already on the watchlist.
             TrackerCatalog.Kind.RECOMMENDED -> {
-                val response = api.get("/recommendations/$path?$EXTENDED&limit=$ROW_LIMIT&ignore_collected=false&ignore_watchlisted=true")
+                val response = api.get("/recommendations/$path", "$EXTENDED&limit=$ROW_LIMIT&ignore_collected=false&ignore_watchlisted=true")
                 TrackerCatalogPage(response.jsonArray().objects.mapNotNull { preview(it, type) }, next = null)
             }
             // `{watchers, movie|show}` entries.
-            TrackerCatalog.Kind.TRENDING -> paged(api.get("/$path/trending?$EXTENDED&page=$page&limit=$ROW_LIMIT"), page) { entry ->
+            TrackerCatalog.Kind.TRENDING -> paged(api.get("/$path/trending", "$EXTENDED&page=$page&limit=$ROW_LIMIT"), page) { entry ->
                 preview(entry[if (type == CatalogType.MOVIE) "movie" else "show"].obj, type)
             }
-            // docs.trakt.tv/reference/getuserslistslistitems: `{rank, type, movie|show}` like the watchlist. The id is
-            // the list's number [catalogs] gave it; a row from a collection file names anything.
+            // Entries like the watchlist's. The id is the list's number [catalogs] gave it; a row from a collection
+            // file names anything.
             TrackerCatalog.Kind.LIST -> {
                 val id = catalog.id.removePrefix(LIST_PREFIX).toLongOrNull()?.takeIf { it > 0 } ?: throw TrackerException.Unsupported(service, "list id")
-                paged(api.get("/users/me/lists/$id/items/movie,show?$EXTENDED&page=$page&limit=$WATCHLIST_LIMIT"), page) { watchlistEntry(it) }
+                paged(api.get("/users/me/lists/$id/items/movie,show", "$EXTENDED&page=$page&limit=$LIST_LIMIT"), page) { watchlistEntry(it) }
             }
             else -> throw TrackerException.Unsupported(service, "${catalog.kind} row")
         }
@@ -95,16 +104,14 @@ internal class TraktCatalog(private val api: TraktApi) : TrackerCatalogSource, T
         private const val LIST_PREFIX = "list."
         const val EXTENDED = "extended=full,images"
         private const val ROW_LIMIT = 25
-        const val WATCHLIST_LIMIT = 100
+        const val LIST_LIMIT = 100
 
-        /** A page of entries in Trakt's paging (`X-Pagination-Page-Count`): the next page's number while there is one. */
-        inline fun paged(response: TrackerHttp.Response, page: Int, item: (JsonObject) -> CatalogItem?): TrackerCatalogPage {
-            val pageCount = response.headers["X-Pagination-Page-Count"]?.toIntOrNull()
-            return TrackerCatalogPage(
-                response.jsonArray().objects.mapNotNull(item),
-                next = if (pageCount != null && page < pageCount) (page + 1).toString() else null,
-            )
-        }
+        /** The entries of [page], and the next page's number while there is one. */
+        inline fun paged(response: TrackerHttp.Response, page: Int, item: (JsonObject) -> CatalogItem?): TrackerCatalogPage =
+            TrackerCatalogPage(response.jsonArray().objects.mapNotNull(item), next = if (hasNext(response, page)) (page + 1).toString() else null)
+
+        fun hasNext(response: TrackerHttp.Response, page: Int): Boolean =
+            response.headers["X-Pagination-Page-Count"]?.toIntOrNull().let { it != null && page < it }
 
         /** A watchlist or list entry; seasons, episodes and people on it aren't rows. */
         fun watchlistEntry(entry: JsonObject): CatalogItem? = when (entry["type"].string) {

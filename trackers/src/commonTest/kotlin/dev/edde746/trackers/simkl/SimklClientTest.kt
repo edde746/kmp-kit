@@ -32,13 +32,14 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /**
  * The account's Simkl calls while AUTH V1 retires (api.simkl.org/guides/migrating-v1-to-v2): each request names the
- * registration of its token, a V2 token refreshes on a 401 and a V1 one ends the session; Simkl's refusals hold every
- * request until their wait is over (api.simkl.org/resources/rate-limits); writes go a second apart; disconnecting
- * revokes a V2 grant only.
+ * registration of its token, a V2 token refreshes on a 401 and a V1 one ends the session; Simkl's refusals hold the
+ * requests they cover until their wait is over (api.simkl.org/resources/rate-limits); writes go a second apart;
+ * disconnecting revokes a V2 grant only.
  */
 class SimklClientTest {
     private val legacyToken = "ab".repeat(32)
@@ -83,7 +84,7 @@ class SimklClientTest {
     }
 
     @Test
-    fun eachRefusalHoldsEveryApiRequestForItsWait() = runTest {
+    fun eachRefusalHoldsTheAccountsRequestsForItsWait() = runTest {
         class Refusal(val name: String, val answer: Answer, val holdSeconds: Long)
         val refusals = listOf(
             // The per-second rate: its Retry-After carries the daily reset and is ignored.
@@ -120,6 +121,57 @@ class SimklClientTest {
         assertFailsWith<TrackerException.RateLimited> { simkl.api(FakeCredentials(TrackerService.SIMKL, token = "simkl_at_1")).get("/a") }
         assertFailsWith<TrackerException.RateLimited> { simkl.api(FakeCredentials(TrackerService.SIMKL, token = "simkl_at_2")).get("/b") }
         assertEquals(1, service.requests.size)
+    }
+
+    /** One user's spent day is that user's: other accounts, the edge-cached records and `/redirect` aren't in it. */
+    @Test
+    fun aSpentDailyQuotaHoldsOnlyWhatItCovers() = runTest {
+        val service = ScriptedService(this) { request ->
+            if (request.headers["Authorization"] == "Bearer simkl_at_1" && request.path != "/redirect") {
+                Answer(429, """{"error":"user_limit_exceeded"}""", mapOf("Retry-After" to "3600"))
+            } else {
+                json("{}")
+            }
+        }
+        val simkl = provider(service)
+        val spent = simkl.api(FakeCredentials(TrackerService.SIMKL, token = "simkl_at_1"))
+        assertFailsWith<TrackerException.RateLimited> { spent.get("/users/settings") }
+        assertFailsWith<TrackerException.RateLimited> { spent.post("/sync/history", empty) }
+        assertEquals(1, service.requests.size)
+
+        simkl.api(FakeCredentials(TrackerService.SIMKL, token = "simkl_at_2")).get("/users/settings")
+        spent.record("/movies/53536")
+        spent.record("/tv/episodes/17465")
+        spent.redirect("to=simkl&imdb=tt0111161")
+        assertEquals(5, service.requests.size)
+    }
+
+    /** A throttle block ends; a client id Simkl doesn't take never does, and waiting on it forever would hide why. */
+    @Test
+    fun aClientIdRefusedAgainAndAgainIsAnErrorAndNotAWait() = runTest {
+        var refuse = true
+        val logger = RecordingLogger()
+        val service = ScriptedService(this) { if (refuse) Answer(412, """{"error":"client_id_failed"}""") else json("{}") }
+        val simkl = SimklProvider(service.http(TrackerService.SIMKL, logger = logger), "v2-client", "v1-client", app, Duration.ZERO) { 1_900_000_000 }
+        val api = simkl.api(FakeCredentials(TrackerService.SIMKL, token = "simkl_at_1"))
+        val hold = 5.minutes + 1.milliseconds
+        repeat(2) {
+            assertFailsWith<TrackerException.RateLimited> { api.get("/users/settings") }
+            assertFailsWith<TrackerException.RateLimited> { api.get("/users/settings") }
+            advanceTimeBy(hold)
+        }
+        assertEquals(412, assertFailsWith<TrackerException.Api> { api.get("/users/settings") }.status)
+        assertEquals(412, assertFailsWith<TrackerException.Api> { api.get("/users/settings") }.status)
+        assertEquals(3, service.requests.size, "held in between, and after")
+        assertEquals(1, logger.lines.count { it.startsWith("ERROR") })
+
+        // The other registration has its own count, and one answered request clears this one's.
+        assertFailsWith<TrackerException.RateLimited> { simkl.api(FakeCredentials(TrackerService.SIMKL, token = legacyToken)).get("/users/settings") }
+        advanceTimeBy(hold)
+        refuse = false
+        api.get("/users/settings")
+        refuse = true
+        assertFailsWith<TrackerException.RateLimited> { api.get("/users/settings") }
     }
 
     @Test
@@ -226,7 +278,7 @@ class SimklClientTest {
         assertIs<DevicePoll.SlowDown>(provider(ScriptedService(this) { throw IOException("offline") }).signIn.probe(code))
     }
 
-    /** A hold covers every API-host request: sign-in, the account lookup, refresh and revoke too. */
+    /** The registration's spent day covers sign-in, the account lookup, refresh and revoke too. */
     @Test
     fun aHoldKeepsSignInRefreshTheAccountAndRevokeOffSimkl() = runTest {
         val service = ScriptedService(this) { request ->

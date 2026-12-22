@@ -34,18 +34,15 @@ private val isWindows = System.getProperty("os.name").startsWith("Windows")
  * start, such as the one the OS makes for a link while the app runs, sends that app the token and its link (the token
  * alone for a plain start, which brings the window forward) and exits once the app answers `ok`; on Windows it first
  * lets the app's process take the foreground, which Windows otherwise keeps from a process the user didn't just start.
- * It waits for that answer as long as its patience lasts and sends its link again only when the app hung up without
- * answering, so the app takes each start's link at least once, and twice only when its answer is lost on the way (the
- * link was queued, then writing `ok` failed). The app takes nothing else: a line
- * without the token, longer than [MAX_LINE_BYTES] or unfinished after [READ_TIMEOUT_MILLIS], or whose link isn't of
- * the app's link scheme (the one the app registers with the OS) is refused unanswered. While the app shuts down, a
- * start waits for it to end and is the next app. The OS releases the lock when the process ends, however it ends, so a
- * crashed app holds nothing and the next start writes a new port file over the old one.
+ * The app takes each start's link at least once, and twice only when it hung up while answering. It refuses unanswered
+ * a line without the token, longer than [MAX_LINE_BYTES] or unfinished after [READ_TIMEOUT_MILLIS], or whose link isn't
+ * of the app's link scheme.
  *
- * The listening thread only takes links: it answers `ok` once a link is queued for the app (a link that comes as the
- * app closes isn't queued, and gets no answer: its start tries again and becomes the next app), and the app's
- * [receive]r runs on a thread of its own, so a slow or failing receiver holds up no start. Every failure is logged to
- * the log [claim] was given.
+ * While the app shuts down it queues no links, and a start waits for it to end and is the next app. The OS releases the
+ * lock when the process ends, however it ends, so a crashed app holds nothing.
+ *
+ * The app's [receive]r runs on a thread of its own, so a slow or failing one holds up no start. Every failure is logged
+ * to the log [claim] was given.
  */
 public class SingleInstance private constructor(
     private val directory: Path,
@@ -128,23 +125,9 @@ public class SingleInstance private constructor(
         }
     }
 
-    private fun serve() {
-        while (true) {
-            val socket = try {
-                server.accept()
-            } catch (e: IOException) {
-                if (!server.isClosed) log.e(TAG, e) { "stopped taking later starts: the listening socket failed" }
-                return
-            }
-            try {
-                socket.use {
-                    // Answered only once queued: a start that hears nothing tries again.
-                    if (deliver(linkIn(firstLine(it)))) it.getOutputStream().apply { write("ok\n".toByteArray()); flush() }
-                }
-            } catch (e: IOException) {
-                log.w(TAG) { "took no link from a later start: ${e.message}" }
-            }
-        }
+    private fun serve() = server.acceptUntilClosed(log) { socket ->
+        // Answered only once queued: a start that hears nothing tries again.
+        if (deliver(linkIn(firstLine(socket)))) socket.getOutputStream().apply { write("ok\n".toByteArray()); flush() }
     }
 
     /** The link a start's [line] carries, null for a plain start; refused unless it begins with this app's token. */
@@ -165,7 +148,6 @@ public class SingleInstance private constructor(
         private const val LOCK_FILE = "instance.lock"
         private const val PORT_FILE = "instance.port"
         private const val READ_TIMEOUT_MILLIS = 5_000
-        private const val TAG = "SingleInstance"
         private const val NEWLINE: Byte = 10
 
         /**
@@ -295,6 +277,30 @@ public class SingleInstance private constructor(
                 if (line.size() > MAX_LINE_BYTES) throw IOException("its line is longer than $MAX_LINE_BYTES bytes")
                 if (end < read) return line.toString(Charsets.UTF_8)
             }
+        }
+    }
+}
+
+private const val TAG = "SingleInstance"
+
+/**
+ * Hands each connection to [handle], one at a time, and closes it after; returns once this socket is closed. A failed
+ * accept (the process out of file descriptors) is tried again after [pause]: the starts wait in the socket's backlog.
+ */
+internal fun ServerSocket.acceptUntilClosed(log: DesktopLog, pause: Duration = 1.seconds, handle: (Socket) -> Unit) {
+    while (true) {
+        val socket = try {
+            accept()
+        } catch (e: IOException) {
+            if (isClosed) return
+            log.e(TAG, e) { "couldn't take a later start: trying again in $pause" }
+            Thread.sleep(pause.inWholeMilliseconds)
+            continue
+        }
+        try {
+            socket.use(handle)
+        } catch (e: IOException) {
+            log.w(TAG) { "took no link from a later start: ${e.message}" }
         }
     }
 }

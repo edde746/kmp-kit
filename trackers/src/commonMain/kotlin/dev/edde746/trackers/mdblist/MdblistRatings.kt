@@ -1,7 +1,7 @@
 package dev.edde746.trackers.mdblist
 
-import dev.edde746.trackers.TrackerException
 import dev.edde746.trackers.TrackerService
+import dev.edde746.trackers.client.AccountApi
 import dev.edde746.trackers.client.imdbId
 import dev.edde746.trackers.client.flexibleDouble
 import dev.edde746.trackers.client.flexibleLong
@@ -18,17 +18,12 @@ import kotlinx.serialization.json.JsonObject
  * api.mdblist.com/docs/, "Get Media Info") answers every source it aggregates in one `ratings` array, each `value` on
  * the source's own scale. MDBList's own `score` isn't shown.
  */
-internal class MdblistRatings(private val api: MdblistApi) : TrackerRatingsSource {
+internal class MdblistRatings(private val api: AccountApi) : TrackerRatingsSource {
     override val service: TrackerService get() = TrackerService.MDBLIST
 
     override suspend fun ratings(title: RatingTitle): List<TitleRating> {
         val path = lookupPath(title) ?: return emptyList()
-        val response = try {
-            api.get(path)
-        } catch (e: TrackerException.Api) {
-            if (e.status == 404) return emptyList() else throw e
-        }
-        return parse(response.jsonObject())
+        return parse(api.getOrNull(path)?.jsonObject() ?: return emptyList())
     }
 
     internal companion object {

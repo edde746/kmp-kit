@@ -25,6 +25,7 @@ import dev.edde746.trackers.catalog.TrackerWatchlist
 import dev.edde746.trackers.catalog.WatchlistTarget
 import dev.edde746.trackers.client.Answer
 import dev.edde746.trackers.client.FakeCredentials
+import dev.edde746.trackers.client.Recorded
 import dev.edde746.trackers.client.ScriptedService
 import dev.edde746.trackers.client.idKey
 import dev.edde746.trackers.client.json
@@ -327,6 +328,21 @@ class SimklTest {
         assertFailsWith<TrackerException.Unsupported> { tracker.rate(RatingTarget(RatingKind.EPISODE, ExternalIds(imdb = "tt0944947"), season = 1, episode = 1), 9) }
     }
 
+    /** Simkl files an anime film under `anime`, with a `show` node: a movie's score is there, and never a show's. */
+    @Test
+    fun anAnimeFilmsScoreIsAMoviesScore() = runTest {
+        val service = ScriptedService(this) { request ->
+            if ("/anime/" in request.path) {
+                json("""{"anime":[{"user_rating":9,"anime_type":"movie","show":{"title":"Suzume","ids":{"simkl":3,"tmdb":"916224"}}}]}""")
+            } else {
+                json("{}")
+            }
+        }
+        val tracker = provider(service).tracker(FakeCredentials(TrackerService.SIMKL)) as Rating
+        assertEquals(9, tracker.rating(RatingTarget(RatingKind.MOVIE, ExternalIds(tmdb = 916224))))
+        assertEquals(null, tracker.rating(RatingTarget(RatingKind.SHOW, ExternalIds(tmdb = 916224))), "TMDB numbers shows and movies apart")
+    }
+
     @Test
     fun aRatingOfATitleSimklDoesntKnowFails() = runTest {
         val service = ScriptedService(this) { json("""{"added":{"movies":0,"shows":0},"not_found":{"movies":[],"shows":[{"ids":{"imdb":"tt0000001"},"rating":9}]}}""", 201) }
@@ -335,7 +351,7 @@ class SimklTest {
     }
 
     @Test
-    fun planToWatchSeriesIncludeAnimeByTheirAnimeIds() = runTest {
+    fun planToWatchIsARowOfFilmsAndOneOfSeriesWithAnimeInBoth() = runTest {
         val service = ScriptedService(this) { request ->
             when (request.path) {
                 "/sync/all-items/shows/plantowatch" -> json(
@@ -344,39 +360,92 @@ class SimklTest {
                 "/sync/all-items/anime/plantowatch" -> json(
                     """{"anime":[{"status":"plantowatch","anime_type":"tv","show":{"title":"Frieren","year":2023,"ids":{"simkl":2,"mal":"52991","anidb":"17617"}}},{"status":"plantowatch","anime_type":"movie","show":{"title":"Suzume","year":2022,"ids":{"simkl":3,"tmdb":"916224"}}}]}""",
                 )
+                "/sync/all-items/movies/plantowatch" -> json(
+                    """{"movies":[{"status":"plantowatch","movie":{"title":"Obscure","ids":{"simkl":4}}},{"status":"plantowatch","movie":{"title":"TVDB's","ids":{"simkl":5,"tvdb":"77"}}}]}""",
+                )
                 else -> error("unexpected $request")
             }
         }
         val catalog = provider(service).catalog(FakeCredentials(TrackerService.SIMKL))
         val series = catalog.catalogs().single { it.id == "plantowatch.series" }
         val page = catalog.page(series)
-        assertEquals(
-            listOf("tt11280740" to CatalogType.SERIES, "mal:52991" to CatalogType.SERIES, "tmdb:916224" to CatalogType.MOVIE),
-            page.items.map { it.idKey to it.type },
-        )
+        assertEquals(listOf("tt11280740" to CatalogType.SERIES, "mal:52991" to CatalogType.SERIES), page.items.map { it.idKey to it.type })
         assertEquals("https://simkl.in/posters/16/1616a_m.webp", page.items[0].poster)
         assertEquals(null, page.next)
+
+        val films = catalog.page(catalog.catalogs().single { it.id == "plantowatch.movie" }).items
+        assertEquals(listOf("Obscure", "TVDB's", "Suzume"), films.map { it.name }, "one Simkl names by its own id alone is still a row item")
+        assertEquals(listOf(4, 5, 3), films.map { it.anime?.simkl })
+        assertEquals(77, films[1].ids.tvdb)
+        assertTrue(films.all { it.type == CatalogType.MOVIE })
+    }
+
+    /** Adding would move an entry off the list it is on: one with something watched stays there. */
+    @Test
+    fun addingPlansATitleWithoutTouchingWhatWasWatched() = runTest {
+        suspend fun added(watched: String): List<Recorded> {
+            val service = ScriptedService(this) { request ->
+                when (request.path) {
+                    "/sync/watched" -> json("[$watched]")
+                    "/sync/add-to-list" -> json("""{"added":{"shows":1}}""", 201)
+                    else -> error("unexpected $request")
+                }
+            }
+            val watchlist = provider(service).catalog(FakeCredentials(TrackerService.SIMKL)) as TrackerWatchlist
+            watchlist.addToWatchlist(WatchlistTarget(isMovie = false, ids = ExternalIds(imdb = "tt11280740")))
+            assertEquals(parse("""[{"type":"show","ids":{"imdb":"tt11280740"}}]"""), parse(service.to("/sync/watched").single().body))
+            return service.to("/sync/add-to-list")
+        }
+        val fresh = listOf(
+            """{"result":false,"simkl":1,"list":null,"last_watched_at":null}""",
+            """{"result":true,"simkl":1,"list":"dropped","last_watched_at":null,"episodes_watched":0}""",
+        )
+        for (item in fresh) assertEquals(parse("""{"shows":[{"to":"plantowatch","ids":{"imdb":"tt11280740"}}]}"""), parse(added(item).single().body), item)
+        val kept = listOf(
+            """{"result":true,"simkl":1,"list":"plantowatch","last_watched_at":null,"episodes_watched":0}""",
+            """{"result":true,"simkl":1,"list":"completed","last_watched_at":null}""",
+            """{"result":true,"simkl":1,"list":"watching","last_watched_at":"2026-01-01T00:00:00Z","episodes_watched":3}""",
+            """{"result":true,"simkl":1,"list":"hold","last_watched_at":null,"episodes_watched":3}""",
+        )
+        for (item in kept) assertEquals(0, added(item).size, item)
+    }
+
+    /** Removing drops the library entry, its history and score included: only while it is planned and has neither. */
+    @Test
+    fun removingDropsOnlyAPlannedEntryWithNothingRecorded() = runTest {
+        suspend fun removed(target: WatchlistTarget, entry: String, movies: String = ""): List<Recorded> {
+            val service = ScriptedService(this) { request ->
+                when (request.path) {
+                    "/sync/history/remove" -> json("{}", 201)
+                    "/sync/all-items/shows/plantowatch" -> json("""{"shows":[$entry]}""")
+                    "/sync/all-items/movies/plantowatch" -> json("""{"movies":[$movies]}""")
+                    "/sync/all-items/anime/plantowatch" ->
+                        json("""{"anime":[{"anime_type":"movie","last_watched_at":null,"user_rating":null,"show":{"ids":{"simkl":3,"tmdb":"916224"}}}]}""")
+                    else -> error("unexpected $request")
+                }
+            }
+            (provider(service).catalog(FakeCredentials(TrackerService.SIMKL)) as TrackerWatchlist).removeFromWatchlist(target)
+            return service.to("/sync/history/remove")
+        }
+        fun entry(recorded: String) = """{"status":"plantowatch",$recorded,"show":{"title":"Severance","ids":{"simkl":1,"imdb":"tt11280740"}}}"""
+        val severance = WatchlistTarget(isMovie = false, ids = ExternalIds(imdb = "tt11280740", tmdb = 95396))
+        val untouched = entry(""""last_watched_at":null,"user_rating":null,"watched_episodes_count":0""")
+        assertEquals(parse("""{"shows":[{"ids":{"simkl":1}}]}"""), parse(removed(severance, untouched).single().body), "the entry that was checked")
+        assertEquals(0, removed(WatchlistTarget(isMovie = false, ids = ExternalIds(imdb = "tt0944947")), untouched).size)
+        for (recorded in listOf(""""user_rating":8""", """"watched_episodes_count":2""", """"last_watched_at":"2026-01-01T00:00:00Z"""")) {
+            assertEquals(0, removed(severance, entry(recorded)).size, recorded)
+        }
+        // An anime film, which Simkl lists under `anime`.
+        assertEquals(1, removed(WatchlistTarget(isMovie = true, ids = ExternalIds(tmdb = 916224)), untouched).size)
+        assertEquals(0, removed(WatchlistTarget(isMovie = false, ids = ExternalIds(tmdb = 916224)), untouched).size)
     }
 
     @Test
-    fun planToWatchIsAddedByListAndRemovedOnlyWhileStillPlanned() = runTest {
-        val service = ScriptedService(this) { request ->
-            when (request.path) {
-                "/sync/add-to-list", "/sync/history/remove" -> json("""{"added":{"shows":1}}""", 201)
-                "/sync/all-items/shows/plantowatch" -> json("""{"shows":[{"status":"plantowatch","show":{"title":"Severance","ids":{"simkl":1,"imdb":"tt11280740"}}}]}""")
-                "/sync/all-items/anime/plantowatch" -> json("{}")
-                else -> error("unexpected $request")
-            }
-        }
+    fun planToWatchAsksNothingMoreAboutATitleSimklDoesntKnow() = runTest {
+        val service = ScriptedService(this) { json("""[{"result":"not_found"}]""") }
         val watchlist = provider(service).catalog(FakeCredentials(TrackerService.SIMKL)) as TrackerWatchlist
-        watchlist.addToWatchlist(WatchlistTarget(isMovie = false, ids = ExternalIds(imdb = "tt11280740")))
-        assertEquals(parse("""{"shows":[{"to":"plantowatch","ids":{"imdb":"tt11280740"}}]}"""), parse(service.to("/sync/add-to-list").single().body))
-
-        // Removing drops the library entry, history included: only while it is still planned.
-        watchlist.removeFromWatchlist(WatchlistTarget(isMovie = false, ids = ExternalIds(imdb = "tt0944947")))
-        assertTrue(service.to("/sync/history/remove").isEmpty())
-        watchlist.removeFromWatchlist(WatchlistTarget(isMovie = false, ids = ExternalIds(imdb = "tt11280740")))
-        assertEquals(parse("""{"shows":[{"ids":{"imdb":"tt11280740"}}]}"""), parse(service.to("/sync/history/remove").single().body))
+        assertFailsWith<TrackerException.Unsupported> { watchlist.addToWatchlist(WatchlistTarget(isMovie = true, ids = ExternalIds(tmdb = 999999))) }
+        assertEquals(1, service.requests.size)
     }
 
     /** api.simkl.org/api-reference/simkl/add-to-list: an id Simkl can't resolve is answered 201 under `not_found`. */

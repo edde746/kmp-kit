@@ -1,8 +1,8 @@
 package dev.edde746.trackers.anilist
 
+import dev.edde746.trackers.AnilistApiClient
 import dev.edde746.trackers.Log
 import dev.edde746.trackers.AnimeIds
-import dev.edde746.trackers.TrackerException
 import dev.edde746.trackers.TrackerService
 import dev.edde746.trackers.client.AnimeListSnapshot
 import dev.edde746.trackers.client.AnimeListTracker
@@ -23,7 +23,7 @@ import kotlinx.serialization.json.put
  * Scores are read and written as `POINT_100` (docs.anilist.co/reference/enum/scoreformat), whatever format the user
  * shows them in: the app's 1–10 is ×10 on the way out and rounded back on the way in.
  */
-internal class AnilistTracker(private val api: AnilistApi) : AnimeListTracker() {
+internal class AnilistTracker(private val api: AnilistApiClient) : AnimeListTracker() {
     override val service: TrackerService get() = TrackerService.ANILIST
 
     override val log: Log get() = api.log
@@ -37,13 +37,7 @@ internal class AnilistTracker(private val api: AnilistApi) : AnimeListTracker() 
     override val writeSpacing: Duration get() = 4.seconds
 
     override suspend fun loadSnapshot(animeId: Int): AnimeListSnapshot? {
-        val data = try {
-            api.query(SNAPSHOT, buildJsonObject { put("mediaId", animeId) })
-        } catch (e: TrackerException.Api) {
-            // An id AniList doesn't know answers HTTP 404 with a "Not Found." error.
-            if (e.status == 404) return null else throw e
-        }
-        val media = data["Media"].obj ?: return null
+        val media = api.queryOrNull(SNAPSHOT, buildJsonObject { put("mediaId", animeId) })?.get("Media").obj ?: return null
         val entry = media["mediaListEntry"].obj
         val status = entry?.get("status").string
         return AnimeListSnapshot(
@@ -84,7 +78,7 @@ internal class AnilistTracker(private val api: AnilistApi) : AnimeListTracker() 
     }
 
     override suspend fun loadScore(animeId: Int): Int? {
-        val media = api.query(SCORE, buildJsonObject { put("mediaId", animeId) })["Media"].obj ?: return null
+        val media = api.queryOrNull(SCORE, buildJsonObject { put("mediaId", animeId) })?.get("Media").obj ?: return null
         val raw = media["mediaListEntry"].obj?.get("scoreRaw").flexibleInt?.takeIf { it > 0 } ?: return null
         return (raw / 10.0).roundToInt().coerceIn(1, 10)
     }

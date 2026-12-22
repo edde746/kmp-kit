@@ -7,6 +7,7 @@ import java.net.Socket
 import java.net.SocketException
 import java.nio.channels.FileChannel
 import java.nio.file.Files
+import java.nio.file.Path
 import java.nio.file.StandardOpenOption
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.LinkedBlockingQueue
@@ -263,5 +264,56 @@ class SingleInstanceTest {
         Files.createDirectories(directory.resolve("instance.port").resolve("left"))
         assertFailsWith<IOException> { claim("example:///board", patience = 500.milliseconds) }
         assertTrue(free(), "the lock it took is gone")
+    }
+
+    @Test
+    fun anAppInAnotherProcessTakesTheLinksAndLeavesTheDirectoryAsItEnds() {
+        val java = ProcessHandle.current().info().command().orElseThrow()
+        val other = ProcessBuilder(java, "-cp", System.getProperty("java.class.path"), SingleInstanceHolder::class.java.name, directory.toString())
+            .redirectError(ProcessBuilder.Redirect.INHERIT)
+            .start()
+        try {
+            val lines = other.inputReader()
+            assertEquals("claimed", lines.readLine())
+            assertFalse(free(), "its lock is held")
+            assertNull(claim("example:///board"))
+            assertEquals("link example:///board", lines.readLine())
+            // Killed, as a crash ends it: nothing of its own runs.
+            other.destroyForcibly().waitFor()
+            val received = app().received()
+            assertNull(claim("example:///library"))
+            assertEquals("example:///library", received.next())
+        } finally {
+            other.destroyForcibly()
+        }
+    }
+
+    @Test
+    fun aFailedAcceptDoesNotEndTheListening() {
+        val failures = ArrayDeque(listOf(SocketException("Too many open files"), SocketException("Too many open files")))
+        val server = object : ServerSocket(0, 50, InetAddress.getLoopbackAddress()) {
+            override fun accept(): Socket = failures.removeFirstOrNull()?.let { throw it } ?: super.accept()
+        }
+        val taken = LinkedBlockingQueue<String>()
+        val listening = thread(isDaemon = true) {
+            server.acceptUntilClosed({ _, _, _, _ -> }, pause = 1.milliseconds) { taken += it.getInputStream().bufferedReader().readLine() }
+        }
+        server.use {
+            Socket(InetAddress.getLoopbackAddress(), server.localPort).use { it.getOutputStream().write("a start\n".toByteArray()) }
+            assertEquals("a start", taken.next())
+        }
+        listening.join(5_000)
+        assertFalse(listening.isAlive, "closing the socket ends it")
+    }
+}
+
+/** The other process of [SingleInstanceTest]: the app of the directory `args[0]`, printing the links it takes. */
+object SingleInstanceHolder {
+    @JvmStatic
+    fun main(args: Array<String>) {
+        val instance = checkNotNull(SingleInstance.claim(Path.of(args[0]), link = null, appName = "Example", linkScheme = "example:"))
+        println("claimed")
+        instance.receive { println("link $it") }
+        Thread.sleep(Long.MAX_VALUE)
     }
 }

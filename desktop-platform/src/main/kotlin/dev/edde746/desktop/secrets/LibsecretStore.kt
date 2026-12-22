@@ -23,18 +23,29 @@ import java.lang.invoke.MethodHandle
  * `org.example.App.Secret`) and the key as its `key` attribute, labelled [label] of the key (what the keyring's
  * window lists). The service keeps the items encrypted and unlocks the collection with the user's login.
  *
- * libsecret is loaded on first use. Without it, or without a Secret Service on the D-Bus session bus, calls fail with
- * a [SecretServiceUnavailableException] that says so ([LinuxSecretStore] then keeps the secrets in a file); other
- * failures with an [IllegalStateException].
+ * libsecret is loaded on first use. Without it, without a Secret Service on the D-Bus session bus, or without a default
+ * collection to store in, calls fail with a [SecretServiceUnavailableException] ([LinuxSecretStore] then keeps the
+ * secrets in a file). Every other failure is an [IllegalStateException]: a service that doesn't answer, or a locked
+ * item whose unlock prompt the user dismissed.
  */
 public class LibsecretStore(private val schemaName: String, private val label: (key: String) -> String) : SecretStore {
     private val schema: MemorySegment by lazy { api.schema(schemaName) }
+
+    /**
+     * The error of a store that found no default collection, after the user declined to create one. libsecret would ask
+     * again at every store: the next ones fail with it unasked, for the life of the process. Under [lock].
+     */
+    private var noCollection: GLibError? = null
 
     override suspend fun get(key: String): ByteArray? = call { arena ->
         val error = arena.allocate(ADDRESS)
         val value = api.lookup.invokeWithArguments(schema, MemorySegment.NULL, error, arena.utf8(ATTRIBUTE), arena.utf8(key), MemorySegment.NULL) as MemorySegment
         api.check("lookup", error)
-        if (value.address() == 0L) return@call null
+        if (value.address() == 0L) {
+            // A dismissed unlock prompt ends the lookup like a missing item, without an error.
+            check(search(arena, key, flags = 0).isEmpty()) { "libsecret lookup: the keyring holds $key but didn't unlock it" }
+            return@call null
+        }
         try {
             val length = arena.allocate(JAVA_LONG)
             val bytes = api.valueGet.invokeWithArguments(value, length) as MemorySegment
@@ -46,6 +57,7 @@ public class LibsecretStore(private val schemaName: String, private val label: (
     }
 
     override suspend fun put(key: String, value: ByteArray): Unit = call { arena ->
+        noCollection?.let { throw libsecretFailure(STORE, it) }
         // A zero-length value still needs a valid pointer.
         val data = arena.allocate(maxOf(value.size, 1).toLong()).copyFrom(MemorySegment.ofArray(value))
         val secret = api.valueNew.invokeWithArguments(data, value.size.toLong(), arena.utf8(CONTENT_TYPE)) as MemorySegment
@@ -55,27 +67,44 @@ public class LibsecretStore(private val schemaName: String, private val label: (
                 schema, MemorySegment.NULL, arena.utf8(label(key)), secret, MemorySegment.NULL, error,
                 arena.utf8(ATTRIBUTE), arena.utf8(key), MemorySegment.NULL,
             )
-            api.check("store", error)
+            api.take(error)?.let {
+                if (isNoCollection(STORE, it)) noCollection = it
+                throw libsecretFailure(STORE, it)
+            }
         } finally {
             api.valueUnref.invokeWithArguments(secret)
         }
     }
 
-    override suspend fun delete(key: String): Unit = call { arena -> clear(arena, key) }
+    override suspend fun delete(key: String): Unit = call { arena -> remove(arena, key) { true } }
 
-    override suspend fun deleteAll(prefix: String): Unit = call { arena ->
-        val error = arena.allocate(ADDRESS)
-        // Every item of the schema, a locked collection's too (unlocking it); then each `key` under the prefix is cleared.
-        val items = api.search.invokeWithArguments(schema, SEARCH_ALL or SEARCH_UNLOCK, MemorySegment.NULL, error, MemorySegment.NULL) as MemorySegment
-        api.check("search", error)
-        for (key in api.keys(items).filter { it.startsWith(prefix) }.distinct()) clear(arena, key)
+    override suspend fun deleteAll(prefix: String): Unit = call { arena -> remove(arena, null) { it.startsWith(prefix) } }
+
+    /**
+     * Removes the items [search] finds for [key] whose key is [doomed], unlocking them first: libsecret's clear skips
+     * locked items and reports nothing.
+     */
+    private fun remove(arena: Arena, key: String?, doomed: (String) -> Boolean) {
+        val found = search(arena, key, SEARCH_ALL or SEARCH_UNLOCK).filterTo(mutableSetOf(), doomed)
+        if (found.isEmpty()) return
+        for (item in found) {
+            val error = arena.allocate(ADDRESS)
+            api.clear.invokeWithArguments(schema, MemorySegment.NULL, error, arena.utf8(ATTRIBUTE), arena.utf8(item), MemorySegment.NULL)
+            api.check("clear", error)
+        }
+        val left = search(arena, key, SEARCH_ALL).filterTo(mutableSetOf(), doomed)
+        check(left.isEmpty()) { "libsecret clear: the keyring still holds $left: it wasn't unlocked" }
     }
 
-    private fun clear(arena: Arena, key: String) {
+    /** The keys of the schema's items: [key]'s, or every one for null. Without [SEARCH_ALL] in [flags] the first. */
+    private fun search(arena: Arena, key: String?, flags: Int): List<String> {
         val error = arena.allocate(ADDRESS)
-        // FALSE with no error means there was nothing to remove.
-        api.clear.invokeWithArguments(schema, MemorySegment.NULL, error, arena.utf8(ATTRIBUTE), arena.utf8(key), MemorySegment.NULL)
-        api.check("clear", error)
+        // The attributes end at the first NULL name: none given finds every item.
+        val attribute = if (key == null) MemorySegment.NULL else arena.utf8(ATTRIBUTE)
+        val value = if (key == null) MemorySegment.NULL else arena.utf8(key)
+        val items = api.search.invokeWithArguments(schema, flags, MemorySegment.NULL, error, attribute, value, MemorySegment.NULL) as MemorySegment
+        api.check("search", error)
+        return api.keys(items)
     }
 
     /** Runs [block] off the caller's thread, one call at a time. */
@@ -114,8 +143,8 @@ public class LibsecretStore(private val schemaName: String, private val label: (
         )
         val lookup = libsecret.bind("secret_password_lookup_binary_sync", ADDRESS, listOf(ADDRESS, ADDRESS, ADDRESS), listOf(ADDRESS, ADDRESS, ADDRESS))
         val clear = libsecret.bind("secret_password_clear_sync", JAVA_INT, listOf(ADDRESS, ADDRESS, ADDRESS), listOf(ADDRESS, ADDRESS, ADDRESS))
-        // libsecret 0.19 as well. No attributes: every item of the schema.
-        val search = libsecret.bind("secret_password_search_sync", ADDRESS, listOf(ADDRESS, JAVA_INT, ADDRESS, ADDRESS), listOf(ADDRESS))
+        // libsecret 0.19 as well.
+        val search = libsecret.bind("secret_password_search_sync", ADDRESS, listOf(ADDRESS, JAVA_INT, ADDRESS, ADDRESS), listOf(ADDRESS, ADDRESS, ADDRESS))
         private val retrievableAttributes = libsecret.bind("secret_retrievable_get_attributes", ADDRESS, listOf(ADDRESS))
         val valueNew = libsecret.bind("secret_value_new", ADDRESS, listOf(ADDRESS, JAVA_LONG, ADDRESS))
         val valueGet = libsecret.bind("secret_value_get", ADDRESS, listOf(ADDRESS, ADDRESS))
@@ -158,15 +187,20 @@ public class LibsecretStore(private val schemaName: String, private val label: (
 
         /** Throws if the call set its `GError **` ([slot]). */
         fun check(operation: String, slot: MemorySegment) {
+            take(slot)?.let { throw libsecretFailure(operation, it) }
+        }
+
+        /** The error a call left in its `GError **` ([slot]), freed; null for none. */
+        fun take(slot: MemorySegment): GLibError? {
             val error = slot.get(ADDRESS, 0)
-            if (error.address() == 0L) return
+            if (error.address() == 0L) return null
             // GError: GQuark domain; gint code; gchar *message.
             val gError = error.reinterpret(16)
             val domain = (quarkToString.invokeWithArguments(gError.get(JAVA_INT, 0)) as MemorySegment).text()
             val code = gError.get(JAVA_INT, 4)
             val message = gError.get(ADDRESS, 8).text()
             errorFree.invokeWithArguments(error)
-            throw libsecretFailure(operation, domain, code, message)
+            return GLibError(domain, code, message)
         }
 
         private fun MemorySegment.text(): String = if (address() == 0L) "" else reinterpret(Long.MAX_VALUE).getString(0)
@@ -195,46 +229,70 @@ public class LibsecretStore(private val schemaName: String, private val label: (
     }
 }
 
+/** A `GError`: its domain's quark by name, and the code in that domain's enum. */
+internal class GLibError(val domain: String, val code: Int, val message: String)
+
 /**
- * What a libsecret call's `GError` ([domain], [code]) means: a [SecretServiceUnavailableException] when no Secret Service
- * can be reached, which [LinuxSecretStore] answers from its file; an [IllegalStateException], failing the call, for
- * anything else, a refusal among them (D-Bus's ACCESS_DENIED and AUTH_FAILED, I/O's PERMISSION_DENIED). Unreachable
- * means:
- * - D-Bus: no provider owns or can be started for `org.freedesktop.secrets`, the bus is gone, or the call timed out
- *   (a service down for a moment); [UNREACHABLE_DBUS].
- * - I/O: no session bus to connect to ([UNREACHABLE_IO]). Its generic failure counts too: GLib reports a session bus it
- *   can't autolaunch without an X11 display that way, as it does an authentication with the bus that ran out of
- *   mechanisms.
- * - Spawn (`g-exec-error-quark`) only when the program is missing ([G_SPAWN_ERROR_NOENT]): without a session bus address
- *   GLib starts one through `dbus-launch`, which a system without D-Bus's X11 tools lacks ("Failed to execute child
- *   process “dbus-launch”"). Any other spawn failure (fork, permissions, pipes) fails the call.
+ * What a libsecret [operation]'s [error] means: a [SecretServiceUnavailableException] when there is no Secret Service,
+ * which [LinuxSecretStore] answers from its file; an [IllegalStateException] for anything else, above all a service
+ * that is there but slow or cut off (NO_REPLY, TIMED_OUT, CLOSED), whose secrets mustn't read as absent.
+ *
+ * Without a session bus address GLib asks `dbus-launch` for one, so a system without a bus also fails with that
+ * program missing (`g-exec-error-quark`) or failing (`g-spawn-exit-error-quark`, its exit status as the code), or with
+ * no machine id to give it (`g-file-error-quark`).
  */
-internal fun libsecretFailure(operation: String, domain: String, code: Int, message: String): Exception {
-    val unreachable = when (domain) {
-        "g-dbus-error-quark" -> code in UNREACHABLE_DBUS
-        "g-io-error-quark" -> code in UNREACHABLE_IO
-        "g-exec-error-quark" -> code == G_SPAWN_ERROR_NOENT
+internal fun libsecretFailure(operation: String, error: GLibError): Exception {
+    val unavailable = isNoCollection(operation, error) || when (error.domain) {
+        "g-dbus-error-quark" -> error.code in NO_SERVICE
+        "g-io-error-quark" -> error.code in NO_BUS
+        "g-exec-error-quark" -> error.code == G_SPAWN_ERROR_NOENT
+        "g-spawn-exit-error-quark" -> true
+        "g-file-error-quark" -> error.code == G_FILE_ERROR_NOENT
         else -> false
     }
-    return if (unreachable) {
+    return if (unavailable) {
         SecretServiceUnavailableException(
             "No usable Secret Service (org.freedesktop.secrets) on the D-Bus session bus: GNOME Keyring, KWallet or " +
-                "KeePassXC must be running with a default collection. libsecret $operation: $message",
+                "KeePassXC must be running with a default collection. libsecret $operation: ${error.message}",
         )
     } else {
-        IllegalStateException("libsecret $operation failed ($domain $code): $message")
+        IllegalStateException("libsecret $operation failed (${error.domain} ${error.code}): ${error.message}")
     }
 }
 
-/** GSpawnError's NOENT (gspawn.h): the program to run doesn't exist. */
+/**
+ * Whether [error] says there is no default collection, which only storing needs: what libsecret's `on_store_create`
+ * takes for it, and ends with once the user has declined to create one.
+ */
+private fun isNoCollection(operation: String, error: GLibError): Boolean = operation == STORE && when (error.domain) {
+    "secret-error" -> error.code == SECRET_ERROR_NO_SUCH_OBJECT
+    "g-dbus-error-quark" -> error.code == G_DBUS_ERROR_UNKNOWN_METHOD || error.code == G_DBUS_ERROR_UNKNOWN_OBJECT
+    else -> false
+}
+
+private const val STORE = "store"
+
+/** SecretError (secret-types.h). */
+private const val SECRET_ERROR_NO_SUCH_OBJECT = 3
+
+/** GDBusError (gioenums.h). */
+private const val G_DBUS_ERROR_UNKNOWN_METHOD = 19
+private const val G_DBUS_ERROR_UNKNOWN_OBJECT = 41
+
+/** GSpawnError (gspawn.h). */
 private const val G_SPAWN_ERROR_NOENT = 8
 
-/**
- * GDBusError (gioenums.h): SERVICE_UNKNOWN, NAME_HAS_NO_OWNER, NO_REPLY, NO_SERVER, TIMEOUT, DISCONNECTED, TIMED_OUT,
- * the service's activation failing (SPAWN_EXEC_FAILED through SPAWN_FILE_INVALID), and UNKNOWN_OBJECT (no default
- * collection).
- */
-private val UNREACHABLE_DBUS: Set<Int> = setOf(2, 3, 4, 11, 12, 15, 20, 41) + (23..33)
+/** GFileError (gfileutils.h). */
+private const val G_FILE_ERROR_NOENT = 4
 
-/** GIOErrorEnum (gioenums.h): FAILED, NOT_FOUND, CLOSED, TIMED_OUT, CONNECTION_REFUSED, BROKEN_PIPE, NOT_CONNECTED. */
-private val UNREACHABLE_IO: Set<Int> = setOf(0, 1, 18, 24, 39, 44, 45)
+/**
+ * GDBusError (gioenums.h): SERVICE_UNKNOWN, NAME_HAS_NO_OWNER, and the service's activation failing (SPAWN_EXEC_FAILED
+ * through SPAWN_FILE_INVALID, without SPAWN_FORK_FAILED: that is a system short of resources).
+ */
+private val NO_SERVICE: Set<Int> = setOf(2, 3, 23) + (25..33)
+
+/**
+ * GIOErrorEnum (gioenums.h): NOT_FOUND and CONNECTION_REFUSED, no bus on its socket; FAILED, no address for one (no X11
+ * display to autolaunch it on) or no way to authenticate with it.
+ */
+private val NO_BUS: Set<Int> = setOf(0, 1, 39)

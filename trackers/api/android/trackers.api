@@ -1,10 +1,6 @@
-public abstract interface class dev/edde746/trackers/AnilistApiClient {
-	public abstract fun getService ()Ldev/edde746/trackers/TrackerService;
-	public abstract fun query (Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public static synthetic fun query$default (Ldev/edde746/trackers/AnilistApiClient;Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
-}
-
-public final class dev/edde746/trackers/AnilistApiClient$DefaultImpls {
+public final class dev/edde746/trackers/AnilistApiClient {
+	public final fun getService ()Ldev/edde746/trackers/TrackerService;
+	public final fun query (Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun query$default (Ldev/edde746/trackers/AnilistApiClient;Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 }
 
@@ -13,6 +9,11 @@ public final class dev/edde746/trackers/AnimeIds {
 	public fun <init> ()V
 	public fun <init> (Ljava/lang/Integer;Ljava/lang/Integer;Ljava/lang/Integer;Ljava/lang/Integer;Ljava/lang/Integer;)V
 	public synthetic fun <init> (Ljava/lang/Integer;Ljava/lang/Integer;Ljava/lang/Integer;Ljava/lang/Integer;Ljava/lang/Integer;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/Integer;
+	public final fun component2 ()Ljava/lang/Integer;
+	public final fun component3 ()Ljava/lang/Integer;
+	public final fun component4 ()Ljava/lang/Integer;
+	public final fun component5 ()Ljava/lang/Integer;
 	public final fun copy (Ljava/lang/Integer;Ljava/lang/Integer;Ljava/lang/Integer;Ljava/lang/Integer;Ljava/lang/Integer;)Ldev/edde746/trackers/AnimeIds;
 	public static synthetic fun copy$default (Ldev/edde746/trackers/AnimeIds;Ljava/lang/Integer;Ljava/lang/Integer;Ljava/lang/Integer;Ljava/lang/Integer;Ljava/lang/Integer;ILjava/lang/Object;)Ldev/edde746/trackers/AnimeIds;
 	public fun equals (Ljava/lang/Object;)Z
@@ -51,14 +52,12 @@ public final class dev/edde746/trackers/ApiBody$Companion {
 	public final fun json (Lkotlinx/serialization/json/JsonElement;)Ldev/edde746/trackers/ApiBody;
 }
 
-public final class dev/edde746/trackers/ApiFailureCategory {
-	public static final field Companion Ldev/edde746/trackers/ApiFailureCategory$Companion;
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class dev/edde746/trackers/ApiFailureCategory$Companion {
-	public final fun getGRAPHQL_ERRORS ()Ldev/edde746/trackers/ApiFailureCategory;
-	public final fun getUNREADABLE ()Ldev/edde746/trackers/ApiFailureCategory;
+public final class dev/edde746/trackers/ApiFailureCategory : java/lang/Enum {
+	public static final field GRAPHQL_ERRORS Ldev/edde746/trackers/ApiFailureCategory;
+	public static final field UNREADABLE Ldev/edde746/trackers/ApiFailureCategory;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/edde746/trackers/ApiFailureCategory;
+	public static fun values ()[Ldev/edde746/trackers/ApiFailureCategory;
 }
 
 public final class dev/edde746/trackers/ApiResponse {
@@ -72,6 +71,14 @@ public final class dev/edde746/trackers/ApiResponse {
 public final class dev/edde746/trackers/DeviceCodeGrant {
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JJ)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JJILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun component5 ()J
+	public final fun component6 ()J
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JJ)Ldev/edde746/trackers/DeviceCodeGrant;
+	public static synthetic fun copy$default (Ldev/edde746/trackers/DeviceCodeGrant;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JJILjava/lang/Object;)Ldev/edde746/trackers/DeviceCodeGrant;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getDeviceCode ()Ljava/lang/String;
 	public final fun getExpiresInSeconds ()J
@@ -142,6 +149,9 @@ public final class dev/edde746/trackers/ExternalIds {
 	public fun <init> ()V
 	public fun <init> (Ljava/lang/String;Ljava/lang/Integer;Ljava/lang/Integer;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Integer;Ljava/lang/Integer;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/Integer;
+	public final fun component3 ()Ljava/lang/Integer;
 	public final fun copy (Ljava/lang/String;Ljava/lang/Integer;Ljava/lang/Integer;)Ldev/edde746/trackers/ExternalIds;
 	public static synthetic fun copy$default (Ldev/edde746/trackers/ExternalIds;Ljava/lang/String;Ljava/lang/Integer;Ljava/lang/Integer;ILjava/lang/Object;)Ldev/edde746/trackers/ExternalIds;
 	public fun equals (Ljava/lang/Object;)Z
@@ -171,6 +181,8 @@ public final class dev/edde746/trackers/ExternalIds$Companion {
 public final class dev/edde746/trackers/HistoryItem {
 	public fun <init> (Ldev/edde746/trackers/TrackerContext;Lkotlin/time/Instant;)V
 	public synthetic fun <init> (Ldev/edde746/trackers/TrackerContext;Lkotlin/time/Instant;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ldev/edde746/trackers/TrackerContext;
+	public final fun component2 ()Lkotlin/time/Instant;
 	public final fun copy (Ldev/edde746/trackers/TrackerContext;Lkotlin/time/Instant;)Ldev/edde746/trackers/HistoryItem;
 	public static synthetic fun copy$default (Ldev/edde746/trackers/HistoryItem;Ldev/edde746/trackers/TrackerContext;Lkotlin/time/Instant;ILjava/lang/Object;)Ldev/edde746/trackers/HistoryItem;
 	public fun equals (Ljava/lang/Object;)Z
@@ -210,6 +222,11 @@ public final class dev/edde746/trackers/RatingTarget {
 	public static final field Companion Ldev/edde746/trackers/RatingTarget$Companion;
 	public fun <init> (Ldev/edde746/trackers/RatingKind;Ldev/edde746/trackers/ExternalIds;Ldev/edde746/trackers/AnimeIds;Ljava/lang/Integer;Ljava/lang/Integer;)V
 	public synthetic fun <init> (Ldev/edde746/trackers/RatingKind;Ldev/edde746/trackers/ExternalIds;Ldev/edde746/trackers/AnimeIds;Ljava/lang/Integer;Ljava/lang/Integer;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ldev/edde746/trackers/RatingKind;
+	public final fun component2 ()Ldev/edde746/trackers/ExternalIds;
+	public final fun component3 ()Ldev/edde746/trackers/AnimeIds;
+	public final fun component4 ()Ljava/lang/Integer;
+	public final fun component5 ()Ljava/lang/Integer;
 	public final fun copy (Ldev/edde746/trackers/RatingKind;Ldev/edde746/trackers/ExternalIds;Ldev/edde746/trackers/AnimeIds;Ljava/lang/Integer;Ljava/lang/Integer;)Ldev/edde746/trackers/RatingTarget;
 	public static synthetic fun copy$default (Ldev/edde746/trackers/RatingTarget;Ldev/edde746/trackers/RatingKind;Ldev/edde746/trackers/ExternalIds;Ldev/edde746/trackers/AnimeIds;Ljava/lang/Integer;Ljava/lang/Integer;ILjava/lang/Object;)Ldev/edde746/trackers/RatingTarget;
 	public fun equals (Ljava/lang/Object;)Z
@@ -250,6 +267,11 @@ public final class dev/edde746/trackers/RealtimeScrobble$DefaultImpls {
 public final class dev/edde746/trackers/RelayResult {
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/Long;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/Long;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/Long;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/Long;)Ldev/edde746/trackers/RelayResult;
+	public static synthetic fun copy$default (Ldev/edde746/trackers/RelayResult;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Long;ILjava/lang/Object;)Ldev/edde746/trackers/RelayResult;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAccessToken ()Ljava/lang/String;
 	public final fun getExpiresInSeconds ()Ljava/lang/Long;
@@ -261,6 +283,12 @@ public final class dev/edde746/trackers/RelayResult {
 public final class dev/edde746/trackers/RelayStart {
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ldev/edde746/trackers/RelayStart;
+	public static synthetic fun copy$default (Ldev/edde746/trackers/RelayStart;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Ldev/edde746/trackers/RelayStart;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBrowserState ()Ljava/lang/String;
 	public final fun getBrowserUrl ()Ljava/lang/String;
@@ -272,6 +300,10 @@ public final class dev/edde746/trackers/RelayStart {
 
 public final class dev/edde746/trackers/ScrobblePolicy {
 	public synthetic fun <init> (JLkotlin/time/Duration;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1-UwyO8pc ()J
+	public final fun component2-FghU774 ()Lkotlin/time/Duration;
+	public final fun copy-JKoRlfk (JLkotlin/time/Duration;)Ldev/edde746/trackers/ScrobblePolicy;
+	public static synthetic fun copy-JKoRlfk$default (Ldev/edde746/trackers/ScrobblePolicy;JLkotlin/time/Duration;ILjava/lang/Object;)Ldev/edde746/trackers/ScrobblePolicy;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getResendThrottle-UwyO8pc ()J
 	public final fun getSeekThrottle-FghU774 ()Lkotlin/time/Duration;
@@ -324,6 +356,10 @@ public final class dev/edde746/trackers/ServiceChannel$Companion {
 
 public final class dev/edde746/trackers/SignedInAccount {
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Ldev/edde746/trackers/SignedInAccount;
+	public static synthetic fun copy$default (Ldev/edde746/trackers/SignedInAccount;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Ldev/edde746/trackers/SignedInAccount;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getId ()Ljava/lang/String;
 	public final fun getUsername ()Ljava/lang/String;
@@ -380,6 +416,10 @@ public final class dev/edde746/trackers/TrackerApiClient$DefaultImpls {
 
 public final class dev/edde746/trackers/TrackerApp {
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Ldev/edde746/trackers/TrackerApp;
+	public static synthetic fun copy$default (Ldev/edde746/trackers/TrackerApp;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Ldev/edde746/trackers/TrackerApp;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getName ()Ljava/lang/String;
 	public final fun getVersion ()Ljava/lang/String;
@@ -391,6 +431,15 @@ public final class dev/edde746/trackers/TrackerContext {
 	public static final field Companion Ldev/edde746/trackers/TrackerContext$Companion;
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ldev/edde746/trackers/TrackerMediaKind;Ldev/edde746/trackers/ExternalIds;Ldev/edde746/trackers/AnimeIds;Ljava/lang/Integer;Ljava/lang/Integer;Ljava/lang/Integer;Ljava/lang/Integer;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ldev/edde746/trackers/TrackerMediaKind;Ldev/edde746/trackers/ExternalIds;Ldev/edde746/trackers/AnimeIds;Ljava/lang/Integer;Ljava/lang/Integer;Ljava/lang/Integer;Ljava/lang/Integer;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ldev/edde746/trackers/TrackerMediaKind;
+	public final fun component4 ()Ldev/edde746/trackers/ExternalIds;
+	public final fun component5 ()Ldev/edde746/trackers/AnimeIds;
+	public final fun component6 ()Ljava/lang/Integer;
+	public final fun component7 ()Ljava/lang/Integer;
+	public final fun component8 ()Ljava/lang/Integer;
+	public final fun component9 ()Ljava/lang/Integer;
 	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ldev/edde746/trackers/TrackerMediaKind;Ldev/edde746/trackers/ExternalIds;Ldev/edde746/trackers/AnimeIds;Ljava/lang/Integer;Ljava/lang/Integer;Ljava/lang/Integer;Ljava/lang/Integer;)Ldev/edde746/trackers/TrackerContext;
 	public static synthetic fun copy$default (Ldev/edde746/trackers/TrackerContext;Ljava/lang/String;Ljava/lang/String;Ldev/edde746/trackers/TrackerMediaKind;Ldev/edde746/trackers/ExternalIds;Ldev/edde746/trackers/AnimeIds;Ljava/lang/Integer;Ljava/lang/Integer;Ljava/lang/Integer;Ljava/lang/Integer;ILjava/lang/Object;)Ldev/edde746/trackers/TrackerContext;
 	public fun equals (Ljava/lang/Object;)Z
@@ -511,10 +560,12 @@ public final class dev/edde746/trackers/TrackerMediaKind : java/lang/Enum {
 }
 
 public abstract interface class dev/edde746/trackers/TrackerProvider {
+	public abstract fun catalog (Ldev/edde746/trackers/TrackerCredentials;)Ldev/edde746/trackers/catalog/TrackerCatalogSource;
 	public abstract fun getRefresher ()Ldev/edde746/trackers/TokenRefresher;
 	public abstract fun getService ()Ldev/edde746/trackers/TrackerService;
 	public abstract fun getSignIn ()Ldev/edde746/trackers/TrackerSignIn;
 	public fun isLegacy (Ldev/edde746/trackers/TrackerSession;)Z
+	public abstract fun ratings (Ldev/edde746/trackers/TrackerCredentials;)Ldev/edde746/trackers/ratings/TrackerRatingsSource;
 	public abstract fun revoke (Ldev/edde746/trackers/TrackerSession;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun tracker (Ldev/edde746/trackers/TrackerCredentials;)Ldev/edde746/trackers/Tracker;
 }
@@ -528,20 +579,22 @@ public final class dev/edde746/trackers/TrackerProviderKt {
 	public static synthetic fun trackerProvider$default (Ldev/edde746/trackers/TrackerSetup;Ldev/edde746/trackers/TrackerService;Ljava/lang/String;ILjava/lang/Object;)Ldev/edde746/trackers/TrackerProvider;
 }
 
-public final class dev/edde746/trackers/TrackerService {
+public final class dev/edde746/trackers/TrackerService : java/lang/Enum {
+	public static final field ANILIST Ldev/edde746/trackers/TrackerService;
 	public static final field Companion Ldev/edde746/trackers/TrackerService$Companion;
+	public static final field MDBLIST Ldev/edde746/trackers/TrackerService;
+	public static final field MYANIMELIST Ldev/edde746/trackers/TrackerService;
+	public static final field SIMKL Ldev/edde746/trackers/TrackerService;
+	public static final field TRAKT Ldev/edde746/trackers/TrackerService;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public final fun getId ()Ljava/lang/String;
 	public fun toString ()Ljava/lang/String;
+	public static fun valueOf (Ljava/lang/String;)Ldev/edde746/trackers/TrackerService;
+	public static fun values ()[Ldev/edde746/trackers/TrackerService;
 }
 
 public final class dev/edde746/trackers/TrackerService$Companion {
 	public final fun fromId (Ljava/lang/String;)Ldev/edde746/trackers/TrackerService;
-	public final fun getANILIST ()Ldev/edde746/trackers/TrackerService;
-	public final fun getEntries ()Ljava/util/List;
-	public final fun getMDBLIST ()Ldev/edde746/trackers/TrackerService;
-	public final fun getMYANIMELIST ()Ldev/edde746/trackers/TrackerService;
-	public final fun getSIMKL ()Ldev/edde746/trackers/TrackerService;
-	public final fun getTRAKT ()Ldev/edde746/trackers/TrackerService;
 }
 
 public final class dev/edde746/trackers/TrackerSession {
@@ -549,6 +602,11 @@ public final class dev/edde746/trackers/TrackerSession {
 	public static final field REFRESH_WINDOW_SECONDS J
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/Long;Ljava/lang/String;J)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/Long;Ljava/lang/String;JILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/Long;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun component5 ()J
 	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/Long;Ljava/lang/String;J)Ldev/edde746/trackers/TrackerSession;
 	public static synthetic fun copy$default (Ldev/edde746/trackers/TrackerSession;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Long;Ljava/lang/String;JILjava/lang/Object;)Ldev/edde746/trackers/TrackerSession;
 	public fun equals (Ljava/lang/Object;)Z
@@ -611,7 +669,7 @@ public abstract interface class dev/edde746/trackers/TrackerSignIn$Relay : dev/e
 	public abstract fun session (Ldev/edde746/trackers/RelayResult;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
-public final class dev/edde746/trackers/anilist/AnilistProvider : dev/edde746/trackers/TrackerProvider, dev/edde746/trackers/catalog/TrackerCatalogProvider, dev/edde746/trackers/ratings/TrackerRatingsProvider {
+public final class dev/edde746/trackers/anilist/AnilistProvider : dev/edde746/trackers/TrackerProvider {
 	public fun <init> (Ldev/edde746/trackers/TrackerSetup;)V
 	public fun catalog (Ldev/edde746/trackers/TrackerCredentials;)Ldev/edde746/trackers/catalog/TrackerCatalogSource;
 	public final fun client (Ldev/edde746/trackers/TrackerCredentials;)Ldev/edde746/trackers/AnilistApiClient;
@@ -628,6 +686,14 @@ public final class dev/edde746/trackers/anilist/AnilistProvider : dev/edde746/tr
 public final class dev/edde746/trackers/catalog/CatalogItem {
 	public fun <init> (Ldev/edde746/trackers/catalog/CatalogType;Ljava/lang/String;Ldev/edde746/trackers/ExternalIds;Ldev/edde746/trackers/AnimeIds;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Integer;)V
 	public synthetic fun <init> (Ldev/edde746/trackers/catalog/CatalogType;Ljava/lang/String;Ldev/edde746/trackers/ExternalIds;Ldev/edde746/trackers/AnimeIds;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Integer;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ldev/edde746/trackers/catalog/CatalogType;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ldev/edde746/trackers/ExternalIds;
+	public final fun component4 ()Ldev/edde746/trackers/AnimeIds;
+	public final fun component5 ()Ljava/lang/String;
+	public final fun component6 ()Ljava/lang/String;
+	public final fun component7 ()Ljava/lang/String;
+	public final fun component8 ()Ljava/lang/Integer;
 	public final fun copy (Ldev/edde746/trackers/catalog/CatalogType;Ljava/lang/String;Ldev/edde746/trackers/ExternalIds;Ldev/edde746/trackers/AnimeIds;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Integer;)Ldev/edde746/trackers/catalog/CatalogItem;
 	public static synthetic fun copy$default (Ldev/edde746/trackers/catalog/CatalogItem;Ldev/edde746/trackers/catalog/CatalogType;Ljava/lang/String;Ldev/edde746/trackers/ExternalIds;Ldev/edde746/trackers/AnimeIds;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Integer;ILjava/lang/Object;)Ldev/edde746/trackers/catalog/CatalogItem;
 	public fun equals (Ljava/lang/Object;)Z
@@ -654,6 +720,11 @@ public final class dev/edde746/trackers/catalog/CatalogType : java/lang/Enum {
 public final class dev/edde746/trackers/catalog/TrackerCatalog {
 	public fun <init> (Ldev/edde746/trackers/TrackerService;Ljava/lang/String;Ldev/edde746/trackers/catalog/TrackerCatalog$Kind;Ldev/edde746/trackers/catalog/CatalogType;Ljava/lang/String;)V
 	public synthetic fun <init> (Ldev/edde746/trackers/TrackerService;Ljava/lang/String;Ldev/edde746/trackers/catalog/TrackerCatalog$Kind;Ldev/edde746/trackers/catalog/CatalogType;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ldev/edde746/trackers/TrackerService;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ldev/edde746/trackers/catalog/TrackerCatalog$Kind;
+	public final fun component4 ()Ldev/edde746/trackers/catalog/CatalogType;
+	public final fun component5 ()Ljava/lang/String;
 	public final fun copy (Ldev/edde746/trackers/TrackerService;Ljava/lang/String;Ldev/edde746/trackers/catalog/TrackerCatalog$Kind;Ldev/edde746/trackers/catalog/CatalogType;Ljava/lang/String;)Ldev/edde746/trackers/catalog/TrackerCatalog;
 	public static synthetic fun copy$default (Ldev/edde746/trackers/catalog/TrackerCatalog;Ldev/edde746/trackers/TrackerService;Ljava/lang/String;Ldev/edde746/trackers/catalog/TrackerCatalog$Kind;Ldev/edde746/trackers/catalog/CatalogType;Ljava/lang/String;ILjava/lang/Object;)Ldev/edde746/trackers/catalog/TrackerCatalog;
 	public fun equals (Ljava/lang/Object;)Z
@@ -666,33 +737,29 @@ public final class dev/edde746/trackers/catalog/TrackerCatalog {
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class dev/edde746/trackers/catalog/TrackerCatalog$Kind {
+public final class dev/edde746/trackers/catalog/TrackerCatalog$Kind : java/lang/Enum {
+	public static final field AIRING Ldev/edde746/trackers/catalog/TrackerCatalog$Kind;
 	public static final field Companion Ldev/edde746/trackers/catalog/TrackerCatalog$Kind$Companion;
-	public final fun getName ()Ljava/lang/String;
-	public fun toString ()Ljava/lang/String;
+	public static final field LIST Ldev/edde746/trackers/catalog/TrackerCatalog$Kind;
+	public static final field PLANNING Ldev/edde746/trackers/catalog/TrackerCatalog$Kind;
+	public static final field PLAN_TO_WATCH Ldev/edde746/trackers/catalog/TrackerCatalog$Kind;
+	public static final field PUBLIC_LIST Ldev/edde746/trackers/catalog/TrackerCatalog$Kind;
+	public static final field RECOMMENDED Ldev/edde746/trackers/catalog/TrackerCatalog$Kind;
+	public static final field TRENDING Ldev/edde746/trackers/catalog/TrackerCatalog$Kind;
+	public static final field WATCHLIST Ldev/edde746/trackers/catalog/TrackerCatalog$Kind;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/edde746/trackers/catalog/TrackerCatalog$Kind;
+	public static fun values ()[Ldev/edde746/trackers/catalog/TrackerCatalog$Kind;
 }
 
 public final class dev/edde746/trackers/catalog/TrackerCatalog$Kind$Companion {
 	public final fun fromName (Ljava/lang/String;)Ldev/edde746/trackers/catalog/TrackerCatalog$Kind;
-	public final fun getAIRING ()Ldev/edde746/trackers/catalog/TrackerCatalog$Kind;
-	public final fun getEntries ()Ljava/util/List;
-	public final fun getLIST ()Ldev/edde746/trackers/catalog/TrackerCatalog$Kind;
-	public final fun getPLANNING ()Ldev/edde746/trackers/catalog/TrackerCatalog$Kind;
-	public final fun getPLAN_TO_WATCH ()Ldev/edde746/trackers/catalog/TrackerCatalog$Kind;
-	public final fun getPUBLIC_LIST ()Ldev/edde746/trackers/catalog/TrackerCatalog$Kind;
-	public final fun getRECOMMENDED ()Ldev/edde746/trackers/catalog/TrackerCatalog$Kind;
-	public final fun getTRENDING ()Ldev/edde746/trackers/catalog/TrackerCatalog$Kind;
-	public final fun getWATCHLIST ()Ldev/edde746/trackers/catalog/TrackerCatalog$Kind;
 }
 
 public final class dev/edde746/trackers/catalog/TrackerCatalogPage {
 	public fun <init> (Ljava/util/List;Ljava/lang/String;)V
 	public final fun getItems ()Ljava/util/List;
 	public final fun getNext ()Ljava/lang/String;
-}
-
-public abstract interface class dev/edde746/trackers/catalog/TrackerCatalogProvider {
-	public abstract fun catalog (Ldev/edde746/trackers/TrackerCredentials;)Ldev/edde746/trackers/catalog/TrackerCatalogSource;
 }
 
 public abstract interface class dev/edde746/trackers/catalog/TrackerCatalogSource {
@@ -717,6 +784,11 @@ public final class dev/edde746/trackers/catalog/WatchlistTarget {
 	public static final field Companion Ldev/edde746/trackers/catalog/WatchlistTarget$Companion;
 	public fun <init> (ZLdev/edde746/trackers/ExternalIds;Ldev/edde746/trackers/AnimeIds;)V
 	public synthetic fun <init> (ZLdev/edde746/trackers/ExternalIds;Ldev/edde746/trackers/AnimeIds;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Z
+	public final fun component2 ()Ldev/edde746/trackers/ExternalIds;
+	public final fun component3 ()Ldev/edde746/trackers/AnimeIds;
+	public final fun copy (ZLdev/edde746/trackers/ExternalIds;Ldev/edde746/trackers/AnimeIds;)Ldev/edde746/trackers/catalog/WatchlistTarget;
+	public static synthetic fun copy$default (Ldev/edde746/trackers/catalog/WatchlistTarget;ZLdev/edde746/trackers/ExternalIds;Ldev/edde746/trackers/AnimeIds;ILjava/lang/Object;)Ldev/edde746/trackers/catalog/WatchlistTarget;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAnime ()Ldev/edde746/trackers/AnimeIds;
 	public final fun getIds ()Ldev/edde746/trackers/ExternalIds;
@@ -740,7 +812,7 @@ public final class dev/edde746/trackers/catalog/WatchlistTarget$Companion {
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
-public final class dev/edde746/trackers/mal/MalProvider : dev/edde746/trackers/TrackerProvider, dev/edde746/trackers/catalog/TrackerCatalogProvider, dev/edde746/trackers/ratings/TrackerRatingsProvider {
+public final class dev/edde746/trackers/mal/MalProvider : dev/edde746/trackers/TrackerProvider {
 	public fun <init> (Ldev/edde746/trackers/TrackerSetup;Ljava/lang/String;)V
 	public fun catalog (Ldev/edde746/trackers/TrackerCredentials;)Ldev/edde746/trackers/catalog/TrackerCatalogSource;
 	public final fun client (Ldev/edde746/trackers/TrackerCredentials;)Ldev/edde746/trackers/TrackerApiClient;
@@ -754,7 +826,7 @@ public final class dev/edde746/trackers/mal/MalProvider : dev/edde746/trackers/T
 	public fun tracker (Ldev/edde746/trackers/TrackerCredentials;)Ldev/edde746/trackers/Tracker;
 }
 
-public final class dev/edde746/trackers/mdblist/MdblistProvider : dev/edde746/trackers/TrackerProvider, dev/edde746/trackers/catalog/TrackerCatalogProvider, dev/edde746/trackers/ratings/TrackerRatingsProvider {
+public final class dev/edde746/trackers/mdblist/MdblistProvider : dev/edde746/trackers/TrackerProvider {
 	public fun <init> (Ldev/edde746/trackers/TrackerSetup;Ljava/lang/String;)V
 	public fun catalog (Ldev/edde746/trackers/TrackerCredentials;)Ldev/edde746/trackers/catalog/TrackerCatalogSource;
 	public final fun client (Ldev/edde746/trackers/TrackerCredentials;)Ldev/edde746/trackers/TrackerApiClient;
@@ -768,32 +840,41 @@ public final class dev/edde746/trackers/mdblist/MdblistProvider : dev/edde746/tr
 	public fun tracker (Ldev/edde746/trackers/TrackerCredentials;)Ldev/edde746/trackers/Tracker;
 }
 
-public final class dev/edde746/trackers/ratings/RatingSource {
+public final class dev/edde746/trackers/ratings/RatingSource : java/lang/Enum {
+	public static final field ANILIST Ldev/edde746/trackers/ratings/RatingSource;
 	public static final field Companion Ldev/edde746/trackers/ratings/RatingSource$Companion;
+	public static final field IMDB Ldev/edde746/trackers/ratings/RatingSource;
+	public static final field LETTERBOXD Ldev/edde746/trackers/ratings/RatingSource;
+	public static final field METACRITIC Ldev/edde746/trackers/ratings/RatingSource;
+	public static final field MYANIMELIST Ldev/edde746/trackers/ratings/RatingSource;
+	public static final field ROTTEN_TOMATOES_AUDIENCE Ldev/edde746/trackers/ratings/RatingSource;
+	public static final field ROTTEN_TOMATOES_CRITICS Ldev/edde746/trackers/ratings/RatingSource;
+	public static final field SIMKL Ldev/edde746/trackers/ratings/RatingSource;
+	public static final field TMDB Ldev/edde746/trackers/ratings/RatingSource;
+	public static final field TRAKT Ldev/edde746/trackers/ratings/RatingSource;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public final fun getKey ()Ljava/lang/String;
 	public final fun getScale ()D
 	public final fun getService ()Ldev/edde746/trackers/TrackerService;
 	public fun toString ()Ljava/lang/String;
+	public static fun valueOf (Ljava/lang/String;)Ldev/edde746/trackers/ratings/RatingSource;
+	public static fun values ()[Ldev/edde746/trackers/ratings/RatingSource;
 }
 
 public final class dev/edde746/trackers/ratings/RatingSource$Companion {
 	public final fun fromKey (Ljava/lang/String;)Ldev/edde746/trackers/ratings/RatingSource;
-	public final fun getANILIST ()Ldev/edde746/trackers/ratings/RatingSource;
-	public final fun getEntries ()Ljava/util/List;
-	public final fun getIMDB ()Ldev/edde746/trackers/ratings/RatingSource;
-	public final fun getLETTERBOXD ()Ldev/edde746/trackers/ratings/RatingSource;
-	public final fun getMETACRITIC ()Ldev/edde746/trackers/ratings/RatingSource;
-	public final fun getMYANIMELIST ()Ldev/edde746/trackers/ratings/RatingSource;
-	public final fun getROTTEN_TOMATOES_AUDIENCE ()Ldev/edde746/trackers/ratings/RatingSource;
-	public final fun getROTTEN_TOMATOES_CRITICS ()Ldev/edde746/trackers/ratings/RatingSource;
-	public final fun getSIMKL ()Ldev/edde746/trackers/ratings/RatingSource;
-	public final fun getTMDB ()Ldev/edde746/trackers/ratings/RatingSource;
-	public final fun getTRAKT ()Ldev/edde746/trackers/ratings/RatingSource;
 }
 
 public final class dev/edde746/trackers/ratings/RatingTitle {
 	public fun <init> (ZLdev/edde746/trackers/ExternalIds;Ldev/edde746/trackers/AnimeIds;Ljava/lang/Integer;Ljava/lang/String;)V
 	public synthetic fun <init> (ZLdev/edde746/trackers/ExternalIds;Ldev/edde746/trackers/AnimeIds;Ljava/lang/Integer;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Z
+	public final fun component2 ()Ldev/edde746/trackers/ExternalIds;
+	public final fun component3 ()Ldev/edde746/trackers/AnimeIds;
+	public final fun component4 ()Ljava/lang/Integer;
+	public final fun component5 ()Ljava/lang/String;
+	public final fun copy (ZLdev/edde746/trackers/ExternalIds;Ldev/edde746/trackers/AnimeIds;Ljava/lang/Integer;Ljava/lang/String;)Ldev/edde746/trackers/ratings/RatingTitle;
+	public static synthetic fun copy$default (Ldev/edde746/trackers/ratings/RatingTitle;ZLdev/edde746/trackers/ExternalIds;Ldev/edde746/trackers/AnimeIds;Ljava/lang/Integer;Ljava/lang/String;ILjava/lang/Object;)Ldev/edde746/trackers/ratings/RatingTitle;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAnime ()Ldev/edde746/trackers/AnimeIds;
 	public final fun getIds ()Ldev/edde746/trackers/ExternalIds;
@@ -808,6 +889,12 @@ public final class dev/edde746/trackers/ratings/TitleRating {
 	public static final field Companion Ldev/edde746/trackers/ratings/TitleRating$Companion;
 	public fun <init> (Ldev/edde746/trackers/ratings/RatingSource;DLjava/lang/Long;Ldev/edde746/trackers/TrackerService;)V
 	public synthetic fun <init> (Ldev/edde746/trackers/ratings/RatingSource;DLjava/lang/Long;Ldev/edde746/trackers/TrackerService;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ldev/edde746/trackers/ratings/RatingSource;
+	public final fun component2 ()D
+	public final fun component3 ()Ljava/lang/Long;
+	public final fun component4 ()Ldev/edde746/trackers/TrackerService;
+	public final fun copy (Ldev/edde746/trackers/ratings/RatingSource;DLjava/lang/Long;Ldev/edde746/trackers/TrackerService;)Ldev/edde746/trackers/ratings/TitleRating;
+	public static synthetic fun copy$default (Ldev/edde746/trackers/ratings/TitleRating;Ldev/edde746/trackers/ratings/RatingSource;DLjava/lang/Long;Ldev/edde746/trackers/TrackerService;ILjava/lang/Object;)Ldev/edde746/trackers/ratings/TitleRating;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getOrigin ()Ldev/edde746/trackers/TrackerService;
 	public final fun getSource ()Ldev/edde746/trackers/ratings/RatingSource;
@@ -821,10 +908,6 @@ public final class dev/edde746/trackers/ratings/TitleRating$Companion {
 	public final fun of (Ldev/edde746/trackers/ratings/RatingSource;Ljava/lang/Double;Ljava/lang/Long;Ldev/edde746/trackers/TrackerService;)Ldev/edde746/trackers/ratings/TitleRating;
 }
 
-public abstract interface class dev/edde746/trackers/ratings/TrackerRatingsProvider {
-	public abstract fun ratings (Ldev/edde746/trackers/TrackerCredentials;)Ldev/edde746/trackers/ratings/TrackerRatingsSource;
-}
-
 public abstract interface class dev/edde746/trackers/ratings/TrackerRatingsSource {
 	public fun getNeedsAnimeIds ()Z
 	public abstract fun getService ()Ldev/edde746/trackers/TrackerService;
@@ -835,7 +918,7 @@ public final class dev/edde746/trackers/ratings/TrackerRatingsSource$DefaultImpl
 	public static fun getNeedsAnimeIds (Ldev/edde746/trackers/ratings/TrackerRatingsSource;)Z
 }
 
-public final class dev/edde746/trackers/simkl/SimklProvider : dev/edde746/trackers/TrackerProvider, dev/edde746/trackers/catalog/TrackerCatalogProvider, dev/edde746/trackers/ratings/TrackerRatingsProvider {
+public final class dev/edde746/trackers/simkl/SimklProvider : dev/edde746/trackers/TrackerProvider {
 	public static final field Companion Ldev/edde746/trackers/simkl/SimklProvider$Companion;
 	public fun <init> (Ldev/edde746/trackers/TrackerSetup;Ljava/lang/String;Ljava/lang/String;)V
 	public synthetic fun <init> (Ldev/edde746/trackers/TrackerSetup;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -863,7 +946,7 @@ public final class dev/edde746/trackers/trakt/TraktLists : dev/edde746/trackers/
 	public fun publicList (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
-public final class dev/edde746/trackers/trakt/TraktProvider : dev/edde746/trackers/TrackerProvider, dev/edde746/trackers/catalog/TrackerCatalogProvider, dev/edde746/trackers/ratings/TrackerRatingsProvider {
+public final class dev/edde746/trackers/trakt/TraktProvider : dev/edde746/trackers/TrackerProvider {
 	public fun <init> (Ldev/edde746/trackers/TrackerSetup;Ljava/lang/String;Ljava/lang/String;)V
 	public synthetic fun <init> (Ldev/edde746/trackers/TrackerSetup;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun catalog (Ldev/edde746/trackers/TrackerCredentials;)Ldev/edde746/trackers/catalog/TrackerCatalogSource;

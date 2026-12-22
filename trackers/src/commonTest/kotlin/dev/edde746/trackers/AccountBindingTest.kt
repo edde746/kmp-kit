@@ -1,11 +1,9 @@
 package dev.edde746.trackers
 
 import dev.edde746.trackers.anilist.AnilistProvider
-import dev.edde746.trackers.catalog.TrackerCatalogProvider
 import dev.edde746.trackers.client.ScriptedService
 import dev.edde746.trackers.mal.MalProvider
 import dev.edde746.trackers.mdblist.MdblistProvider
-import dev.edde746.trackers.ratings.TrackerRatingsProvider
 import dev.edde746.trackers.simkl.SimklProvider
 import dev.edde746.trackers.trakt.TraktProvider
 import kotlinx.coroutines.test.runTest
@@ -46,8 +44,8 @@ class AccountBindingTest {
                 val account = Account(other)
                 val factories = listOf<Pair<String, () -> Any>>(
                     "tracker" to { provider.tracker(account) },
-                    "catalog" to { (provider as TrackerCatalogProvider).catalog(account) },
-                    "ratings" to { (provider as TrackerRatingsProvider).ratings(account) },
+                    "catalog" to { provider.catalog(account) },
+                    "ratings" to { provider.ratings(account) },
                     "client" to { client(account) },
                 )
                 for ((name, factory) in factories) {

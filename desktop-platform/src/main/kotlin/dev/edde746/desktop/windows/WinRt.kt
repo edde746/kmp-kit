@@ -1,9 +1,10 @@
 package dev.edde746.desktop.windows
 
+import dev.edde746.desktop.DesktopLog
 import dev.edde746.desktop.bind
 import dev.edde746.desktop.int
-import dev.edde746.desktop.DesktopLog
 import dev.edde746.desktop.upcall
+import dev.edde746.desktop.wide
 import java.lang.foreign.Arena
 import java.lang.foreign.FunctionDescriptor
 import java.lang.foreign.Linker
@@ -16,14 +17,10 @@ import java.lang.foreign.ValueLayout.JAVA_DOUBLE
 import java.lang.foreign.ValueLayout.JAVA_INT
 import java.lang.foreign.ValueLayout.JAVA_LONG
 import java.lang.invoke.MethodHandle
-import java.lang.invoke.MethodHandles
-import java.lang.invoke.MethodType
 import java.nio.ByteBuffer
-import java.nio.charset.StandardCharsets.UTF_16LE
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
 
 /** A COM or Windows Runtime call that failed with [hresult]. */
 internal class ComException(what: String, val hresult: Int) : Exception("$what failed: HRESULT 0x%08X".format(hresult))
@@ -37,15 +34,7 @@ internal class ComException(what: String, val hresult: Int) : Exception("$what f
  * A thread calls [initializeThread] before its first call (the multithreaded apartment).
  */
 internal object WinRt {
-    private const val S_OK = 0
-    private const val E_NOINTERFACE = 0x80004002.toInt()
-    private const val E_POINTER = 0x80004003.toInt()
-    private const val E_UNEXPECTED = 0x8000FFFF.toInt()
-    private const val TAG = "winrt"
     private const val RO_INIT_MULTITHREADED = 1
-
-    private val IID_IUNKNOWN = guid("00000000-0000-0000-c000-000000000046")
-    private val IID_IAGILE_OBJECT = guid("94ea2b94-e9cc-49e0-c0ff-ee64ca8f5b90")
 
     /** The namespace of parameterized interface IDs (the Windows Runtime type system's GUID generation). */
     private val PINTERFACE_NAMESPACE = UUID.fromString("11f47ad5-7b73-42c0-abae-878b1e16adee")
@@ -131,7 +120,7 @@ internal object WinRt {
     /** Runs [block] with [text] as an HSTRING, deleted afterwards. */
     fun <T> withHString(text: String, block: (MemorySegment) -> T): T = Arena.ofConfined().use { a ->
         val out = a.allocate(ADDRESS)
-        check("WindowsCreateString", Api.windowsCreateString.int(a.allocateFrom(text, UTF_16LE), text.length, out))
+        check("WindowsCreateString", Api.windowsCreateString.int(a.wide(text), text.length, out))
         val string = out.get(ADDRESS, 0)
         try {
             block(string)
@@ -182,89 +171,24 @@ internal object WinRt {
     /**
      * A delegate for the runtime to call: a COM object implementing the delegate interface [iid] (e.g. an instance of
      * TypedEventHandler), whose Invoke(sender, args) runs [onInvoke] on the runtime's thread; what that throws goes to
-     * [log]. It is agile, so the runtime calls it from any thread without marshaling. Reference-counted: [release] drops
-     * the creator's reference once it stopped listening. The object's 16 bytes stay allocated for the process, since
-     * the runtime may release its references later.
+     * [log], and the event still counts as delivered. It is agile, so the runtime calls it from any thread without
+     * marshaling. [release] it once it stopped listening.
      */
     class Delegate(
-        internal val iid: MemorySegment,
-        internal val log: DesktopLog,
-        internal val onInvoke: (sender: MemorySegment, args: MemorySegment) -> Unit,
-    ) {
-        internal val references = AtomicInteger(1)
+        iid: MemorySegment,
+        private val log: DesktopLog,
+        private val onInvoke: (sender: MemorySegment, args: MemorySegment) -> Unit,
+    ) : ComObject(VTABLE, listOf(iid, IID_IAGILE_OBJECT)) {
+        private companion object {
+            val IID_IAGILE_OBJECT = guid("94ea2b94-e9cc-49e0-c0ff-ee64ca8f5b90")
 
-        /** The COM object, to hand to an `add_…` method. */
-        val pointer: MemorySegment = Arena.global().allocate(16).also {
-            it.set(ADDRESS, 0, Upcalls.vtable)
-            delegates[it.address()] = this
-        }
-
-        fun release() {
-            Upcalls.release(pointer)
-        }
-    }
-
-    private val delegates = ConcurrentHashMap<Long, Delegate>()
-
-    /**
-     * The delegates' IUnknown + Invoke vtable as upcall stubs. Each runs inside [upcall]: nothing it, the app's handler
-     * or the app's log throws leaves it, since that would end the JVM; it answers E_UNEXPECTED instead (Invoke: S_OK, the
-     * event was delivered).
-     */
-    internal object Upcalls {
-        val vtable: MemorySegment by lazy {
-            val lookup = MethodHandles.lookup()
-            val int = Int::class.javaPrimitiveType
-            val segment = MemorySegment::class.java
-            fun stub(name: String, vararg params: Class<*>): MemorySegment = linker.upcallStub(
-                lookup.findStatic(Upcalls::class.java, name, MethodType.methodType(int, params)),
-                FunctionDescriptor.of(JAVA_INT, *Array(params.size) { ADDRESS }),
-                Arena.global(),
+            val VTABLE = vtableOf(
+                Method("Invoke", 2, S_OK) { self, (_, sender, args) ->
+                    self as Delegate
+                    upcall(self.log, "winrt", "an event handler", Unit) { self.onInvoke(sender, args) }
+                    S_OK
+                },
             )
-            Arena.global().allocate(ADDRESS.byteSize() * 4).also {
-                it.setAtIndex(ADDRESS, 0, stub("queryInterface", segment, segment, segment))
-                it.setAtIndex(ADDRESS, 1, stub("addRef", segment))
-                it.setAtIndex(ADDRESS, 2, stub("release", segment))
-                it.setAtIndex(ADDRESS, 3, stub("invoke", segment, segment, segment))
-            }
-        }
-
-        @JvmStatic
-        fun queryInterface(self: MemorySegment, riid: MemorySegment, out: MemorySegment): Int =
-            upcall(DesktopLog.SystemLogger, TAG, "QueryInterface", E_UNEXPECTED) {
-                if (out.address() == 0L || riid.address() == 0L) return@upcall E_POINTER
-                val result = out.reinterpret(ADDRESS.byteSize())
-                val delegate = delegates[self.address()]
-                val iid = riid.reinterpret(16)
-                if (delegate == null || listOf(IID_IUNKNOWN, IID_IAGILE_OBJECT, delegate.iid).none { iid.mismatch(it) == -1L }) {
-                    result.set(ADDRESS, 0, MemorySegment.NULL)
-                    return@upcall E_NOINTERFACE
-                }
-                delegate.references.incrementAndGet()
-                result.set(ADDRESS, 0, self)
-                S_OK
-            }
-
-        @JvmStatic
-        fun addRef(self: MemorySegment): Int = upcall(DesktopLog.SystemLogger, TAG, "AddRef", 1) {
-            delegates[self.address()]?.references?.incrementAndGet() ?: 1
-        }
-
-        @JvmStatic
-        fun release(self: MemorySegment): Int = upcall(DesktopLog.SystemLogger, TAG, "Release", 0) {
-            val delegate = delegates[self.address()] ?: return@upcall 0
-            val left = delegate.references.decrementAndGet()
-            if (left == 0) delegates.remove(self.address())
-            left
-        }
-
-        @JvmStatic
-        fun invoke(self: MemorySegment, sender: MemorySegment, args: MemorySegment): Int = upcall(DesktopLog.SystemLogger, TAG, "Invoke", S_OK) {
-            val delegate = delegates[self.address()] ?: return@upcall S_OK
-            upcall(delegate.log, TAG, "an event handler", S_OK) {
-                delegate.onInvoke(sender, args)
-                S_OK
-            }
         }
     }
 

@@ -17,7 +17,7 @@ import kotlin.test.assertNull
 /**
  * Each tracker's score answers, from real responses (trimmed to the fields read):
  * - MDBList: `GET /imdb/movie/tt0111161` as recorded in lzblack/douban-rankings' test fixtures (MIT);
- * - Trakt: docs.trakt.tv's examples for "Get movie ratings" and "ID Lookup";
+ * - Trakt: its documented examples of a movie's ratings and an ID lookup;
  * - Simkl: api.simkl.org's OpenAPI examples for `/anime/{id}` (Death Note) and `/redirect`'s `Location`;
  * - MyAnimeList: the API v2 reference's `GET /anime/{id}` example (30230);
  * - AniList: graphql.anilist.co's answer for Death Note (`idMal: 1535`), 2026-10-04.

@@ -7,17 +7,10 @@ coroutines = "1.11.0"
 serialization = "1.11.0"
 ktor = "3.6.0"
 kotlinx-io = "0.9.1"
-cryptography = "0.6.0"
 # Publishing: the POMs, sources jars and signing.
 maven-publish = "0.37.0"
-
-# Each library's own versions, under its name.
-# -- desktop-platform --
-# MPRIS, the screen saver inhibition and the file chooser portal over the D-Bus session bus.
+# desktop-platform's MPRIS, screen saver inhibition and file chooser portal over the D-Bus session bus.
 dbus-java = "5.2.2"
-# -- trackers --
-# -- compose-focus --
-# -- strings-gradle-plugin --
 
 [libraries]
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
@@ -26,20 +19,14 @@ kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serializa
 kotlinx-io-core = { module = "org.jetbrains.kotlinx:kotlinx-io-core", version.ref = "kotlinx-io" }
 ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
 ktor-client-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
-cryptography-core = { module = "dev.whyoleg.cryptography:cryptography-core", version.ref = "cryptography" }
 compose-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "compose-multiplatform" }
 compose-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "compose-multiplatform" }
 compose-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "compose-multiplatform" }
 compose-ui-test = { module = "org.jetbrains.compose.ui:ui-test", version.ref = "compose-multiplatform" }
-
-# -- desktop-platform --
 dbus-java-core = { module = "com.github.hypfvieh:dbus-java-core", version.ref = "dbus-java" }
-# -- trackers --
-# -- compose-focus --
-# -- strings-gradle-plugin --
 kotlin-compiler-embeddable = { module = "org.jetbrains.kotlin:kotlin-compiler-embeddable", version.ref = "kotlin" }
-# The Kotlin and Android plugins' APIs, to add the generated sources to the consumer's compilations; the consumer's
-# own plugins provide them.
+# The Kotlin and Android plugins' APIs, for the strings plugin to add the generated sources to the consumer's
+# compilations; the consumer's own plugins provide them.
 kotlin-gradle-plugin-api = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin-api", version.ref = "kotlin" }
 android-gradle-api = { module = "com.android.tools.build:gradle-api", version.ref = "agp" }
 
@@ -53,5 +40,4 @@ android-kmp-library = { id = "com.android.kotlin.multiplatform.library", version
 maven-publish = { id = "com.vanniktech.maven.publish", version.ref = "maven-publish" }
 # consumer-check's Android app.
 android-application = { id = "com.android.application", version.ref = "agp" }
-# -- strings-gradle-plugin --
 kotlin-sam-with-receiver = { id = "org.jetbrains.kotlin.plugin.sam.with.receiver", version.ref = "kotlin" }

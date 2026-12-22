@@ -12,7 +12,7 @@ import kotlin.time.TimeSource
  * code, where the service offers one); the app polls every [intervalSeconds] until [expiresInSeconds] pass.
  * [toString] leaves the codes out.
  */
-public class DeviceCodeGrant(
+public data class DeviceCodeGrant(
     public val deviceCode: String,
     public val userCode: String,
     public val verificationUrl: String,
@@ -20,13 +20,6 @@ public class DeviceCodeGrant(
     public val expiresInSeconds: Long,
     public val intervalSeconds: Long,
 ) {
-    override fun equals(other: Any?): Boolean = other is DeviceCodeGrant && deviceCode == other.deviceCode &&
-        userCode == other.userCode && verificationUrl == other.verificationUrl &&
-        verificationUrlComplete == other.verificationUrlComplete && expiresInSeconds == other.expiresInSeconds &&
-        intervalSeconds == other.intervalSeconds
-
-    override fun hashCode(): Int = deviceCode.hashCode()
-
     override fun toString(): String = "DeviceCodeGrant(expiresIn=$expiresInSeconds, interval=$intervalSeconds)"
 }
 
@@ -93,27 +86,17 @@ public object DeviceCodePoller {
  * and a link for another device, whose page asks to confirm; [browserUrl] for this device's own browser, which comes
  * back to the app with `state` = [browserState] (both null where the device has no browser to come back from).
  */
-public class RelayStart(
+public data class RelayStart(
     public val session: String,
     public val url: String,
     public val browserUrl: String? = null,
     public val browserState: String? = null,
 ) {
-    override fun equals(other: Any?): Boolean = other is RelayStart && session == other.session && url == other.url &&
-        browserUrl == other.browserUrl && browserState == other.browserState
-
-    override fun hashCode(): Int = ((session.hashCode() * 31 + url.hashCode()) * 31 + browserUrl.hashCode()) * 31 + browserState.hashCode()
-
     override fun toString(): String = "RelayStart"
 }
 
 /** The relay's answer once the user authorized. [toString] leaves the tokens out. */
-public class RelayResult(public val accessToken: String, public val refreshToken: String? = null, public val expiresInSeconds: Long? = null) {
-    override fun equals(other: Any?): Boolean = other is RelayResult && accessToken == other.accessToken &&
-        refreshToken == other.refreshToken && expiresInSeconds == other.expiresInSeconds
-
-    override fun hashCode(): Int = (accessToken.hashCode() * 31 + refreshToken.hashCode()) * 31 + expiresInSeconds.hashCode()
-
+public data class RelayResult(public val accessToken: String, public val refreshToken: String? = null, public val expiresInSeconds: Long? = null) {
     override fun toString(): String = "RelayResult(expiresIn=$expiresInSeconds)"
 }
 
@@ -144,19 +127,16 @@ public interface OAuthRelay {
  * The id tells a sign-in to another account from a reconnect of the same one; a service that has none for apps leaves
  * it `null`.
  */
-public class SignedInAccount(public val username: String?, public val id: String?) {
-    override fun equals(other: Any?): Boolean = other is SignedInAccount && username == other.username && id == other.id
-
-    override fun hashCode(): Int = username.hashCode() * 31 + id.hashCode()
-
-    override fun toString(): String = "SignedInAccount(username=$username, id=$id)"
-}
+public data class SignedInAccount(public val username: String?, public val id: String?)
 
 /** How a service's account connects. A later version may add ways: a `when` over them needs an `else` branch. */
 public sealed interface TrackerSignIn {
     /** Device code, direct with the service (Trakt, Simkl, MDBList). */
     public interface DeviceCode : TrackerSignIn {
-        /** @throws TrackerException.SignIn when the service refused to issue a code (its status only). */
+        /**
+         * @throws TrackerException.SignIn when the service refused to issue a code (its status only); a transient
+         *   [TrackerException] when it is rate limited, down or unreachable.
+         */
         public suspend fun requestCode(): DeviceCodeGrant
 
         /** One poll of the token endpoint for [grant]; a request that got no answer is [DevicePoll.SlowDown]. */

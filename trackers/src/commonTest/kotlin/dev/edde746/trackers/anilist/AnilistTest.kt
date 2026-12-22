@@ -28,7 +28,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlin.time.Instant
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -70,11 +70,22 @@ class AnilistTest {
     @Test
     fun aRefusedTokenSignsTheAccountOutAndErrorsMapToTheirKinds() = runTest {
         val credentials = FakeCredentials(TrackerService.ANILIST)
-        val refused = ScriptedService(this) { json("""{"data":null,"errors":[{"message":"Invalid token","status":401}]}""", 401) }
+        // AniList answers a dead token with a 400.
+        val refused = ScriptedService(this) { json("""{"data":null,"errors":[{"message":"Invalid token","status":400}]}""", 400) }
         val auth = assertFailsWith<TrackerException.Auth> { provider(refused).tracker(credentials).markWatched(episode) }
         assertTrue(auth.permanent)
         assertTrue(credentials.invalidated)
         assertEquals(0, credentials.refreshes)
+
+        val unauthorized = FakeCredentials(TrackerService.ANILIST)
+        assertTrue(assertFailsWith<TrackerException.Auth> { provider(ScriptedService(this) { Answer(401) }).tracker(unauthorized).markWatched(episode) }.permanent)
+        assertTrue(unauthorized.invalidated)
+
+        // Any other 400 is about the request.
+        val kept = FakeCredentials(TrackerService.ANILIST)
+        val bad = ScriptedService(this) { json("""{"data":null,"errors":[{"message":"Validation error","status":400}]}""", 400) }
+        assertEquals(400, assertFailsWith<TrackerException.Api> { provider(bad).tracker(kept).markWatched(episode) }.status)
+        assertEquals(false, kept.invalidated)
 
         val limited = ScriptedService(this) {
             Answer(429, """{"data":null,"errors":[{"message":"Too Many Requests.","status":429}]}""", mapOf("Retry-After" to "30", "X-RateLimit-Remaining" to "0"))
@@ -177,7 +188,7 @@ class AnilistTest {
     }
 
     @Test
-    fun thePlanningRowSkipsCustomListsAndDuplicates() = runTest {
+    fun thePlanningRowTakesEachEntryOnceFromStatusAndCustomLists() = runTest {
         val service = ScriptedService(this) { request ->
             if ("Viewer" in request.query) {
                 json("""{"data":{"Viewer":{"id":5}}}""")
@@ -189,7 +200,7 @@ class AnilistTest {
                         {"media":{"id":154587,"format":"TV","seasonYear":2023,"title":{"userPreferred":"Sousou no Frieren","english":"Frieren"},"coverImage":{"extraLarge":"https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx154587.jpg"}}},
                         {"media":{"id":142770,"format":"MOVIE","startDate":{"year":2022},"title":{"romaji":"Suzume no Tojimari"}}}
                       ]},
-                      {"isCustomList":true,"entries":[{"media":{"id":1,"format":"TV","title":{"romaji":"Custom"}}}]},
+                      {"isCustomList":true,"entries":[{"media":{"id":1,"format":"TV","title":{"romaji":"Hidden from the status lists"}}}]},
                       {"isCustomList":false,"entries":[{"media":{"id":154587,"format":"TV","title":{"romaji":"Again"}}}]}
                     ]}}}""",
                 )
@@ -197,43 +208,70 @@ class AnilistTest {
         }
         val catalog = provider(service).catalog(FakeCredentials(TrackerService.ANILIST))
         val page = catalog.page(catalog.catalogs().first())
-        assertEquals(listOf("anilist:154587" to CatalogType.SERIES, "anilist:142770" to CatalogType.MOVIE), page.items.map { it.idKey to it.type })
+        assertEquals(
+            listOf("anilist:154587" to CatalogType.SERIES, "anilist:142770" to CatalogType.MOVIE, "anilist:1" to CatalogType.SERIES),
+            page.items.map { it.idKey to it.type },
+        )
         assertEquals("Sousou no Frieren", page.items[0].name)
         assertEquals(2022, page.items[1].year)
         assertEquals("2", page.next)
     }
 
-    @Test
-    fun theAiringRowAsksForThisSeason() {
-        fun at(date: String) = AnilistCatalog.currentSeason(Instant.parse(date).epochSeconds)
-        assertEquals("WINTER" to 2027, at("2026-12-15T00:00:00Z"))
-        assertEquals("WINTER" to 2026, at("2026-02-01T00:00:00Z"))
-        assertEquals("SPRING" to 2026, at("2026-03-01T00:00:00Z"))
-        assertEquals("SUMMER" to 2026, at("2026-08-31T23:59:59Z"))
-        assertEquals("FALL" to 2026, at("2026-09-29T12:00:00Z"))
-    }
-
-    @Test
-    fun planningIsSetWithoutProgressAndOnlyAPlanningEntryIsDeleted() = runTest {
-        var status = "PLANNING"
+    /** The watchlist calls on one entry, `null` for none: the mutations sent. */
+    private suspend fun TestScope.watchlistWrites(entry: String?, call: suspend TrackerWatchlist.(WatchlistTarget) -> Unit): List<Recorded> {
         val service = ScriptedService(this) { request ->
             when {
                 "DeleteMediaListEntry" in request.query -> json("""{"data":{"DeleteMediaListEntry":{"deleted":true}}}""")
                 "SaveMediaListEntry" in request.query -> json("""{"data":{"SaveMediaListEntry":{"id":9}}}""")
-                else -> json("""{"data":{"Media":{"mediaListEntry":{"id":9,"status":"$status"}}}}""")
+                else -> json("""{"data":{"Media":{"id":21,"mediaListEntry":$entry}}}""")
             }
         }
         val watchlist = provider(service).catalog(FakeCredentials(TrackerService.ANILIST)) as TrackerWatchlist
-        val target = WatchlistTarget(isMovie = false, anime = AnimeIds(anilist = 21))
-        watchlist.addToWatchlist(target)
-        assertTrue("status: PLANNING" in service.requests.single().query && "progress" !in service.requests.single().query)
+        watchlist.call(WatchlistTarget(isMovie = false, anime = AnimeIds(anilist = 21)))
+        return service.requests.filter { "mutation" in it.query }
+    }
 
-        watchlist.removeFromWatchlist(target)
-        assertEquals(parse("""{"id":9}"""), service.requests.last().variables)
+    @Test
+    fun addingPlansATitleWithoutTouchingWhatWasWatched() = runTest {
+        val untouched = """"progress":0,"repeat":0,"score":0"""
+        for (entry in listOf(null, """{"id":9,"status":"DROPPED",$untouched}""")) {
+            val write = watchlistWrites(entry) { addToWatchlist(it) }.single()
+            assertTrue("status: PLANNING" in write.query && "progress" !in write.query, "$entry")
+        }
+        val kept = listOf(
+            """{"id":9,"status":"PLANNING",$untouched}""",
+            """{"id":9,"status":"CURRENT","progress":4,"repeat":0,"score":0}""",
+            """{"id":9,"status":"COMPLETED","progress":12,"repeat":0,"score":8}""",
+            """{"id":9,"status":"PAUSED","progress":0,"repeat":1,"score":0}""",
+        )
+        for (entry in kept) {
+            assertEquals(0, watchlistWrites(entry) { addToWatchlist(it) }.size, entry)
+            // Added to the watchlist and taken off again, it is as it was.
+            if ("PLANNING" !in entry) assertEquals(0, watchlistWrites(entry) { addToWatchlist(it); removeFromWatchlist(it) }.size, entry)
+        }
+    }
 
-        status = "CURRENT"
+    @Test
+    fun removingDeletesOnlyAPlannedEntryWithNothingRecorded() = runTest {
+        val delete = watchlistWrites("""{"id":9,"status":"PLANNING","progress":0,"repeat":0,"score":0}""") { removeFromWatchlist(it) }.single()
+        assertEquals(parse("""{"id":9}"""), delete.variables)
+        val kept = listOf(
+            null,
+            """{"id":9,"status":"CURRENT","progress":0,"repeat":0,"score":0}""",
+            """{"id":9,"status":"PLANNING","progress":3,"repeat":0,"score":0}""",
+            """{"id":9,"status":"PLANNING","progress":0,"repeat":2,"score":0}""",
+            """{"id":9,"status":"PLANNING","progress":0,"repeat":0,"score":7.5}""",
+        )
+        for (entry in kept) assertEquals(0, watchlistWrites(entry) { removeFromWatchlist(it) }.size, "$entry")
+    }
+
+    @Test
+    fun aTitleAniListDoesntKnowCantBePlannedAndHasNothingToRemove() = runTest {
+        val service = ScriptedService(this) { json("""{"data":{"Media":null},"errors":[{"message":"Not Found.","status":404}]}""", 404) }
+        val watchlist = provider(service).catalog(FakeCredentials(TrackerService.ANILIST)) as TrackerWatchlist
+        val target = WatchlistTarget(isMovie = false, anime = AnimeIds(anilist = 1))
+        assertFailsWith<TrackerException.Unsupported> { watchlist.addToWatchlist(target) }
         watchlist.removeFromWatchlist(target)
-        assertTrue("DeleteMediaListEntry" !in service.requests.last().query)
     }
 
     /** AniList may answer a media it doesn't know with HTTP 200, `data: null` and an error whose status is 404. */
@@ -241,7 +279,7 @@ class AnilistTest {
     fun aNotFoundErrorInAnOkAnswerIsNoScore() = runTest {
         val service = ScriptedService(this) { json("""{"data":null,"errors":[{"message":"Not Found.","status":404}]}""") }
         assertEquals(emptyList(), provider(service).ratings(FakeCredentials(TrackerService.ANILIST)).ratings(RatingTitle(false, ExternalIds(), AnimeIds(anilist = 1))))
-        val other = ScriptedService(this) { json("""{"data":null,"errors":[{"message":"Invalid token","status":400}]}""") }
+        val other = ScriptedService(this) { json("""{"data":null,"errors":[{"message":"Validation error","status":400}]}""") }
         val failure = assertFailsWith<TrackerException.Api> { provider(other).ratings(FakeCredentials(TrackerService.ANILIST)).ratings(RatingTitle(false, ExternalIds(), AnimeIds(anilist = 1))) }
         assertEquals(ApiFailureCategory.GRAPHQL_ERRORS, failure.category)
     }

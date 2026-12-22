@@ -36,12 +36,27 @@ make one per service and share it.
 
 The app implements `TrackerCredentials` for each connected account over wherever it keeps that account's
 `TrackerSession` (it is `@Serializable`). The library asks it for the token before every request; after a 401 it
-calls `refreshAfterUnauthorized`, which refreshes once for every caller at a time with the provider's `refresher` and
-stores the rotated session (Trakt, Simkl, MDBList and MyAnimeList rotate their refresh tokens: keep the new one, or
-the account is lost on the next refresh). `invalidate` drops a session the service declared dead. A session's
-`needsRefresh(now)` says when to refresh ahead of a request. `TrackerSession.toString()` leaves the tokens out.
+calls `refreshAfterUnauthorized`, where the app refreshes with the provider's `refresher` and stores the session it
+answers in place of the old one. Two rules are the app's to keep there:
 
-On disconnect, `provider.revoke(session)` ends the grant at the service (best effort).
+- One refresh at a time per account, whose result every waiting caller gets.
+- The refresh and the storing of its result outlive a cancelled caller: run them in a scope of the app's own. Trakt's
+  refresh tokens work once, so a session lost between the answer and the store loses the account.
+
+`invalidate` drops a session the service declared dead. A session's `needsRefresh(now)` says when to refresh ahead of a
+request. `TrackerSession.toString()` leaves the tokens out.
+
+On disconnect, `provider.revoke(session)` ends the grant at the service, best effort; MyAnimeList, AniList and Simkl's
+AUTH V1 have no revocation.
+
+### What an account offers
+
+`provider.tracker(credentials)` writes and rates, `provider.catalog(credentials)` reads the account's lists, and
+`provider.ratings(credentials)` the public scores of a title. A tracker implements the interfaces its service supports:
+`RealtimeScrobble`, `EpisodeHistory` and `Rating` for Trakt, Simkl and MDBList, `SeriesProgress` and `Rating` for
+MyAnimeList and AniList. Every catalog is also a `TrackerWatchlist`: where the list is a status of the title's one
+entry (Simkl, MyAnimeList, AniList), adding or removing a title leaves an entry alone that holds progress or history
+the call would cost.
 
 ### Sign-in
 
@@ -81,7 +96,7 @@ one that answered the write. Cancelling the channel's scope stops it.
 
 For what the trackers, catalogs and ratings don't cover (search, people, detail records), `provider.client(credentials)`
 sends the account's own requests the way the library sends its own: token and refresh, registration, user agent, body
-cap, log redaction and the service's limits (Simkl's hold and write pacing are shared with the provider's calls).
+cap, log redaction and the service's limits (Simkl's holds and write pacing are shared with the provider's calls).
 
 ```kotlin
 val answer = trakt.client(credentials).get("/search/movie,show", "query=dune&limit=10")
@@ -97,10 +112,9 @@ variables)`, answering the `data` object.
 ### Logging
 
 `TrackerSetup.logger` (and `ServiceChannel`'s) receives the library's lines: services, methods, paths and statuses,
-never tokens, codes, bodies, server error text or exception messages. A logger that throws is not called again. The
-default, `TrackerLogger.NONE`, logs nothing.
+never tokens, device codes, bodies, server error text or exception messages. It may be called from any thread and must
+not throw. The default, `TrackerLogger.NONE`, logs nothing.
 
 ### Evolving types
 
-`TrackerService`, `TrackerCatalog.Kind`, `RatingSource`, `ApiFailureCategory` and `TrackerException` may gain members
-in a minor version: a `when` over them needs an `else` branch.
+`TrackerException` and `TrackerSignIn` may gain kinds in a minor version: a `when` over them needs an `else` branch.

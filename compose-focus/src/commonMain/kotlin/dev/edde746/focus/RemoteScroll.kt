@@ -22,10 +22,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /**
- * A scrolling block of text with no control in it (a player's info card, a long description) as a stop for
- * the remote while it scrolls: a ring on its [shape] while it has focus, and Up and Down scroll it by half its height
- * while it can go that way; at its top or bottom they move focus on, as from any control. Place it on the block only
- * while its content is taller than its room, before the block's scroll.
+ * A scrolling block of text with no control in it as a stop for the remote: a ring on its [shape] while it has focus,
+ * and Up and Down scroll it by half its height; at its top or bottom they move focus on. Place it before the block's
+ * scroll, only while the content is taller than its room.
  */
 public fun Modifier.remoteScroll(scroll: ScrollState, scope: CoroutineScope, shape: Shape): Modifier =
     focusGrowth(shape, ring = true, grows = false)
@@ -42,11 +41,9 @@ public fun Modifier.remoteScroll(scroll: ScrollState, scope: CoroutineScope, sha
         .focusable()
 
 /**
- * A scrolling column with controls among its text (an item's details: its switches above its facts) on a remote: Up
- * and Down from one of its controls move focus to the next control of the column that way, as ever; where none is
- * (past its first or last) while the column can still scroll that way, they scroll it by half its height instead and
- * focus stays, so the lines before its first control and after its last come into view. At its top or bottom (or
- * while it fits its room) focus moves on. Place it before the column's scroll.
+ * A scrolling column with controls among its text on a remote: Up and Down move focus to the column's next control that
+ * way; past its first or last they scroll it by half its height while it can, so the text there comes into view, and
+ * then move focus on. Place it before the column's scroll.
  */
 @Composable
 public fun Modifier.scrollPastControls(scroll: ScrollState): Modifier = scrollPastControls(scroll) { scroll.viewportSize }
@@ -82,8 +79,6 @@ private fun Modifier.scrollPastControls(scroll: ScrollableState, viewport: () ->
     }.focusGroup()
 }
 
-/** Half the [viewport] down, or 0 at the end. */
 private fun halfDown(scroll: ScrollableState, viewport: Int): Float = if (scroll.canScrollForward) viewport / 2f else 0f
 
-/** Half the [viewport] up, or 0 at the start. */
 private fun halfUp(scroll: ScrollableState, viewport: Int): Float = if (scroll.canScrollBackward) -viewport / 2f else 0f

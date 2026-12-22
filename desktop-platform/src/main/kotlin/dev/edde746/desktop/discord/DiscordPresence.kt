@@ -44,19 +44,15 @@ public interface DiscordMessages<A : Any> {
  * activity when its turn comes. Taking the activity down doesn't wait for its turn: it is sent at once, best effort
  * (Discord may drop it), and the connection closes right after, which takes the activity down in any case.
  *
- * While there is an activity to show, the thread stays connected: when Discord isn't running (or [open] finds no
- * endpoint it answers on) it tries again every 15 s, and when Discord quits it notices within a second and connects
- * again, sending the activity anew. Without one it takes the activity down and disconnects. Each kind of failure is
- * logged once to [log] until the next connection, so Discord missing for hours writes one line.
+ * While there is an activity to show, the thread stays connected: when Discord isn't running it tries again every 15 s,
+ * and when Discord quits it notices within a second and connects again, sending the activity anew. Without one it takes
+ * the activity down and disconnects. Each kind of failure is logged once to [log] until the next connection, so Discord
+ * missing for hours writes one line.
  *
- * What [messages] or [open], or the pipe it opened, throw is the app's failure: logged as an error, the connection is
- * dropped, and that activity isn't tried again; the next one published is. A pipe is closed however its handshake
- * ends unless the connection took it, and the thread's state is cleared however it ends (a pipe that fails to close is
- * logged), so the next [publish] starts a new one.
+ * What [messages] throws is the app's failure: logged as an error, the connection is dropped, and that activity isn't
+ * tried again; the next one published is.
  *
  * @param messages what the connection says, as the app's Discord application ([DiscordMessages.handshake]).
- * @param open the first endpoint Discord answers on: this computer's Discord ([openDiscordPipe] on
- *   [discordEndpoints]) by default.
  * @param equivalent whether two activities show the same to the user (an activity whose times drifted by a second
  *   shows the same), so the second isn't sent.
  */
@@ -73,10 +69,9 @@ public class DiscordPresence<A : Any> internal constructor(
 ) : AutoCloseable {
     public constructor(
         messages: DiscordMessages<A>,
-        open: () -> DiscordPipe? = ::openLocalDiscord,
         equivalent: (A, A) -> Boolean = { a, b -> a == b },
         log: DesktopLog = DesktopLog.SystemLogger,
-    ) : this(messages, open, equivalent, log, 15.seconds, 1.seconds, 5.seconds, UpdateLimit.DISCORD, ProcessHandle.current().pid())
+    ) : this(messages, ::openLocalDiscord, equivalent, log, 15.seconds, 1.seconds, 5.seconds, UpdateLimit.DISCORD, ProcessHandle.current().pid())
 
     @Volatile private var wanted: A? = null
 
@@ -131,17 +126,16 @@ public class DiscordPresence<A : Any> internal constructor(
                         wake.take()
                         continue
                     }
-                    val live = connection ?: when (val opened = connect()) {
-                        is Connected -> opened.connection.also {
+                    val live = connection ?: try {
+                        connect().also {
                             connection = it
                             if (logged != null) log.i(TAG) { "connected to Discord" }
                             logged = null
                         }
-                        is Failed -> {
-                            note(opened.problem)
-                            wake.poll(retry.inWholeMilliseconds, TimeUnit.MILLISECONDS)
-                            continue
-                        }
+                    } catch (e: IOException) {
+                        note(e.message.orEmpty())
+                        wake.poll(retry.inWholeMilliseconds, TimeUnit.MILLISECONDS)
+                        continue
                     }
                     val shown = live.shown
                     val wait = if (shown != null && equivalent(target, shown)) poll else turnIn()
@@ -157,7 +151,7 @@ public class DiscordPresence<A : Any> internal constructor(
                     connection = null
                 } catch (e: Throwable) {
                     if (e is VirtualMachineError) throw e
-                    log.e(TAG, e) { "the app's Discord messages or endpoint failed: the activity isn't shown" }
+                    log.e(TAG, e) { "the app's Discord messages failed: the activity isn't shown" }
                     connection?.let { closeQuietly(it.pipe) }
                     connection = null
                     refused = target
@@ -172,11 +166,11 @@ public class DiscordPresence<A : Any> internal constructor(
         }
     }
 
-    /** Closes [pipe]; the app's pipe failing to is logged. */
+    /** Closes [pipe]; its failing to is logged. */
     private fun closeQuietly(pipe: DiscordPipe) {
         try {
             pipe.close()
-        } catch (e: Exception) {
+        } catch (e: IOException) {
             log.w(TAG, e) { "the pipe to Discord didn't close" }
         }
     }
@@ -190,31 +184,21 @@ public class DiscordPresence<A : Any> internal constructor(
         return maxOf(spaced, windowed, 0L).let { if (it == 0L) Duration.ZERO else (it / 1_000_000 + 1).milliseconds }
     }
 
-    private sealed interface Opened<out C>
-
-    private class Connected<C>(val connection: C) : Opened<C>
-
-    private class Failed(val problem: String) : Opened<Nothing>
-
-    /** A pipe to Discord, after its handshake: READY within [answerTimeout], or a failure saying why not. */
-    private fun connect(): Opened<Connection> {
-        val pipe = open() ?: return Failed("Discord isn't running (no IPC endpoint answers)")
-        // Closed here unless the connection takes it, whatever the handshake throws.
-        var taken = false
+    /** Connects to Discord: its READY came within [answerTimeout]. Throws [IOException], saying why, when it didn't. */
+    private fun connect(): Connection {
+        val pipe = open() ?: throw IOException("Discord isn't running (no IPC endpoint answers)")
         try {
             val connection = Connection(pipe)
             pipe.write(DiscordFrame(DiscordFrame.OP_HANDSHAKE, messages.handshake()).encode())
             val deadline = System.nanoTime() + answerTimeout.inWholeNanoseconds
             while (!connection.awaitReady()) {
-                if (System.nanoTime() > deadline) throw IOException("Discord didn't answer the handshake within $answerTimeout")
+                if (System.nanoTime() > deadline) throw IOException("it didn't answer the handshake within $answerTimeout")
                 Thread.sleep(HANDSHAKE_POLL_MILLIS)
             }
-            taken = true
-            return Connected(connection)
-        } catch (e: IOException) {
-            return Failed("Discord refused the connection: ${e.message}")
-        } finally {
-            if (!taken) closeQuietly(pipe)
+            return connection
+        } catch (e: Throwable) {
+            closeQuietly(pipe)
+            throw if (e is IOException) IOException("Discord refused the connection: ${e.message}", e) else e
         }
     }
 

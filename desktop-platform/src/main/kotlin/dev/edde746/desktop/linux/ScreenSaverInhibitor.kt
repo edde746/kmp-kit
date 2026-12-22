@@ -35,38 +35,34 @@ internal class ScreenSaverInhibitor(
     private var connection: DBusConnection? = null
     private var screenSaver: ScreenSaver? = null
     private var cookie: UInt32? = null
-    private var failed = false
+    private var asked = false
+    private var failing = false
 
+    /**
+     * Only a change is a bus call: an app that repeats itself on every frame doesn't ask a missing service each time.
+     */
     override fun keepAwake(awake: Boolean) {
         thread.offer {
-            if (failed || awake == (cookie != null)) return@offer
+            if (awake == asked) return@offer
+            asked = awake
             try {
-                val service = screenSaver ?: connect()
-                val held = cookie
-                if (held == null) {
-                    cookie = service.Inhibit(application, reason)
+                if (awake) {
+                    cookie = (screenSaver ?: connect()).Inhibit(application, reason)
+                    failing = false
                 } else {
-                    service.UnInhibit(held)
+                    cookie?.let { screenSaver?.UnInhibit(it) }
                     cookie = null
                 }
             } catch (e: DBusException) {
-                stayOff(e)
+                failed(e)
             } catch (e: DBusExecutionException) {
-                stayOff(e)
+                failed(e)
             }
         }
     }
 
     override fun close() {
-        val queued = thread.offer {
-            try {
-                connection?.close()
-            } catch (e: Exception) {
-                log.w(TAG, e) { "screen saver connection close failed" }
-            }
-            connection = null
-        }
-        if (!queued) return
+        if (!thread.offer(::disconnect)) return
         thread.shutdown()
         thread.awaitTermination(3, TimeUnit.SECONDS)
     }
@@ -76,10 +72,22 @@ internal class ScreenSaverInhibitor(
         return bus.getRemoteObject(SERVICE, OBJECT_PATH, ScreenSaver::class.java).also { screenSaver = it }
     }
 
-    /** No session bus, or no screen saver service on it: the display may sleep. */
-    private fun stayOff(e: Exception) {
-        failed = true
-        log.w(TAG, e) { "no $SERVICE on the D-Bus session bus: the display may sleep" }
+    /** Drops the connection, and any inhibition with it: one the service took without its answer getting here too. */
+    private fun failed(e: Exception) {
+        if (!failing) log.w(TAG, e) { "$SERVICE on the D-Bus session bus failed: the display may sleep" }
+        failing = true
+        disconnect()
+    }
+
+    private fun disconnect() {
+        try {
+            connection?.close()
+        } catch (e: Exception) {
+            log.w(TAG, e) { "screen saver connection close failed" }
+        }
+        connection = null
+        screenSaver = null
+        cookie = null
     }
 
     private companion object {

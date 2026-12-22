@@ -1,9 +1,11 @@
 package dev.edde746.trackers.client
 
+import dev.edde746.trackers.ApiBody
 import dev.edde746.trackers.ApiFailureCategory
 import dev.edde746.trackers.Log
 import dev.edde746.trackers.TrackerCredentials
 import dev.edde746.trackers.TrackerException
+import dev.edde746.trackers.TrackerLogger
 import dev.edde746.trackers.TrackerService
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.Job
@@ -16,10 +18,6 @@ import io.ktor.http.ContentType
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
-import io.ktor.http.Parameters
-import io.ktor.http.formUrlEncode
-import io.ktor.http.content.TextContent
-import io.ktor.utils.io.readBuffer
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -33,23 +31,18 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 /**
- * The transport every tracker service shares:
- * builds, times and logs one request and turns its failures into [TrackerException]s.
+ * The transport every tracker service shares: builds, times and logs one request and turns its failures into
+ * [TrackerException]s.
  *
- * Which statuses count as success stays with each call, because the services differ (Trakt's scrobble accepts 409,
- * AniList only 200). A 401 means refresh-and-retry-once where tokens refresh ([Unauthorized.REFRESH]) and a dead
- * session where they don't ([Unauthorized.INVALIDATE]). A 429 is [TrackerException.RateLimited] with the
- * `Retry-After` seconds; a timeout or transport error is [TrackerException.Network]; any other unaccepted status is
+ * Any 2xx is success unless a call says otherwise. A 429 is [TrackerException.RateLimited] with the `Retry-After`
+ * seconds; a timeout or transport error is [TrackerException.Network]; any other unaccepted status is
  * [TrackerException.Api]. An accepted answer whose body the call can't read ([Response.json]) is
- * [TrackerException.Api] with [ApiFailureCategory.UNREADABLE], never an empty answer.
- *
- * Every body is read as it streams in, at most [maxBodyBytes] of it (the app sets it: an app reading whole lists needs
- * far more than a server refreshing tokens); a longer one fails as [TrackerException.Network].
+ * [TrackerException.Api] with [ApiFailureCategory.UNREADABLE], never an empty answer. A body is read as it streams in;
+ * one longer than [maxBodyBytes] fails as [TrackerException.Network].
  *
  * Requests go through the app's [http] client as it is configured; a request that must not follow redirects goes
- * through that client's configuration (default request, plugins, engine) with redirects off: one derived client, made
- * on first use and closed when the app closes [http], so it closes the engine exactly when the app's client would.
- * Every request names the app as [userAgent], where there is one (Simkl and MDBList ask apps to).
+ * through that client's configuration with redirects off: one derived client, made on first use and closed when the
+ * app closes [http], so it closes the engine exactly when the app's client would.
  *
  * Logs carry the service, method, path and status only: never a query string, header or body.
  */
@@ -59,37 +52,57 @@ internal class TrackerHttp(
     val timeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic,
     private val maxBodyBytes: Long,
     private val userAgent: String? = null,
-    val log: Log = Log(dev.edde746.trackers.TrackerLogger.NONE),
+    val log: Log = Log(TrackerLogger.NONE),
+    private val gate: Gate? = null,
 ) {
-    /** [http]'s configuration without following redirects; see the class's KDoc for its lifetime. */
     private val noRedirects: HttpClient by lazy {
         http.config { followRedirects = false }.also { derived ->
             http.coroutineContext[Job]?.invokeOnCompletion { derived.close() }
         }
     }
 
-    /** What a 401 on an authenticated request means for the service's tokens. */
-    enum class Unauthorized {
-        /** Refresh the token once for every caller at a time, then retry once (Trakt, Simkl, MDBList, MyAnimeList). */
-        REFRESH,
+    /** This transport with every request passing [gate]. */
+    fun gated(gate: Gate): TrackerHttp = TrackerHttp(http, service, timeSource, maxBodyBytes, userAgent, log, gate)
 
-        /** The session is dead: sign the account out (AniList, whose tokens don't refresh). */
-        INVALIDATE,
+    /** A service's own limits, over every request of a [gated] transport. Called from any thread. */
+    interface Gate {
+        /** Right before [request] goes out with [bearer]: throws to keep it back. */
+        fun before(request: Request, bearer: String?) = Unit
+
+        /** [response] answered [request]: throws to fail it. */
+        fun after(request: Request, bearer: String?, response: Response) = Unit
     }
 
-    sealed interface Body {
-        class Json(val element: JsonElement) : Body
+    class Request(
+        val method: HttpMethod,
+        val url: String,
+        val headers: Map<String, String> = emptyMap(),
+        val body: ApiBody? = null,
+        val timeout: Duration = REQUEST_TIMEOUT,
+        /** Off, a redirect is the answer. */
+        val followRedirects: Boolean = true,
+    )
 
-        class Form(val fields: List<Pair<String, String>>) : Body
-    }
+    /** What an account's request does when the service refuses its token. */
+    class TokenRule(
+        val refused: (Response) -> Boolean = { it.status == 401 },
+        /** Whether the refused token can be refreshed; one that can't ends the session. */
+        val refreshes: (token: String) -> Boolean = { true },
+        /** Whether a refusal of the refreshed token ends the session too, rather than being about the request. */
+        val refusedAgainEnds: Boolean = false,
+    )
 
     /** One answer to [request] (method and path, for the log) from [service]. */
     class Response(val service: TrackerService, val request: String, val status: Int, val headers: Headers, val text: String, private val log: Log) {
         /** The body as JSON. @throws TrackerException.Api ([ApiFailureCategory.UNREADABLE]) when it is empty or isn't JSON. */
-        fun json(): JsonElement = parsed() ?: throw unreadable("JSON")
+        fun json(): JsonElement = jsonOrNull() ?: throw unreadable("JSON")
 
         /** The body as JSON, `null` when it is empty or isn't JSON. */
-        fun jsonOrNull(): JsonElement? = parsed()
+        fun jsonOrNull(): JsonElement? = if (text.isBlank()) null else try {
+            lenient.parseToJsonElement(text)
+        } catch (_: SerializationException) {
+            null
+        }
 
         /** The body as a JSON object. @throws TrackerException.Api ([ApiFailureCategory.UNREADABLE]) when it isn't one. */
         fun jsonObject(): JsonObject = json() as? JsonObject ?: throw unreadable("a JSON object")
@@ -102,7 +115,7 @@ internal class TrackerHttp(
          * it reads and fails typed without it (an error body's code, a token or device-code answer).
          */
         fun fields(): JsonObject {
-            (parsed() as? JsonObject)?.let { return it }
+            (jsonOrNull() as? JsonObject)?.let { return it }
             if (isSuccess) logUnreadable("a JSON object")
             return JsonObject(emptyMap())
         }
@@ -117,65 +130,64 @@ internal class TrackerHttp(
             log.w { "${service.id} $request: the HTTP $status answer isn't $expected" }
         }
 
-        private fun parsed(): JsonElement? = if (text.isBlank()) null else try {
-            lenient.parseToJsonElement(text)
-        } catch (_: SerializationException) {
-            null
-        }
-
-        val isSuccess: Boolean get() = status in 200..299
+        val isSuccess: Boolean get() = isOk(status)
     }
 
     /**
-     * One request outside an account's credentials (sign-in, refresh, revoke, the account lookup right after sign-in
-     * with [bearer], public data): whatever the service answers. With [followRedirects] off, a redirect is the answer.
+     * Sends [request] with [bearer], through the gate where there is one: whatever the service answers.
      *
      * @throws TrackerException.Network when it times out ([RequestTimeout] its cause) or never gets an answer.
      */
-    suspend fun send(
-        method: HttpMethod,
-        url: String,
-        headers: Map<String, String> = emptyMap(),
-        body: Body? = null,
-        timeout: Duration = REQUEST_TIMEOUT,
-        bearer: String? = null,
-        followRedirects: Boolean = true,
-    ): Response = exchange(method, url, headers, body, bearer, timeout, followRedirects)
+    suspend fun send(request: Request, bearer: String? = null): Response {
+        gate?.before(request, bearer)
+        val name = "${request.method.value} ${pathOf(request.url)}"
+        val started = timeSource.markNow()
+        val response = try {
+            withTimeoutOrNull(request.timeout) { exchange(request, bearer, name) }
+                ?: throw TrackerException.Network(service, RequestTimeout(request.timeout))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: TrackerException) {
+            throw e
+        } catch (e: Exception) {
+            log.d { "${service.id} $name failed: ${e::class.simpleName}" }
+            throw TrackerException.Network(service, e)
+        }
+        log.d { "${service.id} $name -> ${response.status} (${started.elapsedNow().inWholeMilliseconds} ms)" }
+        gate?.after(request, bearer, response)
+        return response
+    }
+
+    /** [send] of a public [request], without an account: a 2xx answers, anything else throws its [failure]. */
+    suspend fun fetch(request: Request): Response = send(request).also { if (!it.isSuccess) throw failure(it) }
 
     /**
-     * One request as the account behind [credentials], with the 401 rule of [unauthorized]. Answers a status in
-     * [accept]; anything else throws.
+     * One request as the account behind [credentials], built by [request] for the token it goes out with; [rule] says
+     * what a refused token means. Answers a status in [accept]; anything else throws.
      *
      * @throws TrackerException.Auth the session is dead or couldn't be refreshed.
      * @throws TrackerException.RateLimited HTTP 429.
-     * @throws TrackerException.Api any other status outside [accept] (also a second 401 after a successful refresh,
-     *   which says the request itself isn't allowed).
+     * @throws TrackerException.Api any other status outside [accept].
      * @throws TrackerException.Network a timeout or transport failure.
      */
     suspend fun authorized(
         credentials: TrackerCredentials,
-        unauthorized: Unauthorized,
-        method: HttpMethod,
-        url: String,
-        headers: Map<String, String> = emptyMap(),
-        body: Body? = null,
+        rule: TokenRule = REFRESH_ONCE,
         accept: (Int) -> Boolean = { isOk(it) },
-        timeout: Duration = REQUEST_TIMEOUT,
+        request: (token: String) -> Request,
     ): Response {
-        val token = credentials.accessToken()
-        var response = exchange(method, url, headers, body, token, timeout, followRedirects = true)
-        if (response.status == 401) {
-            when (unauthorized) {
-                Unauthorized.REFRESH -> {
-                    val refreshed = credentials.refreshAfterUnauthorized(token)
-                    response = exchange(method, url, headers, body, refreshed, timeout, followRedirects = true)
-                }
-                Unauthorized.INVALIDATE -> {
-                    log.w { "${service.id}: session refused (401), signing the account out" }
-                    credentials.invalidate(token)
-                    throw TrackerException.Auth(service, "session refused", 401, permanent = true)
-                }
-            }
+        var token = credentials.accessToken()
+        var response = send(request(token), token)
+        var ends = !rule.refreshes(token)
+        if (!ends && rule.refused(response)) {
+            token = credentials.refreshAfterUnauthorized(token)
+            response = send(request(token), token)
+            ends = rule.refusedAgainEnds
+        }
+        if (ends && rule.refused(response)) {
+            log.w { "${service.id}: session refused (HTTP ${response.status}), signing the account out" }
+            credentials.invalidate(token)
+            throw TrackerException.Auth(service, "session refused", response.status, permanent = true)
         }
         if (accept(response.status)) return response
         throw failure(response)
@@ -199,66 +211,24 @@ internal class TrackerHttp(
             TrackerException.Api(service, response.status)
         }
 
-    private suspend fun exchange(
-        method: HttpMethod,
-        url: String,
-        headers: Map<String, String>,
-        body: Body?,
-        bearer: String?,
-        timeout: Duration,
-        followRedirects: Boolean,
-    ): Response {
-        require(method in METHODS) { "unsupported HTTP method ${method.value}" }
-        val started = timeSource.markNow()
-        val response = try {
-            request(if (followRedirects) http else noRedirects, method, url, headers, body, bearer, timeout)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: TrackerException) {
-            throw e
-        } catch (e: Exception) {
-            log.d { "${service.id} ${method.value} ${pathOf(url)} failed: ${e::class.simpleName}" }
-            throw TrackerException.Network(service, e)
-        }
-        log.d { "${service.id} ${method.value} ${pathOf(url)} -> ${response.status} (${started.elapsedNow().inWholeMilliseconds} ms)" }
-        return response
-    }
-
-    private suspend fun request(
-        client: HttpClient,
-        method: HttpMethod,
-        url: String,
-        headers: Map<String, String>,
-        body: Body?,
-        bearer: String?,
-        timeout: Duration,
-    ): Response = withTimeoutOrNull(timeout) {
-        // A JSON body goes as the caller's `Content-Type` when it names one, else as application/json.
-        val contentType = headers.entries.firstOrNull { it.key.equals(HttpHeaders.ContentType, ignoreCase = true) }?.value
-        val answer = client.prepareRequest(url) {
-            this.method = method
+    private suspend fun exchange(request: Request, bearer: String?, name: String): Response {
+        val client = if (request.followRedirects) http else noRedirects
+        val answer = client.prepareRequest(request.url) {
+            method = request.method
             expectSuccess = false
             header(HttpHeaders.Accept, ContentType.Application.Json.toString())
             if (userAgent != null) header(HttpHeaders.UserAgent, userAgent)
-            for ((name, value) in headers) if (!name.equals(HttpHeaders.ContentType, ignoreCase = true)) header(name, value)
+            for ((header, value) in request.headers) header(header, value)
             if (bearer != null) header(HttpHeaders.Authorization, "Bearer $bearer")
-            when (body) {
-                is Body.Json -> setBody(TextContent(body.element.toString(), contentType?.let(ContentType::parse) ?: ContentType.Application.Json))
-                // A bare `application/x-www-form-urlencoded`: MDBList's OAuth endpoints answer 400 to Ktor's
-                // form content type, which adds `; charset=UTF-8`.
-                is Body.Form -> setBody(
-                    TextContent(Parameters.build { body.fields.forEach { (k, v) -> append(k, v) } }.formUrlEncode(), ContentType.Application.FormUrlEncoded),
-                )
-                null -> Unit
-            }
+            if (request.body != null) setBody(request.body.content)
         }
-        answer.execute { Response(service, "${method.value} ${pathOf(url)}", it.status.value, it.headers, text(it, method, url), log) }
-    } ?: throw TrackerException.Network(service, RequestTimeout(timeout))
+        return answer.execute { Response(service, name, it.status.value, it.headers, text(it, name), log) }
+    }
 
-    /** [answer]'s body, read as it streams in; past [maxBodyBytes] a failure naming the request and the cap. */
-    private suspend fun text(answer: HttpResponse, method: HttpMethod, url: String): String {
-        val body = answer.readBody { it.readBuffer(maxBodyBytes + 1) }
-        check(body.size <= maxBodyBytes) { "${service.id} ${method.value} ${pathOf(url)} answered more than $maxBodyBytes bytes" }
+    /** [answer]'s body; past [maxBodyBytes] a failure naming the request and the cap. */
+    private suspend fun text(answer: HttpResponse, name: String): String {
+        val body = answer.readBody { it.readUpTo(maxBodyBytes.coerceAtMost(Long.MAX_VALUE - 1) + 1) }
+        check(body.size <= maxBodyBytes) { "${service.id} $name answered more than $maxBodyBytes bytes" }
         return body.readString()
     }
 
@@ -271,8 +241,8 @@ internal class TrackerHttp(
         val REFRESH_TIMEOUT: Duration = 15.seconds
         val REVOKE_TIMEOUT: Duration = 10.seconds
 
-        /** The methods the trackers' APIs take. */
-        private val METHODS = setOf(HttpMethod.Get, HttpMethod.Post, HttpMethod.Put, HttpMethod.Patch, HttpMethod.Delete)
+        /** A 401 refreshes the token and the request goes once more (Trakt, MDBList, MyAnimeList). */
+        val REFRESH_ONCE = TokenRule()
 
         private val lenient = Json { ignoreUnknownKeys = true; isLenient = true }
 

@@ -5,6 +5,7 @@ import dev.edde746.trackers.DeviceCodePoller
 import dev.edde746.trackers.DevicePoll
 import dev.edde746.trackers.EpisodeHistory
 import dev.edde746.trackers.ExternalIds
+import dev.edde746.trackers.HistoryItem
 import dev.edde746.trackers.Rating
 import dev.edde746.trackers.RatingKind
 import dev.edde746.trackers.RatingTarget
@@ -165,6 +166,31 @@ class MdblistTest {
         assertEquals("tmdb=1396", tracker.historyRowIdentity(episode))
     }
 
+    /** MDBList skips an undated watch of something watched before, so a rewatch marked by hand needs the time. */
+    @Test
+    fun aWatchWithoutADateIsSentAsNow() = runTest {
+        val service = ScriptedService(this) { json("""{"updated":{"movies":1}}""") }
+        provider(service).tracker(FakeCredentials(TrackerService.MDBLIST)).markWatched(movie)
+        assertEquals(
+            parse("""{"movies":[{"ids":{"imdb":"tt0111161","tmdb":278},"watched_at":"${Instant.fromEpochSeconds(now)}"}]}"""),
+            parse(service.requests.single().body),
+        )
+    }
+
+    /** `not_found` "lists what didn't resolve", in a shape the schema leaves open. */
+    @Test
+    fun aHistoryWriteReturnsTheItemsMdblistDoesntKnow() = runTest {
+        var answer = """{"updated":{},"not_found":{"movies":[{"ids":{"tmdb":278}}]},"errors":[]}"""
+        val service = ScriptedService(this) { json(answer) }
+        val tracker = provider(service).tracker(FakeCredentials(TrackerService.MDBLIST)) as EpisodeHistory
+        assertEquals(listOf(movie), tracker.writeHistory(listOf(HistoryItem(movie), HistoryItem(episode)), watched = true).map { it.context })
+        // A count names no item, but a write of one item can only mean that one.
+        answer = """{"updated":{},"not_found":{"movies":1}}"""
+        assertEquals(listOf(movie), tracker.writeHistory(listOf(HistoryItem(movie)), watched = true).map { it.context })
+        answer = """{"updated":{"movies":1},"not_found":{"movies":0},"errors":[]}"""
+        assertEquals(emptyList(), tracker.writeHistory(listOf(HistoryItem(movie)), watched = true))
+    }
+
     @Test
     fun aRejectedTokenRefreshesAndLimitsAreRateLimited() = runTest {
         val service = ScriptedService(this) { request ->
@@ -194,6 +220,50 @@ class MdblistTest {
         tracker.clearRating(RatingTarget(RatingKind.MOVIE, ExternalIds(imdb = "tt0111161")))
         assertEquals(parse("""{"movies":[{"ids":{"imdb":"tt0111161"}}]}"""), parse(service.to("/sync/ratings/remove").single().body))
         assertFailsWith<TrackerException.Unsupported> { tracker.rate(RatingTarget(RatingKind.SHOW, ExternalIds(tvdb = 81189)), 7) }
+    }
+
+    @Test
+    fun aRatingIsFoundOnALaterPage() = runTest {
+        val service = ScriptedService(this) { request ->
+            when (request.url.parameters["cursor"]) {
+                null -> json("""{"movies":[{"rating":3,"movie":{"ids":{"tmdb":1}}}],"pagination":{"next_cursor":"a+b="}}""")
+                "a+b=" -> json("""{"movies":[{"rating":8,"movie":{"ids":{"tmdb":278}}}]}""", headers = mapOf("X-Next-Cursor" to "c"))
+                "c" -> json("""{"movies":[]}""")
+                else -> error("unexpected $request")
+            }
+        }
+        val tracker = provider(service).tracker(FakeCredentials(TrackerService.MDBLIST)) as Rating
+        assertEquals(8, tracker.rating(RatingTarget(RatingKind.MOVIE, ExternalIds(tmdb = 278))))
+        assertEquals(2, service.requests.size, "found: the rest isn't read")
+        assertNull(tracker.rating(RatingTarget(RatingKind.MOVIE, ExternalIds(tmdb = 5))))
+        assertEquals(5, service.requests.size)
+    }
+
+    @Test
+    fun aRatingMdblistDidntTakeFails() = runTest {
+        for (answer in listOf("""{"updated":{},"not_found":{"movies":[{"ids":{"tmdb":278}}]}}""", """{"updated":{},"errors":["no such item"]}""")) {
+            val tracker = provider(ScriptedService(this) { json(answer) }).tracker(FakeCredentials(TrackerService.MDBLIST)) as Rating
+            assertFailsWith<TrackerException.Unsupported>(answer) { tracker.rate(RatingTarget(RatingKind.MOVIE, ExternalIds(tmdb = 278)), 8) }
+        }
+    }
+
+    /** Movies and shows of a list keep its order, whether they come as one array or split. */
+    @Test
+    fun aListsRowsKeepItsOrder() = runTest {
+        val show = """{"id":1,"rank":1,"title":"First","mediatype":"show","ids":{"tmdb":1},"description":"About it"}"""
+        val movie = """{"id":2,"rank":2,"title":"Second","mediatype":"movie","ids":{"tmdb":2}}"""
+        val season = """{"id":3,"rank":3,"title":"A season","mediatype":"season"}"""
+        for (body in listOf("[$show,$movie,$season]", """{"movies":[$movie],"shows":[$show]}""")) {
+            val service = ScriptedService(this) { json(body) }
+            val catalog = provider(service).catalog(FakeCredentials(TrackerService.MDBLIST))
+            val row = TrackerCatalog(TrackerService.MDBLIST, "watchlist", TrackerCatalog.Kind.WATCHLIST, type = null)
+            val page = catalog.page(row)
+            assertEquals(listOf("First" to CatalogType.SERIES, "Second" to CatalogType.MOVIE), page.items.map { it.name to it.type }, body)
+            assertEquals("About it", page.items[0].description)
+            assertEquals(listOf("Second"), catalog.page(row.copy(type = CatalogType.MOVIE)).items.map { it.name })
+            assertEquals("true", service.requests[0].url.parameters["unified"])
+            assertEquals("poster,description", service.requests[0].url.parameters["append_to_response"])
+        }
     }
 
     @Test

@@ -2,10 +2,10 @@ name: publish
 
 # Publishes every library (dev.edde746:<library>) for a tag v<version> to the Cloudflare R2 Maven repository served at
 # https://maven.edde746.dev/. Existing maven-metadata.xml files are pulled from R2 before Gradle stages the signed
-# release, then new versioned files are uploaded atomically with If-None-Match: * so a published version is never
-# replaced. Only a tag whose version is gradle.properties' kit.version, on a commit of main whose ci run passed, gets
-# that far, and only through the `release` environment, which holds the R2 credentials and the signing key and waits
-# for a reviewer.
+# release, then new versioned files are uploaded, each with If-None-Match: * so a published file is never replaced. An
+# upload that fails partway can't be resumed (a rerun signs anew, and its files differ): release the next version. Only a
+# tag whose version is gradle.properties' kit.version, on a commit of main whose ci run passed, gets that far, and only
+# through the `release` environment, which holds the R2 credentials and the signing key and waits for a reviewer.
 on:
   push:
     tags:
@@ -52,27 +52,15 @@ jobs:
     runs-on: macos-15-intel
     timeout-minutes: 90
     environment: release
-    env:
-      # The toolchains: the JDKs installed below, none downloaded.
-      JDKS: JAVA_HOME_25_X64,JAVA_HOME_27_X64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
         with:
-          # Zulu: Temurin builds no JDK 27 for Intel macOS.
-          distribution: zulu
-          # The toolchains' JDKs (desktop-platform's 25, the others' 27); the last one runs Gradle.
-          java-version: |
-            25
-            27
-            21
+          distribution: temurin
+          java-version: 25
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-read-only: true
-      - name: Use the installed JDKs as the toolchains
-        run: |
-          mkdir -p ~/.gradle
-          printf '%s\n' "org.gradle.java.installations.fromEnv=$JDKS" org.gradle.java.installations.auto-download=false >> ~/.gradle/gradle.properties
       # What gets published, staged and consumed once more from this job's own build.
       - name: Stage the publications
         run: ./gradlew publishToMavenLocal "-Dmaven.repo.local=$RUNNER_TEMP/m2"

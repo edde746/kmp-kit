@@ -7,9 +7,10 @@ import java.nio.file.Path
  * ([WindowsCredentialStore]) or the freedesktop Secret Service ([LibsecretStore], [LinuxSecretStore]). Entries are
  * scoped to the app by the names it gives the store, and to this OS user.
  *
- * Keys are short ASCII names chosen by the app; values are opaque bytes, of up to 18 944 bytes in every store
- * ([WindowsCredentialStore] refuses more with [IllegalArgumentException]). Calls may block on platform services, so
- * they suspend, off the caller's thread; a store is safe to call from any thread.
+ * Keys are short ASCII names chosen by the app, no two of which may differ only by case (Windows would keep one entry
+ * for both); values are opaque bytes, of up to 18 944 bytes in every store ([WindowsCredentialStore] refuses more with
+ * [IllegalArgumentException]). Calls may block on platform services, so they suspend, off the caller's thread; a store
+ * is safe to call from any thread.
  */
 public interface SecretStore {
     /** The value stored under [key], or null if there is none. */

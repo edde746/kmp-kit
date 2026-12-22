@@ -5,7 +5,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.key
 
-internal actual val desktopApp: Boolean = true
+internal actual val desktopPlatform: Boolean = true
 
 @Composable
 internal actual fun keyboardShows(): Boolean = false

@@ -250,15 +250,9 @@ public abstract interface class dev/edde746/desktop/discord/DiscordMessages {
 	public abstract fun setActivity (Ljava/lang/Object;JLjava/lang/String;)Ljava/lang/String;
 }
 
-public abstract interface class dev/edde746/desktop/discord/DiscordPipe : java/lang/AutoCloseable {
-	public abstract fun close ()V
-	public abstract fun read ([B)I
-	public abstract fun write ([B)V
-}
-
 public final class dev/edde746/desktop/discord/DiscordPresence : java/lang/AutoCloseable {
-	public fun <init> (Ldev/edde746/desktop/discord/DiscordMessages;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function2;Ldev/edde746/desktop/DesktopLog;)V
-	public synthetic fun <init> (Ldev/edde746/desktop/discord/DiscordMessages;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function2;Ldev/edde746/desktop/DesktopLog;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ldev/edde746/desktop/discord/DiscordMessages;Lkotlin/jvm/functions/Function2;Ldev/edde746/desktop/DesktopLog;)V
+	public synthetic fun <init> (Ldev/edde746/desktop/discord/DiscordMessages;Lkotlin/jvm/functions/Function2;Ldev/edde746/desktop/DesktopLog;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun close ()V
 	public final fun publish (Ljava/lang/Object;)V
 }
@@ -336,6 +330,7 @@ public final class dev/edde746/desktop/secrets/WindowsCredentialStore : dev/edde
 }
 
 public final class dev/edde746/desktop/windows/WindowsDisplayAwake : dev/edde746/desktop/DisplayAwake {
+	public fun <init> ()V
 	public fun <init> (Ldev/edde746/desktop/DesktopLog;)V
 	public synthetic fun <init> (Ldev/edde746/desktop/DesktopLog;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun close ()V

@@ -2,17 +2,17 @@ package dev.edde746.trackers.client
 
 import dev.edde746.trackers.RatingKind
 import dev.edde746.trackers.RatingTarget
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 
 /**
- * The `/sync/ratings` helpers Trakt and MDBList share, and the id matching Simkl reuses: each service answers a whole
- * list of the user's ratings, which is scanned for the item. Scores are 1–10 on all three, the app's own scale.
+ * The `/sync/ratings` helpers Trakt, Simkl and MDBList share: each service answers a whole list of the user's ratings,
+ * which is scanned for the item. Scores are 1–10 on all three, the app's own scale.
  */
 internal object RatingMatch {
     /** The `/sync/ratings/<list>` name for [kind]. */
@@ -46,47 +46,31 @@ internal object RatingMatch {
 
     /**
      * The `/sync/ratings` (add) or `/sync/ratings/remove` body for [target] under [ids]; no [rating] makes a removal.
-     * Seasons and episodes nest under their show.
+     * Seasons and episodes nest under their show; [target] has the numbers its kind needs.
      */
-    fun body(target: RatingTarget, ids: JsonObject, rating: Int? = null): JsonObject {
-        fun item(extra: Map<String, JsonElement> = emptyMap()) = JsonObject(buildMap {
-            put("ids", ids)
-            putAll(extra)
-            if (rating != null) put("rating", JsonPrimitive(rating))
-        })
-        return when (target.kind) {
-            RatingKind.MOVIE -> buildJsonObject { put("movies", JsonArray(listOf(item()))) }
-            RatingKind.SHOW -> buildJsonObject { put("shows", JsonArray(listOf(item()))) }
-            RatingKind.SEASON -> buildJsonObject {
-                put("shows", buildJsonArray {
-                    add(buildJsonObject {
-                        put("ids", ids)
-                        put("seasons", buildJsonArray {
-                            add(buildJsonObject {
-                                putIfNotNull("number", target.season)
+    fun body(target: RatingTarget, ids: JsonObject, rating: Int? = null): JsonObject = buildJsonObject {
+        putJsonArray(if (target.kind == RatingKind.MOVIE) "movies" else "shows") {
+            addJsonObject {
+                put("ids", ids)
+                if (target.kind == RatingKind.MOVIE || target.kind == RatingKind.SHOW) {
+                    putIfNotNull("rating", rating)
+                } else {
+                    putJsonArray("seasons") {
+                        addJsonObject {
+                            put("number", target.season)
+                            if (target.kind == RatingKind.SEASON) {
                                 putIfNotNull("rating", rating)
-                            })
-                        })
-                    })
-                })
-            }
-            RatingKind.EPISODE -> buildJsonObject {
-                put("shows", buildJsonArray {
-                    add(buildJsonObject {
-                        put("ids", ids)
-                        put("seasons", buildJsonArray {
-                            add(buildJsonObject {
-                                putIfNotNull("number", target.season)
-                                put("episodes", buildJsonArray {
-                                    add(buildJsonObject {
-                                        putIfNotNull("number", target.episode)
+                            } else {
+                                putJsonArray("episodes") {
+                                    addJsonObject {
+                                        put("number", target.episode)
                                         putIfNotNull("rating", rating)
-                                    })
-                                })
-                            })
-                        })
-                    })
-                })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

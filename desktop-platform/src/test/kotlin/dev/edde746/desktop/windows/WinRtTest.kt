@@ -47,6 +47,9 @@ class WinRtTest {
         Arena.ofConfined().use { a ->
             val out = a.allocate(ADDRESS)
             assertEquals(0, WinRt.call(delegate.pointer, 0, iid, out), "QueryInterface for its own interface")
+            assertEquals(delegate.pointer.address(), out.get(ADDRESS, 0).address())
+            assertEquals(0x80004002.toInt(), WinRt.call(delegate.pointer, 0, WinRt.guid("973510db-7d7f-452b-8975-74a85828d354"), out), "another interface: E_NOINTERFACE")
+            assertEquals(0L, out.get(ADDRESS, 0).address(), "and a NULL pointer")
             assertEquals(0x80004003.toInt(), WinRt.call(delegate.pointer, 0, iid, MemorySegment.NULL), "a NULL out pointer: E_POINTER")
         }
         assertEquals(1, WinRt.call(delegate.pointer, 2), "Release drops QueryInterface's reference")

@@ -9,7 +9,8 @@ This program is distributed in the hope that it will be useful, but WITHOUT ANY 
 warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License, in the file
 LICENSE beside this one, for more details.
 
-The source code of this library is at https://github.com/edde746/kmp-kit and in its -sources.jar on Maven Central.
+The source code of this library is at https://github.com/edde746/kmp-kit and in its -sources.jar on
+https://maven.edde746.dev/.
 
 strings-gradle-plugin contains Unicode CLDR 48 data (cldr/plurals.json, cldr/parentLocales.json) under the Unicode
 License V3, in the file LICENSE-Unicode beside this one. The code it generates includes the plugin's runtime

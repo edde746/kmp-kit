@@ -23,6 +23,7 @@ import dev.edde746.trackers.client.json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.TestScope
@@ -95,6 +96,31 @@ class MalTest {
         assertEquals("https://myanimelist.net/v1/oauth2/token", request.url.toString())
         assertEquals(mapOf("client_id" to "client-id", "grant_type" to "refresh_token", "refresh_token" to "refresh-1"), request.form())
         assertTrue(assertFailsWith<TrackerException.Auth> { provider(service).refresher.refresh(old.copy(refreshToken = "refresh-x")) }.permanent)
+    }
+
+    /** Only a verdict on the grant ends the session: not the app's registration, and not a block of the caller. */
+    @Test
+    fun aRefusedRefreshIsPermanentOnlyWhenItIsAboutTheGrant() = runTest {
+        suspend fun permanent(status: Int, error: String): Boolean {
+            val service = ScriptedService(this) { json("""{"error":"$error"}""", status) }
+            return assertFailsWith<TrackerException.Auth> { provider(service).refresher.refresh(TrackerSession("a", "r", now, null, now)) }.permanent
+        }
+        assertTrue(permanent(401, "invalid_request"))
+        assertTrue(permanent(400, "invalid_grant"))
+        for (error in listOf("invalid_client", "unauthorized_client", "unsupported_grant_type", "invalid_scope")) assertFalse(permanent(401, error), error)
+        assertFalse(permanent(403, "invalid_grant"))
+        assertFalse(permanent(500, "invalid_grant"))
+    }
+
+    /** "DoS detected etc." in the reference: the caller is blocked for a while, whatever it asked. */
+    @Test
+    fun a403IsATransientBlock() = runTest {
+        val service = ScriptedService(this) { Answer(403, headers = mapOf("Retry-After" to "90")) }
+        val credentials = FakeCredentials(TrackerService.MYANIMELIST)
+        val blocked = assertFailsWith<TrackerException.RateLimited> { provider(service).tracker(credentials).markWatched(episode(1)) }
+        assertEquals(90, blocked.retryAfterSeconds)
+        assertTrue(blocked.transient)
+        assertFailsWith<TrackerException.RateLimited> { provider(service).client(credentials).get("/anime/ranking") }
     }
 
     @Test
@@ -256,27 +282,50 @@ class MalTest {
         assertEquals("100", page.next)
     }
 
-    @Test
-    fun planToWatchIsSetAndOnlyAStillPlannedEntryIsDeleted() = runTest {
-        var status = "plan_to_watch"
+    /** The watchlist calls on one entry, `null` for none: the writes sent. */
+    private suspend fun TestScope.watchlistWrites(entry: String?, call: suspend TrackerWatchlist.(WatchlistTarget) -> Unit): List<Recorded> {
         val service = ScriptedService(this) { request ->
-            when (request.method) {
-                "GET" -> json("""{"id":21,"my_list_status":{"status":"$status","num_episodes_watched":0}}""")
-                else -> json("{}")
-            }
+            if (request.method == "GET") json("""{"id":21${entry?.let { ""","my_list_status":$it""" }.orEmpty()}}""") else json("{}")
         }
         val watchlist = provider(service).catalog(FakeCredentials(TrackerService.MYANIMELIST)) as TrackerWatchlist
-        val target = WatchlistTarget(isMovie = false, anime = AnimeIds(mal = 21))
-        watchlist.addToWatchlist(target)
-        assertEquals(mapOf("status" to "plan_to_watch"), service.requests.single().form())
+        watchlist.call(WatchlistTarget(isMovie = false, anime = AnimeIds(mal = 21)))
+        return service.requests.filter { it.method != "GET" }
+    }
 
-        watchlist.removeFromWatchlist(target)
-        assertEquals("DELETE", service.requests.last().method)
-        assertEquals("/v2/anime/21/my_list_status", service.requests.last().path)
+    @Test
+    fun addingPlansATitleWithoutTouchingWhatWasWatched() = runTest {
+        for (entry in listOf(null, """{"status":"dropped","score":0,"num_episodes_watched":0,"is_rewatching":false}""")) {
+            assertEquals(mapOf("status" to "plan_to_watch"), watchlistWrites(entry) { addToWatchlist(it) }.single().form(), "$entry")
+        }
+        val kept = listOf(
+            """{"status":"watching","score":0,"num_episodes_watched":4,"is_rewatching":false}""",
+            """{"status":"completed","score":8,"num_episodes_watched":12,"is_rewatching":false}""",
+            """{"status":"on_hold","score":0,"num_episodes_watched":0,"is_rewatching":false,"num_times_rewatched":1}""",
+        )
+        // Added to the watchlist and taken off again, it is as it was.
+        for (entry in kept) assertEquals(0, watchlistWrites(entry) { addToWatchlist(it); removeFromWatchlist(it) }.size, entry)
+        assertEquals(0, watchlistWrites("""{"status":"plan_to_watch","num_episodes_watched":0}""") { addToWatchlist(it) }.size)
+    }
 
-        // Watching since: the entry is off the plan-to-watch list already and keeps its progress.
-        status = "watching"
+    @Test
+    fun removingDeletesOnlyAPlannedEntryWithNothingRecorded() = runTest {
+        val delete = watchlistWrites("""{"status":"plan_to_watch","score":0,"num_episodes_watched":0,"is_rewatching":false}""") { removeFromWatchlist(it) }.single()
+        assertEquals("DELETE /v2/anime/21/my_list_status", "${delete.method} ${delete.path}")
+        val kept = listOf(
+            null,
+            """{"status":"watching","score":0,"num_episodes_watched":0}""",
+            """{"status":"plan_to_watch","score":0,"num_episodes_watched":3}""",
+            """{"status":"plan_to_watch","score":7,"num_episodes_watched":0}""",
+            """{"status":"plan_to_watch","score":0,"num_episodes_watched":0,"num_times_rewatched":1}""",
+        )
+        for (entry in kept) assertEquals(0, watchlistWrites(entry) { removeFromWatchlist(it) }.size, "$entry")
+    }
+
+    @Test
+    fun aTitleMyAnimeListDoesntKnowCantBePlanned() = runTest {
+        val watchlist = provider(ScriptedService(this) { Answer(404) }).catalog(FakeCredentials(TrackerService.MYANIMELIST)) as TrackerWatchlist
+        val target = WatchlistTarget(isMovie = false, anime = AnimeIds(mal = 1))
+        assertFailsWith<TrackerException.Unsupported> { watchlist.addToWatchlist(target) }
         watchlist.removeFromWatchlist(target)
-        assertEquals("GET", service.requests.last().method)
     }
 }

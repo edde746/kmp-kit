@@ -1,8 +1,7 @@
 package dev.edde746.trackers.trakt
 
-import dev.edde746.trackers.TrackerException
 import dev.edde746.trackers.TrackerService
-import dev.edde746.trackers.client.TrackerHttp
+import dev.edde746.trackers.client.AccountApi
 import dev.edde746.trackers.client.imdbId
 import io.ktor.http.encodeURLPathPart
 import dev.edde746.trackers.client.flexibleDouble
@@ -17,12 +16,11 @@ import dev.edde746.trackers.ratings.TrackerRatingsSource
 import kotlinx.serialization.json.JsonElement
 
 /**
- * Trakt's community score for a title (docs.trakt.tv, "Get movie ratings" / "Get show ratings": the average rating
- * from 0 to 10 and its votes), shown as Trakt shows it, a percentage. `/{movies|shows}/{id}/ratings` takes a Trakt id,
- * slug or IMDb id; a title known only by its TMDB (or a show's TVDB) id is first looked up (`/search/{tmdb|tvdb}/{id}`,
- * "ID Lookup") for its Trakt id.
+ * Trakt's community score for a title (the average rating from 0 to 10 and its votes), shown as Trakt shows it, a
+ * percentage. `/{movies|shows}/{id}/ratings` takes a Trakt id, slug or IMDb id; a title known only by its TMDB (or a
+ * show's TVDB) id is first looked up (`/search/{tmdb|tvdb}/{id}`) for its Trakt id.
  */
-internal class TraktRatings(private val api: TraktApi) : TrackerRatingsSource {
+internal class TraktRatings(private val api: AccountApi) : TrackerRatingsSource {
     override val service: TrackerService get() = TrackerService.TRAKT
 
     override suspend fun ratings(title: RatingTitle): List<TitleRating> {
@@ -31,24 +29,18 @@ internal class TraktRatings(private val api: TraktApi) : TrackerRatingsSource {
         val slug = title.traktSlug?.takeIf { it.isNotBlank() && it.trim('.').isNotEmpty() }?.encodeURLPathPart()
         val id = title.trakt?.takeIf { it > 0 }?.toString() ?: slug ?: title.ids.imdbId
             ?: lookup(title, kind) ?: return emptyList()
-        val answer = getOrNull("/${kind}s/$id/ratings")?.jsonObject() ?: return emptyList()
+        val answer = api.getOrNull("/${kind}s/$id/ratings")?.jsonObject() ?: return emptyList()
         return listOfNotNull(parse(answer))
     }
 
     /** The title's Trakt id from its TMDB (or a show's TVDB) id; `null` when Trakt doesn't know it. */
     private suspend fun lookup(title: RatingTitle, kind: String): String? {
         val path = when {
-            title.ids.tmdb != null -> "/search/tmdb/${title.ids.tmdb}?type=$kind"
-            title.ids.tvdb != null && !title.movie -> "/search/tvdb/${title.ids.tvdb}?type=show"
+            title.ids.tmdb != null -> "/search/tmdb/${title.ids.tmdb}"
+            title.ids.tvdb != null && !title.movie -> "/search/tvdb/${title.ids.tvdb}"
             else -> return null
         }
-        return getOrNull(path)?.let { lookupId(it.jsonArray(), kind) }
-    }
-
-    private suspend fun getOrNull(path: String): TrackerHttp.Response? = try {
-        api.get(path)
-    } catch (e: TrackerException.Api) {
-        if (e.status == 404) null else throw e
+        return api.getOrNull(path, "type=$kind")?.let { lookupId(it.jsonArray(), kind) }
     }
 
     internal companion object {

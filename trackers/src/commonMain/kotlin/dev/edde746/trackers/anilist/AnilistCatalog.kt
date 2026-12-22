@@ -1,5 +1,6 @@
 package dev.edde746.trackers.anilist
 
+import dev.edde746.trackers.AnilistApiClient
 import dev.edde746.trackers.AnimeIds
 import dev.edde746.trackers.TrackerException
 import dev.edde746.trackers.TrackerService
@@ -12,11 +13,12 @@ import dev.edde746.trackers.catalog.TrackerCatalogSource
 import dev.edde746.trackers.catalog.TrackerWatchlist
 import dev.edde746.trackers.catalog.WatchlistTarget
 import dev.edde746.trackers.client.flexibleBool
+import dev.edde746.trackers.client.flexibleDouble
+import dev.edde746.trackers.client.flexibleInt
 import dev.edde746.trackers.client.flexibleLong
 import dev.edde746.trackers.client.obj
 import dev.edde746.trackers.client.objects
 import dev.edde746.trackers.client.string
-import kotlin.time.Instant
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
@@ -24,27 +26,33 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * AniList's rows: the viewer's planning list, which
- * is also writable, and this season's anime by popularity. Items carry their AniList id alone.
+ * AniList's rows: the viewer's planning list, which is also writable, and the anime airing now by popularity. Items
+ * carry their AniList id alone.
  */
-internal class AnilistCatalog(private val api: AnilistApi, private val nowEpochSeconds: () -> Long) : TrackerCatalogSource, TrackerWatchlist {
+internal class AnilistCatalog(private val api: AnilistApiClient) : TrackerCatalogSource, TrackerWatchlist {
     override val service: TrackerService get() = TrackerService.ANILIST
 
-    /** Sets the status only: saving with a progress would reset an entry in progress. */
+    /** Sets the status only: saving with a progress would reset the entry's. */
     override suspend fun addToWatchlist(target: WatchlistTarget) {
-        api.query(SET_PLANNING, buildJsonObject { put("mediaId", anilistId(target)) })
+        val mediaId = buildJsonObject { put("mediaId", anilistId(target)) }
+        val media = api.queryOrNull(LIST_ENTRY, mediaId)?.get("Media").obj
+            ?: throw TrackerException.Unsupported(service, "watchlist add of a title AniList doesn't know")
+        val entry = media["mediaListEntry"].obj
+        val status = entry?.get("status").string
+        if (entry != null && (status == PLANNING_STATUS || status == "COMPLETED" || watched(entry))) return
+        api.query(SET_PLANNING, mediaId)
     }
 
-    /**
-     * `DeleteMediaListEntry` removes the whole entry (progress, score, dates, rewatches), so only an entry still on
-     * Planning is deleted.
-     */
+    /** `DeleteMediaListEntry` removes the whole entry: progress, score, dates and rewatches. */
     override suspend fun removeFromWatchlist(target: WatchlistTarget) {
-        val entry = api.query(LIST_ENTRY, buildJsonObject { put("mediaId", anilistId(target)) })["Media"].obj?.get("mediaListEntry").obj
-        if (entry?.get("status").string != "PLANNING") return
-        val entryId = entry?.get("id").flexibleLong ?: return
+        val media = api.queryOrNull(LIST_ENTRY, buildJsonObject { put("mediaId", anilistId(target)) })?.get("Media").obj
+        val entry = media?.get("mediaListEntry").obj ?: return
+        if (entry["status"].string != PLANNING_STATUS || watched(entry) || (entry["score"].flexibleDouble ?: 0.0) > 0) return
+        val entryId = entry["id"].flexibleLong ?: return
         api.query(DELETE_ENTRY, buildJsonObject { put("id", entryId) })
     }
+
+    private fun watched(entry: JsonObject): Boolean = (entry["progress"].flexibleInt ?: 0) > 0 || (entry["repeat"].flexibleInt ?: 0) > 0
 
     private fun anilistId(target: WatchlistTarget): Int =
         target.anime?.anilist ?: throw TrackerException.Unsupported(service, "watchlist item without an AniList id")
@@ -66,7 +74,10 @@ internal class AnilistCatalog(private val api: AnilistApi, private val nowEpochS
         }
     }
 
-    /** `MediaListCollection` in chunks, newest additions first; custom lists repeat entries and are skipped. */
+    /**
+     * `MediaListCollection` in chunks, newest additions first. Custom lists repeat entries, but an entry hidden from
+     * the status lists is on its custom lists only.
+     */
     private suspend fun planning(chunk: Int): TrackerCatalogPage {
         val collection = api.query(
             PLANNING,
@@ -77,7 +88,6 @@ internal class AnilistCatalog(private val api: AnilistApi, private val nowEpochS
             },
         )["MediaListCollection"].obj ?: return TrackerCatalogPage(emptyList(), next = null)
         val items = collection["lists"].objects
-            .filterNot { it["isCustomList"].flexibleBool }
             .flatMap { it["entries"].objects }
             .mapNotNull { preview(it["media"].obj) }
             .distinctBy { it.anime?.anilist }
@@ -85,14 +95,11 @@ internal class AnilistCatalog(private val api: AnilistApi, private val nowEpochS
     }
 
     private suspend fun airing(page: Int): TrackerCatalogPage {
-        val (season, year) = currentSeason(nowEpochSeconds())
         val result = api.query(
             AIRING,
             buildJsonObject {
                 put("page", page)
                 put("perPage", AIRING_PAGE)
-                put("season", season)
-                put("seasonYear", year)
             },
         )["Page"].obj ?: return TrackerCatalogPage(emptyList(), next = null)
         val items = result["media"].objects.mapNotNull(::preview)
@@ -108,19 +115,7 @@ internal class AnilistCatalog(private val api: AnilistApi, private val nowEpochS
     internal companion object {
         const val PLANNING_CHUNK = 500
         const val AIRING_PAGE = 25
-
-        /** The anime season [nowEpochSeconds] falls in (UTC); December is the next year's winter. */
-        fun currentSeason(nowEpochSeconds: Long): Pair<String, Int> {
-            val date = Instant.fromEpochSeconds(nowEpochSeconds).toString()
-            val year = date.substring(0, 4).toInt()
-            return when (date.substring(5, 7).toInt()) {
-                12 -> "WINTER" to year + 1
-                1, 2 -> "WINTER" to year
-                in 3..5 -> "SPRING" to year
-                in 6..8 -> "SUMMER" to year
-                else -> "FALL" to year
-            }
-        }
+        private const val PLANNING_STATUS = "PLANNING"
 
         fun preview(media: JsonObject?): CatalogItem? {
             val id = CatalogItems.id(media?.get("id").flexibleLong) ?: return null
@@ -146,7 +141,7 @@ internal class AnilistCatalog(private val api: AnilistApi, private val nowEpochS
 
         val LIST_ENTRY = """
             query(${'$'}mediaId: Int) {
-              Media(id: ${'$'}mediaId, type: ANIME) { mediaListEntry { id status } }
+              Media(id: ${'$'}mediaId, type: ANIME) { id mediaListEntry { id status progress repeat score } }
             }
         """.trimIndent()
 
@@ -160,16 +155,16 @@ internal class AnilistCatalog(private val api: AnilistApi, private val nowEpochS
             query(${'$'}userId: Int!, ${'$'}chunk: Int, ${'$'}perChunk: Int) {
               MediaListCollection(userId: ${'$'}userId, type: ANIME, status: PLANNING, sort: [ADDED_TIME_DESC], chunk: ${'$'}chunk, perChunk: ${'$'}perChunk) {
                 hasNextChunk
-                lists { isCustomList entries { media { $MEDIA_FIELDS } } }
+                lists { entries { media { $MEDIA_FIELDS } } }
               }
             }
         """.trimIndent()
 
         val AIRING = """
-            query(${'$'}page: Int, ${'$'}perPage: Int, ${'$'}season: MediaSeason, ${'$'}seasonYear: Int) {
+            query(${'$'}page: Int, ${'$'}perPage: Int) {
               Page(page: ${'$'}page, perPage: ${'$'}perPage) {
                 pageInfo { hasNextPage }
-                media(type: ANIME, isAdult: false, sort: [POPULARITY_DESC], season: ${'$'}season, seasonYear: ${'$'}seasonYear) { $MEDIA_FIELDS }
+                media(type: ANIME, isAdult: false, status: RELEASING, sort: [POPULARITY_DESC]) { $MEDIA_FIELDS }
               }
             }
         """.trimIndent()

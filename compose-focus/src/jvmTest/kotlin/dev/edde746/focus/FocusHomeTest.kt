@@ -95,6 +95,52 @@ class FocusHomeTest {
         onNodeWithText("Four").assertIsFocused()
     }
 
+    /** A pane that is a surface of its own leaves whole, focus in it: the screen around it takes the drop. */
+    @Test
+    fun aFocusedPaneLeavingWholeSendsFocusToTheScreensFallback() = runComposeUiTest {
+        var pane by mutableStateOf(true)
+        var controls by mutableStateOf(true)
+        setContent {
+            TestApp {
+                val screen = remember { ScreenFocus { true } }
+                Column {
+                    Button("Navigation")
+                    Box(screen.modifier.focusGate { true }) {
+                        CompositionLocalProvider(LocalScreenFocus provides screen) {
+                            val memory = rememberFocusMemory()
+                            Column {
+                                if (pane) {
+                                    val home = remember { FocusRequester() }
+                                    Box(Modifier.focusHomeGroup { home.requestFocus() }.focusRequester(home).focusGroup()) {
+                                        if (controls) Button("Pane")
+                                    }
+                                }
+                                Button("One", modifier = Modifier.rememberFocus(memory, "One"))
+                            }
+                            RestoreFocus(memory, ready = true, fallback = "One")
+                        }
+                    }
+                }
+            }
+        }
+        onNodeWithText("Pane").requestFocus()
+        waitForIdle()
+        pane = false
+        waitForIdle()
+        onNodeWithText("One").assertIsFocused()
+
+        // The same while the pane holds focus itself, with nothing in it to take it.
+        pane = true
+        waitForIdle()
+        onNodeWithText("Pane").requestFocus()
+        controls = false
+        waitForIdle()
+        onNodeWithText("One").assertIsNotFocused()
+        pane = false
+        waitForIdle()
+        onNodeWithText("One").assertIsFocused()
+    }
+
     /** A confirmation answered: focus goes back to the row that asked, not nowhere. */
     @Test
     fun aClosingDialogGivesFocusBackToTheRowThatOpenedIt() = runComposeUiTest {
@@ -288,11 +334,26 @@ class FocusHomeTest {
      */
     @Test
     fun anArrowAfterComingBackByMouseFocusesTheRememberedElement() = runComposeUiTest {
+        comeBackByMouse(android = false)
+        onRoot().performKeyInput { pressKey(Key.DirectionUp) }
+        onNodeWithTag("field").assertIsFocused()
+    }
+
+    /** On Android the platform finds the first key's focus itself: the screen holds none, and the key reaches nothing. */
+    @Test
+    fun onAndroidAScreenComingBackByTouchHoldsNoFocus() = runComposeUiTest {
+        comeBackByMouse(android = true)
+        onRoot().performKeyInput { pressKey(Key.DirectionUp) }
+        onNodeWithTag("field").assertIsNotFocused()
+    }
+
+    /** A search field clicked, its result opened by a click, and Back clicked there: the search again, nothing focused. */
+    private fun ComposeUiTest.comeBackByMouse(android: Boolean) {
         var onView by mutableStateOf("search")
         setContent {
             val saved = rememberSaveableStateHolder()
             Box(Modifier.size(400.dp).arrowKeyFocus()) {
-                TestApp {
+                TestApp(android = android) {
                     if (onView == "search") {
                         saved.SaveableStateProvider("search") {
                             val screen = remember { ScreenFocus { true } }
@@ -319,9 +380,6 @@ class FocusHomeTest {
         onNodeWithText("Back").performMouseInput { click() }
         waitForIdle()
         onNodeWithTag("field").assertIsNotFocused()
-
-        onRoot().performKeyInput { pressKey(Key.DirectionUp) }
-        onNodeWithTag("field").assertIsFocused()
     }
 
     /** A screen of [rows] in its focus memory, the first its fallback, on view while [onView]. */

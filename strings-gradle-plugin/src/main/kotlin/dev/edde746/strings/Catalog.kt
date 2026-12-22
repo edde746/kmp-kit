@@ -1,5 +1,6 @@
 package dev.edde746.strings
 
+import org.gradle.api.GradleException
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
@@ -7,8 +8,8 @@ import java.nio.charset.CodingErrorAction
 /** One `<tag>.i18n.json` file. [name] is the path shown in messages. */
 internal class StringsSource(val name: String, val fileName: String, val bytes: ByteArray)
 
-/** Every problem found in the sources, one per line, each naming the file (with line) and the key. */
-internal class StringsException(message: String) : Exception(message)
+/** Every problem found in the sources, each naming the file (with line) and the key. */
+internal class StringsException(val errors: List<String>) : GradleException("Invalid string sources:\n${errors.joinToString("\n")}")
 
 /** CLDR plural categories, in the order generated `when` branches list them. */
 internal enum class PluralCategory {
@@ -68,8 +69,8 @@ private val SWIFT_RESERVED = setOf(
 
 /**
  * Parses and validates string sources in slang's layout:
- * - nested objects are groups; parameters follow [Interpolation]. Slang's linked translations (`@:key`, `@:{key}`)
- *   aren't supported and fail rather than show as text;
+ * - nested objects are groups; `${name}` is a parameter and every other character, `$` and `\` included, is text.
+ *   Slang's linked translations (`@:key`, `@:{key}`) aren't supported and fail rather than show as text;
  * - an object is a plural when it has any of the keys `zero`, `one`, `two`, `few`, `many`, or only `other`. An object
  *   holding `other` beside non-category keys is a group;
  * - keys and parameter names match [IDENTIFIER] and aren't Kotlin keywords, so they are Kotlin names as they stand and
@@ -81,8 +82,7 @@ private val SWIFT_RESERVED = setOf(
  *   or change a key's shape or its parameters;
  * - a locale is a file `<tag>.i18n.json`; [TAG] is the language tags read: a 2-3 letter language, then subtags of 1-8
  *   letters or digits, `-` or `_` between them. Case is made canonical (`pt_br` is `pt-BR`); the subtags aren't checked
- *   against the registry;
- * - with a list of locales, only those files are read, and each must exist.
+ *   against the registry. No two files may be for one locale ([Cldr.lookupKey]).
  */
 internal object CatalogReader {
     private val CATEGORIES = PluralCategory.entries.associateBy { it.key }
@@ -101,17 +101,10 @@ internal object CatalogReader {
     /** Top-level keys that would clash with members of the generated accessor object. */
     private val RESERVED_TOP_LEVEL = setOf("locale")
 
-    /** Reads [sources] with [base] as the base locale; a non-empty [locales] names the tags to read, the rest are skipped. */
-    fun read(
-        sources: List<StringsSource>,
-        base: String,
-        locales: List<String> = emptyList(),
-        interpolation: Interpolation = Interpolation.BRACES,
-        swiftNames: Boolean = true,
-    ): Catalog {
-        val baseTag = canonicalTag(base) ?: throw StringsException("base locale \"$base\" is not $TAG_RULE")
-        val wanted = locales.map { canonicalTag(it) ?: throw StringsException("locale \"$it\" is not $TAG_RULE") }.toSet()
-        return Reading(baseTag, wanted, interpolation, swiftNames).read(sources)
+    /** Reads [sources] with [base] as the base locale. */
+    fun read(sources: List<StringsSource>, base: String, swiftNames: Boolean = true): Catalog {
+        val baseTag = canonicalTag(base) ?: throw StringsException(listOf("base locale \"$base\" is not $TAG_RULE"))
+        return Reading(baseTag, swiftNames).read(sources)
     }
 
     /** Canonical BCP 47 case (`zh-Hant`, `pt-BR`, `es-419`), or null if [raw] isn't a language tag. */
@@ -127,13 +120,7 @@ internal object CatalogReader {
         }.joinToString("-")
     }
 
-    /** [wanted]: the tags to read, the base among them; empty reads every file. */
-    private class Reading(
-        private val baseTag: String,
-        private val wanted: Set<String>,
-        private val interpolation: Interpolation,
-        private val swiftNames: Boolean,
-    ) {
+    private class Reading(private val baseTag: String, private val swiftNames: Boolean) {
         private val errors = mutableListOf<String>()
         private val baseFile = "$baseTag$SOURCE_SUFFIX"
 
@@ -145,10 +132,9 @@ internal object CatalogReader {
                     errors += "${source.name}: file name must be <language tag>$SOURCE_SUFFIX, with $TAG_RULE"
                     continue
                 }
-                if (wanted.isNotEmpty() && tag != baseTag && tag !in wanted) continue
-                val earlier = parsed[tag]
+                val earlier = parsed.entries.firstOrNull { Cldr.lookupKey(it.key) == Cldr.lookupKey(tag) }
                 if (earlier != null) {
-                    errors += "${source.name}: locale $tag is already defined by ${earlier.first.name}"
+                    errors += "${source.name}: locale $tag is already defined by ${earlier.value.first.name}"
                     continue
                 }
                 val json = try {
@@ -167,26 +153,21 @@ internal object CatalogReader {
                 parsed[tag] = source to json
             }
 
-            for (tag in wanted - parsed.keys - baseTag) {
-                if (sources.none { canonicalTag(it.fileName.removeSuffix(SOURCE_SUFFIX)) == tag }) {
-                    errors += "no $tag$SOURCE_SUFFIX among ${sources.map { it.name }}: the locale is listed"
-                }
-            }
             val (baseSource, baseJson) = parsed[baseTag] ?: run {
-                if (sources.none { it.fileName == baseFile }) {
+                if (sources.none { canonicalTag(it.fileName.removeSuffix(SOURCE_SUFFIX)) == baseTag }) {
                     errors += "no $baseFile among ${sources.map { it.name }}: $baseTag is the base locale and defines every string"
                 }
-                throw StringsException(errors.joinToString("\n"))
+                throw StringsException(errors)
             }
             val fileErrors = errors.size
             val base = Locale(baseTag, baseSource.name, baseGroup(baseSource.name, baseJson, path = ""))
             // Translations are checked against a valid base shape only; otherwise every base error would echo.
-            if (errors.size > fileErrors) throw StringsException(errors.joinToString("\n"))
+            if (errors.size > fileErrors) throw StringsException(errors)
             val translations = parsed.filterKeys { it != baseTag }.toSortedMap().map { (tag, value) ->
                 val (source, json) = value
                 Locale(tag, source.name, translatedGroup(source.name, json, base.root, path = ""))
             }
-            if (errors.isNotEmpty()) throw StringsException(errors.joinToString("\n"))
+            if (errors.isNotEmpty()) throw StringsException(errors)
             return Catalog(listOf(base) + translations, swiftNames)
         }
 
@@ -279,53 +260,25 @@ internal object CatalogReader {
                 errors += "$where: linked translation \"${it.value}…\" isn't supported: write the text out"
                 return Template(emptyList())
             }
-            val dart = interpolation == Interpolation.DART
             val parts = mutableListOf<Template.Part>()
-            val literal = StringBuilder()
-            fun param(name: String?, shown: String): Boolean {
-                if (name == null || !IDENTIFIER.matches(name) || name in KEYWORDS) {
-                    val syntax = if (dart) "\${name} or \$name" else "\${name}"
-                    errors += "$where: malformed parameter \"$shown\": use $syntax with a name matching ${IDENTIFIER.pattern}, not a Kotlin keyword"
-                    return false
-                }
-                if (literal.isNotEmpty()) parts += Template.Part.Literal(literal.toString()).also { literal.clear() }
-                parts += Template.Part.Param(name)
-                return true
-            }
             var i = 0
-            while (i < text.length) {
-                val next = text.getOrNull(i + 1)
-                when {
-                    dart && text[i] == '\\' -> {
-                        if (next != '$') {
-                            errors += "$where: a backslash may only escape \$ (\\\$ is a literal \$); slang reads any other as a Dart string escape"
-                            return Template(emptyList())
-                        }
-                        literal.append('$')
-                        i += 2
-                    }
-                    text[i] == '$' && next == '{' -> {
-                        val end = text.indexOf('}', i + 2)
-                        val shown = if (end < 0) text.substring(i) else text.substring(i, end + 1)
-                        if (!param(if (end < 0) null else text.substring(i + 2, end), shown)) return Template(emptyList())
-                        i = end + 1
-                    }
-                    dart && text[i] == '$' && next != null && next.isWordChar() -> {
-                        var end = i + 1
-                        while (end < text.length && text[end].isWordChar()) end++
-                        val name = text.substring(i + 1, end)
-                        if (!param(name, "\$$name")) return Template(emptyList())
-                        i = end
-                    }
-                    else -> literal.append(text[i++])
+            while (true) {
+                val start = text.indexOf("\${", i)
+                if (start < 0) break
+                val end = text.indexOf('}', start)
+                val name = if (end < 0) "" else text.substring(start + 2, end)
+                if (!IDENTIFIER.matches(name) || name in KEYWORDS) {
+                    val shown = if (end < 0) text.substring(start) else text.substring(start, end + 1)
+                    errors += "$where: malformed parameter \"$shown\": use \${name} with a name matching ${IDENTIFIER.pattern}, not a Kotlin keyword"
+                    return Template(emptyList())
                 }
+                if (start > i) parts += Template.Part.Literal(text.substring(i, start))
+                parts += Template.Part.Param(name)
+                i = end + 1
             }
-            if (literal.isNotEmpty()) parts += Template.Part.Literal(literal.toString())
+            if (i < text.length) parts += Template.Part.Literal(text.substring(i))
             return Template(parts)
         }
-
-        /** A character of a `$name` parameter: what Dart's `\w` matches. */
-        private fun Char.isWordChar() = this in 'a'..'z' || this in 'A'..'Z' || this in '0'..'9' || this == '_'
 
         private fun checkParams(where: String, translated: List<String>, original: List<String>) {
             if (translated.toSet() != original.toSet()) {
