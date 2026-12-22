@@ -1,7 +1,9 @@
 package dev.edde746.desktop.discord
 
+import dev.edde746.desktop.LastError
 import dev.edde746.desktop.bind
 import dev.edde746.desktop.int
+import dev.edde746.desktop.wide
 import org.junit.Assume.assumeTrue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -13,10 +15,7 @@ import kotlinx.serialization.json.putJsonObject
 import java.io.IOException
 import java.lang.foreign.Arena
 import java.lang.foreign.FunctionDescriptor
-import java.lang.foreign.Linker
-import java.lang.foreign.MemoryLayout.PathElement.groupElement
 import java.lang.foreign.MemorySegment
-import java.lang.foreign.StructLayout
 import java.lang.foreign.SymbolLookup
 import java.lang.foreign.ValueLayout.ADDRESS
 import java.lang.foreign.ValueLayout.JAVA_BYTE
@@ -277,7 +276,7 @@ class DiscordIpcTest {
 
         override fun close() {
             closed.countDown()
-            if (failClose) throw IllegalStateException("the app's pipe")
+            if (failClose) throw IOException("the pipe")
         }
     }
 
@@ -425,12 +424,12 @@ class DiscordIpcTest {
     private class PipeServer : AutoCloseable {
         val name = "\\\\.\\pipe\\desktop-test-discord-${System.nanoTime()}"
         private val arena = Arena.ofShared()
-        private val state = arena.allocate(CAPTURE_STATE)
+        private val state = LastError.allocate(arena)
         private val count = arena.allocate(JAVA_INT)
         private val buffer = arena.allocate(4096)
         private val reader = DiscordFrameReader()
         private val handle = createNamedPipeW.invokeWithArguments(
-            arena.allocateFrom(name, Charsets.UTF_16LE), PIPE_ACCESS_DUPLEX, 0, 1, 4096, 4096, 0, MemorySegment.NULL,
+            arena.wide(name), PIPE_ACCESS_DUPLEX, 0, 1, 4096, 4096, 0, MemorySegment.NULL,
         ) as MemorySegment
         private var connected = false
 
@@ -442,7 +441,7 @@ class DiscordIpcTest {
         private fun connect() {
             if (connected) return
             if (connectNamedPipe.int(state, handle, MemorySegment.NULL) == 0) {
-                val error = state.get(JAVA_INT, LAST_ERROR)
+                val error = LastError.of(state)
                 check(error == ERROR_PIPE_CONNECTED) { "ConnectNamedPipe failed: error $error" }
             }
             connected = true
@@ -476,16 +475,13 @@ class DiscordIpcTest {
             const val PIPE_ACCESS_DUPLEX = 3
             const val ERROR_PIPE_CONNECTED = 535
             val kernel32: SymbolLookup = SymbolLookup.libraryLookup("kernel32", Arena.global())
-            val lastError: Linker.Option = Linker.Option.captureCallState("GetLastError")
-            val CAPTURE_STATE: StructLayout = Linker.Option.captureStateLayout()
-            val LAST_ERROR = CAPTURE_STATE.byteOffset(groupElement("GetLastError"))
             val createNamedPipeW: MethodHandle = kernel32.bind(
                 "CreateNamedPipeW",
                 FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS),
             )
-            val connectNamedPipe: MethodHandle = kernel32.bind("ConnectNamedPipe", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS), lastError)
-            val readFile: MethodHandle = kernel32.bind("ReadFile", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS), lastError)
-            val writeFile: MethodHandle = kernel32.bind("WriteFile", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS), lastError)
+            val connectNamedPipe: MethodHandle = kernel32.bind("ConnectNamedPipe", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS), LastError.capture)
+            val readFile: MethodHandle = kernel32.bind("ReadFile", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS), LastError.capture)
+            val writeFile: MethodHandle = kernel32.bind("WriteFile", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS), LastError.capture)
             val closeHandle: MethodHandle = kernel32.bind("CloseHandle", FunctionDescriptor.of(JAVA_INT, ADDRESS))
         }
     }

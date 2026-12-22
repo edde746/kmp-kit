@@ -1,12 +1,12 @@
 package dev.edde746.desktop.discord
 
+import dev.edde746.desktop.LastError
 import dev.edde746.desktop.bind
 import dev.edde746.desktop.int
+import dev.edde746.desktop.wide
 import java.io.IOException
 import java.lang.foreign.Arena
 import java.lang.foreign.FunctionDescriptor
-import java.lang.foreign.Linker
-import java.lang.foreign.MemoryLayout.PathElement.groupElement
 import java.lang.foreign.MemorySegment
 import java.lang.foreign.SymbolLookup
 import java.lang.foreign.ValueLayout.ADDRESS
@@ -17,7 +17,6 @@ import java.net.UnixDomainSocketAddress
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.channels.SocketChannel
-import kotlin.text.Charsets.UTF_16LE
 
 /**
  * One frame of Discord's local RPC, as Discord's own clients speak it to the Discord app on the same computer: a
@@ -84,16 +83,13 @@ internal class DiscordFrameReader {
     }
 }
 
-/**
- * One connection to Discord's IPC, whose calls never wait for Discord to read or write: what [DiscordPresence] opens
- * (this computer's Discord by default; an app's own endpoint, such as a test's fake Discord, otherwise).
- */
-public interface DiscordPipe : AutoCloseable {
+/** One connection to Discord's IPC, whose calls never wait long for Discord to read or write. */
+internal interface DiscordPipe : AutoCloseable {
     /** Sends all of [bytes]; throws [IOException] once Discord is gone. */
-    public fun write(bytes: ByteArray)
+    fun write(bytes: ByteArray)
 
     /** Reads what has arrived into [into]: how many bytes, 0 when nothing has; throws [IOException] once Discord is gone. */
-    public fun read(into: ByteArray): Int
+    fun read(into: ByteArray): Int
 
     override fun close()
 }
@@ -142,7 +138,7 @@ internal class WindowsDiscordPipe private constructor(private val handle: Memory
     private val arena = Arena.ofShared()
     private val buffer = arena.allocate(PIPE_BUFFER_BYTES.toLong())
     private val count = arena.allocate(JAVA_INT)
-    private val state = arena.allocate(Kernel32.CAPTURE_STATE)
+    private val state = LastError.allocate(arena)
 
     override fun write(bytes: ByteArray) {
         var offset = 0
@@ -179,14 +175,14 @@ internal class WindowsDiscordPipe private constructor(private val handle: Memory
 
     /** A failed call means the pipe is broken: Discord has quit, or closed it. */
     private fun check(function: String, result: Int) {
-        if (result == 0) throw IOException("$function failed: error ${state.get(JAVA_INT, Kernel32.LAST_ERROR)}")
+        if (result == 0) throw IOException("$function failed: error ${LastError.of(state)}")
     }
 
     companion object {
         /** The pipe at [path], or null when Discord doesn't serve it (not running, or every instance taken). */
         fun open(path: String): WindowsDiscordPipe? = Arena.ofConfined().use { arena ->
             val handle = Kernel32.createFileW.invokeWithArguments(
-                arena.allocateFrom(path, UTF_16LE), GENERIC_READ or GENERIC_WRITE, 0, MemorySegment.NULL, OPEN_EXISTING, 0, MemorySegment.NULL,
+                arena.wide(path), GENERIC_READ or GENERIC_WRITE, 0, MemorySegment.NULL, OPEN_EXISTING, 0, MemorySegment.NULL,
             ) as MemorySegment
             if (handle.address() == INVALID_HANDLE_VALUE) return null
             val mode = arena.allocateFrom(JAVA_INT, PIPE_NOWAIT)
@@ -210,9 +206,6 @@ internal class WindowsDiscordPipe private constructor(private val handle: Memory
 /** kernel32's pipe functions, bound on first use (on Windows only). */
 private object Kernel32 {
     private val kernel32 = SymbolLookup.libraryLookup("kernel32", Arena.global())
-    private val lastError = Linker.Option.captureCallState("GetLastError")
-    val CAPTURE_STATE = Linker.Option.captureStateLayout()
-    val LAST_ERROR = CAPTURE_STATE.byteOffset(groupElement("GetLastError"))
 
     val createFileW: MethodHandle = kernel32.bind(
         "CreateFileW",
@@ -225,10 +218,10 @@ private object Kernel32 {
     val peekNamedPipe: MethodHandle = kernel32.bind(
         "PeekNamedPipe",
         FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS),
-        lastError,
+        LastError.capture,
     )
-    val readFile: MethodHandle = kernel32.bind("ReadFile", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS), lastError)
-    val writeFile: MethodHandle = kernel32.bind("WriteFile", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS), lastError)
+    val readFile: MethodHandle = kernel32.bind("ReadFile", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS), LastError.capture)
+    val writeFile: MethodHandle = kernel32.bind("WriteFile", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS), LastError.capture)
     val closeHandle: MethodHandle = kernel32.bind("CloseHandle", FunctionDescriptor.of(JAVA_INT, ADDRESS))
 }
 

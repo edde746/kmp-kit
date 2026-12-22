@@ -1,14 +1,16 @@
 package dev.edde746.desktop.secrets
 
+import dev.edde746.desktop.LastError
 import dev.edde746.desktop.bind
 import dev.edde746.desktop.int
+import dev.edde746.desktop.wide
+import dev.edde746.desktop.wideString
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.lang.foreign.Arena
 import java.lang.foreign.FunctionDescriptor
-import java.lang.foreign.Linker
 import java.lang.foreign.MemoryLayout
 import java.lang.foreign.MemoryLayout.PathElement.groupElement
 import java.lang.foreign.MemorySegment
@@ -40,10 +42,10 @@ import java.nio.charset.StandardCharsets.UTF_16LE
  */
 public class WindowsCredentialStore(private val targetPrefix: String, private val partKeyword: String = "Part") : SecretStore {
     override suspend fun get(key: String): ByteArray? = call { arena ->
-        val state = arena.allocate(CAPTURE_STATE)
+        val state = LastError.allocate(arena)
         val out = arena.allocate(ADDRESS)
         if (Api.credReadW.int(state, arena.wide(target(key)), CRED_TYPE_GENERIC, 0, out) == 0) {
-            val error = state.lastError()
+            val error = LastError.of(state)
             if (error == ERROR_NOT_FOUND) return@call null
             throw failure("CredReadW", error)
         }
@@ -75,20 +77,20 @@ public class WindowsCredentialStore(private val targetPrefix: String, private va
             credential.set(JAVA_INT, CREDENTIAL_PERSIST, CRED_PERSIST_LOCAL_MACHINE)
             credential.set(JAVA_INT, CREDENTIAL_ATTRIBUTE_COUNT, parts.size)
             credential.set(ADDRESS, CREDENTIAL_ATTRIBUTES, attributes)
-            val state = arena.allocate(CAPTURE_STATE)
-            if (Api.credWriteW.int(state, credential, 0) == 0) throw failure("CredWriteW", state.lastError())
+            val state = LastError.allocate(arena)
+            if (Api.credWriteW.int(state, credential, 0) == 0) throw failure("CredWriteW", LastError.of(state))
         }
     }
 
     override suspend fun delete(key: String): Unit = call { arena -> delete(arena, target(key)) }
 
     override suspend fun deleteAll(prefix: String): Unit = call { arena ->
-        val state = arena.allocate(CAPTURE_STATE)
+        val state = LastError.allocate(arena)
         val count = arena.allocate(JAVA_INT)
         val out = arena.allocate(ADDRESS)
-        // The filter, a target name prefix and `*`, ignores case: the exact prefix is checked below.
+        // Windows ignores the case of target names, in this filter (a prefix and `*`) and in every other call.
         if (Api.credEnumerateW.int(state, arena.wide(targetPrefix + prefix + "*"), 0, count, out) == 0) {
-            val error = state.lastError()
+            val error = LastError.of(state)
             if (error == ERROR_NOT_FOUND) return@call
             throw failure("CredEnumerateW", error)
         }
@@ -98,8 +100,8 @@ public class WindowsCredentialStore(private val targetPrefix: String, private va
             val array = credentials.reinterpret(size * ADDRESS.byteSize())
             (0 until size).mapNotNull { i ->
                 val credential = array.getAtIndex(ADDRESS, i.toLong()).reinterpret(CREDENTIAL.byteSize())
-                val target = credential.get(ADDRESS, CREDENTIAL_TARGET_NAME).reinterpret(Long.MAX_VALUE).getString(0, UTF_16LE)
-                target.takeIf { credential.get(JAVA_INT, CREDENTIAL_TYPE) == CRED_TYPE_GENERIC && it.startsWith(targetPrefix + prefix) }
+                val target = credential.get(ADDRESS, CREDENTIAL_TARGET_NAME).wideString()
+                target.takeIf { credential.get(JAVA_INT, CREDENTIAL_TYPE) == CRED_TYPE_GENERIC && it.startsWith(targetPrefix + prefix, ignoreCase = true) }
             }
         } finally {
             Api.credFree.invokeWithArguments(credentials)
@@ -108,9 +110,9 @@ public class WindowsCredentialStore(private val targetPrefix: String, private va
     }
 
     private fun delete(arena: Arena, target: String) {
-        val state = arena.allocate(CAPTURE_STATE)
+        val state = LastError.allocate(arena)
         if (Api.credDeleteW.int(state, arena.wide(target), CRED_TYPE_GENERIC, 0) == 0) {
-            val error = state.lastError()
+            val error = LastError.of(state)
             if (error != ERROR_NOT_FOUND) throw failure("CredDeleteW", error)
         }
     }
@@ -134,7 +136,7 @@ public class WindowsCredentialStore(private val targetPrefix: String, private va
         val parts = sortedMapOf<Int, ByteArray>()
         for (i in 0 until count) {
             val attribute = attributes.asSlice(i * ATTRIBUTE.byteSize(), ATTRIBUTE)
-            val keyword = attribute.get(ADDRESS, ATTRIBUTE_KEYWORD).reinterpret(Long.MAX_VALUE).getString(0, UTF_16LE)
+            val keyword = attribute.get(ADDRESS, ATTRIBUTE_KEYWORD).wideString()
             val index = keyword.removePrefix(partKeyword).takeIf { it != keyword }?.toIntOrNull() ?: continue
             val size = attribute.get(JAVA_INT, ATTRIBUTE_VALUE_SIZE)
             parts[index] = if (size == 0) ByteArray(0) else attribute.get(ADDRESS, ATTRIBUTE_VALUE).reinterpret(size.toLong()).toArray(JAVA_BYTE)
@@ -194,13 +196,6 @@ public class WindowsCredentialStore(private val targetPrefix: String, private va
         private val ATTRIBUTE_VALUE_SIZE = ATTRIBUTE.byteOffset(groupElement("ValueSize"))
         private val ATTRIBUTE_VALUE = ATTRIBUTE.byteOffset(groupElement("Value"))
 
-        private val CAPTURE_STATE: StructLayout = Linker.Option.captureStateLayout()
-        private val LAST_ERROR = CAPTURE_STATE.byteOffset(groupElement("GetLastError"))
-
-        private fun MemorySegment.lastError(): Int = get(JAVA_INT, LAST_ERROR)
-
-        private fun Arena.wide(text: String): MemorySegment = allocateFrom(text, UTF_16LE)
-
         private fun Arena.bytes(bytes: ByteArray): MemorySegment = allocate(bytes.size.toLong()).copyFrom(MemorySegment.ofArray(bytes))
 
         private fun failure(function: String, error: Int): IllegalStateException {
@@ -219,12 +214,11 @@ public class WindowsCredentialStore(private val targetPrefix: String, private va
     private object Api {
         private val advapi32 = SymbolLookup.libraryLookup("advapi32", Arena.global())
         private val kernel32 = SymbolLookup.libraryLookup("kernel32", Arena.global())
-        private val lastError = Linker.Option.captureCallState("GetLastError")
 
-        val credReadW: MethodHandle = advapi32.bind("CredReadW", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT, ADDRESS), lastError)
-        val credWriteW: MethodHandle = advapi32.bind("CredWriteW", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT), lastError)
-        val credDeleteW: MethodHandle = advapi32.bind("CredDeleteW", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT), lastError)
-        val credEnumerateW: MethodHandle = advapi32.bind("CredEnumerateW", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, ADDRESS), lastError)
+        val credReadW: MethodHandle = advapi32.bind("CredReadW", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT, ADDRESS), LastError.capture)
+        val credWriteW: MethodHandle = advapi32.bind("CredWriteW", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT), LastError.capture)
+        val credDeleteW: MethodHandle = advapi32.bind("CredDeleteW", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT), LastError.capture)
+        val credEnumerateW: MethodHandle = advapi32.bind("CredEnumerateW", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, ADDRESS), LastError.capture)
         val credFree: MethodHandle = advapi32.bind("CredFree", FunctionDescriptor.ofVoid(ADDRESS))
         private val formatMessageW = kernel32.bind(
             "FormatMessageW",

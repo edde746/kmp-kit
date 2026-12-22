@@ -1,18 +1,25 @@
 package dev.edde746.desktop.windows
 
 import dev.edde746.desktop.DesktopLog
+import dev.edde746.desktop.bind
 import dev.edde746.desktop.windows.DisplayChangeProcedure.Companion.PBT_APMRESUMEAUTOMATIC
+import dev.edde746.desktop.windows.DisplayChangeProcedure.Companion.PBT_APMRESUMESUSPEND
 import dev.edde746.desktop.windows.DisplayChangeProcedure.Companion.WM_DESTROY
 import dev.edde746.desktop.windows.DisplayChangeProcedure.Companion.WM_DISPLAYCHANGE
 import dev.edde746.desktop.windows.DisplayChangeProcedure.Companion.WM_POWERBROADCAST
+import org.junit.Assume.assumeTrue
 import java.lang.foreign.Arena
+import java.lang.foreign.FunctionDescriptor
 import java.lang.foreign.Linker
 import java.lang.foreign.MemorySegment
+import java.lang.foreign.SymbolLookup
+import java.lang.foreign.ValueLayout.ADDRESS
+import java.lang.foreign.ValueLayout.JAVA_INT
+import java.lang.foreign.ValueLayout.JAVA_LONG
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
 class WindowsDisplayChangesTest {
     private val throwingLog = DesktopLog { _, _, _, _ -> throw AssertionError("the app's log") }
@@ -52,31 +59,40 @@ class WindowsDisplayChangesTest {
         assertEquals(1, quits.get(), "WM_DESTROY ends the pump")
     }
 
+    /** Windows says twice that the system woke when the user woke it: the second message changes nothing. */
     @Test
-    fun aPumpThatFailedDestroysItsWindowBeforeTheClassGoes() {
-        val calls = mutableListOf<String>()
-        val released = tearDown(
-            windowLeft = true,
-            destroy = { calls += "destroy"; true },
-            unregister = { calls += "unregister"; true },
-            lastError = { 0 },
-            log = { _, _, _, _ -> },
-        )
-        assertEquals(listOf("destroy", "unregister"), calls)
-        assertTrue(released, "the window procedure may be freed")
+    fun aWakeByTheUserResumesOnce() {
+        val resumes = AtomicInteger()
+        val procedure = DisplayChangeProcedure({ resumes.incrementAndGet() }, {}, throwingLog, default = { _, _, _, _ -> 1L }, quit = {})
+        callNatively(procedure, WM_POWERBROADCAST, PBT_APMRESUMEAUTOMATIC)
+        callNatively(procedure, WM_POWERBROADCAST, PBT_APMRESUMESUSPEND)
+        assertEquals(1, resumes.get())
     }
 
+    /** Each instance hears what Windows sends its own window until it is closed, whatever becomes of the other. */
     @Test
-    fun aClassWindowsKeepsKeepsItsWindowProcedure() {
-        val logged = mutableListOf<String>()
-        val released = tearDown(
-            windowLeft = false,
-            destroy = { throw AssertionError("WM_QUIT came: the window is gone already") },
-            unregister = { false },
-            lastError = { 1412 },
-            log = { _, _, message, _ -> logged += message },
-        )
-        assertFalse(released, "the window procedure stays allocated while a class refers to it")
-        assertEquals(listOf("UnregisterClassW failed: error 1412"), logged)
+    fun everyInstanceHearsItsWindowUntilItCloses() {
+        assumeTrue("Windows", System.getProperty("os.name").startsWith("Windows"))
+        val heard = CopyOnWriteArrayList<String>()
+        val logged = CopyOnWriteArrayList<String>()
+        fun listener(name: String) = WindowsDisplayChanges({ heard += "$name resume" }, { heard += "$name change" }, { _, _, message, _ -> logged += message })
+        val first = listener("first")
+        val second = listener("second")
+        send(first, WM_DISPLAYCHANGE)
+        send(second, WM_POWERBROADCAST, PBT_APMRESUMEAUTOMATIC)
+        first.close()
+        first.close()
+        send(first, WM_DISPLAYCHANGE)
+        send(second, WM_DISPLAYCHANGE)
+        second.close()
+        assertEquals(listOf("first change", "second resume", "second change"), heard)
+        assertEquals(emptyList(), logged)
+    }
+
+    /** Sends [listener]'s window a message; its window procedure has handled it on return. */
+    private fun send(listener: WindowsDisplayChanges, msg: Int, wParam: Long = 0L) {
+        SymbolLookup.libraryLookup("user32", Arena.global())
+            .bind("SendMessageW", FunctionDescriptor.of(JAVA_LONG, ADDRESS, JAVA_INT, JAVA_LONG, JAVA_LONG))
+            .invokeWithArguments(listener.window, msg, wParam, 0L)
     }
 }

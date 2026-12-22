@@ -83,26 +83,15 @@ else LinuxMediaControls("org.example.app", "Example", artwork, raise = {}, dispa
 val awake: DisplayAwake = if (windows) WindowsDisplayAwake() else LinuxDisplayAwake("Example", "Playing a video")
 ```
 
-- **File dialogs** are the system's own. On Windows the common item dialog (`IFileOpenDialog`, `IFileSaveDialog`, COM
-  over FFM) runs on a thread of its own, owned by the window's HWND, which it disables while it shows; the window's
-  thread keeps pumping its messages. On Linux the desktop portal's file chooser (`org.freedesktop.portal.FileChooser`),
-  inside a Flatpak and outside it alike, parented to the window by its xdg-foreign handle (`zxdg_exporter_v2` on the
-  app's own Wayland connection, an event queue of its own, bound once per `FileDialogs`); a compositor without
-  xdg-foreign shows the dialog on its own. X11 isn't supported. One dialog at a time per window: another call while one
-  is open fails with `DialogAlreadyOpenException`. `close()` releases the exporter and ends the open dialog (cancelled
-  without waiting for it; its call, unless answered already, fails): every answer is handed to the answer executor by
-  the time `close` returns. The executor queues each task and returns, never blocking on a submission (as
-  `runOnUiThread` does), and runs what it is handed until then. The window stays taken until the dialog is gone. A
-  dialog with a type lists that type's files, of any case. A save dialog answers the file it asked before replacing,
-  exactly; whether the name gets the type's first extension is the system dialog's own: Windows' adds it to a name
-  typed without one, KDE's to a name that doesn't end with it (case-sensitively: `backup.JSON` becomes
-  `backup.JSON.json`) unless the user opts out, and GTK's (GNOME's) never adds one. On Windows a dialog without an
-  initial folder opens where the app last chose one, else in Documents; only a user with no Documents folder gets
-  Windows' own default.
+- **File dialogs** are the system's own: on Windows the common item dialog, owned by the window's HWND; on Linux the
+  desktop portal's file chooser, inside a Flatpak and outside it alike, parented to the window where the compositor
+  has xdg-foreign. X11 isn't supported. One dialog at a time per window: another call while one is open fails with
+  `DialogAlreadyOpenException`; an answer may open the next. `close()` ends the open dialog, and has handed every answer
+  to the answer executor when it returns. That executor queues each task without blocking, as `runOnUiThread` does.
+  Whether a saved file's name gets the type's extension is the system dialog's own choice (`chooseSaveFile`'s KDoc).
 - **Media controls** take the dispatcher of their commands; there is no default thread.
-- **`WindowsDisplayAwake`** sets the execution state on a thread of its own (the state is a thread's), as
-  `LinuxDisplayAwake` calls the bus on its own; both take calls from any thread. Should Windows refuse to drop the
-  request as the last holder lets go, that thread ends, which drops it.
+- **Secrets:** `LinuxSecretStore` falls back to a file only where the session has no Secret Service. A keyring that is
+  locked or doesn't answer fails the call, so a stored secret never reads as missing.
 
 ## Strings
 

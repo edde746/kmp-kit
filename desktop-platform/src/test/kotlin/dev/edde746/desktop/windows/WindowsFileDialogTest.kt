@@ -70,12 +70,13 @@ class WindowsFileDialogTest {
         assertEquals("$name.json", answer()?.name)
     }
 
+    /** However its path is spelled: with forward slashes, through a parent. */
     @Test
     fun theFolderPickerOpensAtTheInitialFolder() = OwnerWindow().use { owner ->
         val folder = Files.createTempDirectory("kit-dialog").toFile()
         try {
             val dialogs = dialogs(owner)
-            dialogs.chooseDirectory("Downloads", folder.path, answered, failed)
+            dialogs.chooseDirectory("Downloads", "${folder.path.replace('\\', '/')}/../${folder.name}", answered, failed)
             Win32.press(dialogs.shown(), IDOK)
             assertEquals(folder.canonicalFile, answer()?.canonicalFile)
         } finally {
