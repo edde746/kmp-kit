@@ -341,8 +341,9 @@ public class FocusLayerState internal constructor() {
 /**
  * The state of an overlay's [FocusLayer], remembered where the overlay is asked for: as it opens, the element that has
  * focus is its opener. Focus goes back there once [open] turns false or this leaves composition: at once, so an overlay
- * that slides away stays drawn without focus. Once the opener is gone focus goes to its screen's fallback
- * ([RestoreFocus]) or to the control nearest its place, else to the overlay still open, else to the screen on view.
+ * that slides away stays drawn without focus. Once the opener is gone focus goes to the control nearest its place on
+ * its screen, else to the screen's fallback ([RestoreFocus]), else to the overlay still open, else to the screen on
+ * view.
  *
  * A [modal] layer (a dialog, a sheet) owns focus while it is open: it takes focus as it opens, to [initialFocus] or its
  * first control, keeps the keys' moves inside, and takes focus back when its focused control leaves or the overlay over
@@ -431,6 +432,8 @@ internal class OpenerNode :
     private var anchor: ScreenAnchorNode? = null
 
     val screen: ScreenFocus? get() = anchor?.screen
+    val layer: FocusLayerState? get() = currentValueOf(LocalFocusLayer)
+    val isOpener: Boolean get() = host != null
 
     /** The lazy list item the control is in: its row. */
     private var item: PinnableContainer? = null
@@ -490,7 +493,7 @@ internal class OpenerNode :
         this.host = null
     }
 
-    fun currentPlace(): ControlPlace? = if (isAttached) ControlPlace(screen, item, requireLayoutCoordinates().boundsInRoot()) else null
+    fun currentPlace(): ControlPlace? = if (isAttached) ControlPlace(screen, layer, item, requireLayoutCoordinates().boundsInRoot()) else null
 
     /** Focus to the control; false once it has left, or while it is disabled. */
     fun takeFocus(): Boolean = isAttached && requestFocus()
@@ -506,17 +509,24 @@ internal class OpenerNode :
     }
 }
 
-/** A control's screen, lazy list item (its row) and bounds in the root (pixels). */
-internal class ControlPlace(private val screen: ScreenFocus?, private val item: PinnableContainer?, private val bounds: Rect) {
+/** A control's screen, overlay, lazy list item (its row) and bounds in the root (pixels). */
+internal class ControlPlace(
+    private val screen: ScreenFocus?,
+    private val layer: FocusLayerState?,
+    private val item: PinnableContainer?,
+    private val bounds: Rect,
+) {
     /**
-     * Focus to the control nearest this place on its screen, one in the same row first: what replaced the control can
-     * move the row too.
+     * Focus to the opener nearest this place on its screen and in its overlay, one in the same row first: what replaced
+     * the control can move the row too.
      */
     fun nearest(): OpenerNode? {
         val anchor = screen?.anchor ?: return null
         val candidates = ArrayList<Pair<OpenerNode, Float>>()
         anchor.traverseDescendants(OpenerKey) { node ->
-            if (node is OpenerNode && node.screen === screen) node.distanceTo(bounds)?.let { candidates += node to it }
+            if (node is OpenerNode && node.isOpener && node.screen === screen && node.layer === layer) {
+                node.distanceTo(bounds)?.let { candidates += node to it }
+            }
             TraverseDescendantsAction.ContinueTraversal
         }
         candidates.sortWith(compareBy({ (node, _) -> !node.isIn(item) }, { (_, distance) -> distance }))
@@ -536,8 +546,8 @@ public class FocusPlace internal constructor(
     private val place = control?.currentPlace()
 
     /**
-     * Gives focus back as an overlay that closes does: to the element, else, once it is gone, to its screen's fallback
-     * or the control nearest its place, else to the screen on view.
+     * Gives focus back as an overlay that closes does: to the element, else, once it is gone, to the control nearest
+     * its place, else to its screen's fallback, else to the screen on view.
      */
     public fun returnFocus() {
         host.giveBack(this, leave = true)
@@ -557,11 +567,14 @@ public class FocusPlace internal constructor(
         return true
     }
 
-    /** Focus to the element, else to its [memory]'s fallback, else to the control nearest its place. */
+    /**
+     * Focus to the element, else to the control nearest its place (for a card taken out of its row, the one that slid
+     * there), else to its [memory]'s fallback.
+     */
     internal fun restore(): Boolean {
         if (closedOver) return layer?.opener?.restore() == true
-        if (exact() || memory?.fallback?.let(memory::place) == true) return true
-        host.returned = place?.nearest() ?: return false
+        if (exact()) return true
+        host.returned = place?.nearest() ?: return memory?.fallback?.let(memory::place) == true
         return true
     }
 }
