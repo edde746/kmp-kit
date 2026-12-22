@@ -61,8 +61,10 @@ internal object FileChooserPortal {
 
     /**
      * The save dialog over [parentWindow], titled [title], [fileName] proposed, listing [type]'s files when given. The
-     * file to write, exactly as the user named it (the document portal shares that name only), or null when the user
-     * cancelled or [cancelled] completed first. Needs dbus-java, as [open].
+     * file to write exactly as the dialog answered it (the one it asked about replacing; the document portal shares that
+     * name only), or null when the user cancelled or [cancelled] completed first. Whether the name gets an extension is
+     * the desktop's dialog's to decide ([filterOptions]); GTK's (GNOME's portal, the GTK portal) never adds one. Needs
+     * dbus-java, as [open].
      * @throws IOException when there's no session bus, no portal on it, or the portal failed or never answered.
      */
     fun save(parentWindow: String, title: String, fileName: String, type: FileType?, cancelled: CompletableFuture<Unit>): File? =
@@ -74,24 +76,32 @@ internal object FileChooserPortal {
 
     /**
      * A [type] as the dialog's filter, the one in `filters` and the `current_filter` (`(sa(us))`: a name and its glob
-     * patterns, kind 0, one per extension); none without a type.
+     * patterns, kind 0); none without a type. Each extension is two globs: as the caller spells it, then of any case, as
+     * the portal's spec suggests (its globs tell case apart: `json` is `*.json`, then `*.[jJ][sS][oO][nN]`), so a file
+     * of any case is listed. KDE's save dialog takes the extension it adds from the first glob without `[` (its portal
+     * before Plasma 6.4 hands it the filter's globs as they are), so that is the type's first extension as spelled.
+     * KDE adds it, case-sensitively, to a name that doesn't end with it (`backup.JSON` becomes `backup.JSON.json`,
+     * `my.backup` becomes `my.backup.json`) unless a file has the typed name already, the name ends with a dot or the user
+     * turned "Automatically select filename extension" off; it then asks before replacing the file it names.
      */
     private fun filterOptions(type: FileType?): Map<String, Variant<*>> {
         if (type == null) return emptyMap()
-        val filter = PortalFilter(type.description, type.extensions.map { PortalPattern(UInt32(0), "*.${anyCase(it)}") })
+        val patterns = type.extensions.flatMap { listOf(glob(it, anyCase = false), glob(it, anyCase = true)).distinct() }
+        val filter = PortalFilter(type.description, patterns.map { PortalPattern(UInt32(0), it) })
         return mapOf("filters" to Variant(listOf(filter), "a(sa(us))"), "current_filter" to Variant(filter, "(sa(us))"))
     }
 
     /**
-     * [extension] as a glob of any case, as the portal's spec suggests (its globs tell case apart): `json` is
-     * `[jJ][sS][oO][nN]`. A character without case stays as it is, and a glob's own (`*`, `?`, `[`) matches itself.
+     * The glob of files with [extension]: as spelled, or of any case (`json` is `*.[jJ][sS][oO][nN]`). A character
+     * without case stays as it is, and a glob's own (`*`, `?`, `[`) matches itself.
      */
-    private fun anyCase(extension: String): String = buildString {
+    private fun glob(extension: String, anyCase: Boolean): String = buildString {
+        append("*.")
         for (c in extension) {
             val lower = c.lowercaseChar()
             val upper = c.uppercaseChar()
             when {
-                lower != upper -> append('[').append(lower).append(upper).append(']')
+                anyCase && lower != upper -> append('[').append(lower).append(upper).append(']')
                 c in "*?[" -> append('[').append(c).append(']')
                 else -> append(c)
             }

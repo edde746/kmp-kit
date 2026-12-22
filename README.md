@@ -4,10 +4,10 @@ Kotlin libraries for media apps on Android, the desktop JVM and Apple platforms,
 
 | Library | Coordinates | What it is |
 |---|---|---|
-| `desktop-platform/` | `dev.edde746:desktop-platform:0.4.1` | Windows and Linux (Wayland) system services for JVM desktop apps, over the JDK's FFM API and D-Bus, on a window's native handles and without AWT: media controls (SMTC, MPRIS), secret stores, keeping the display awake, display changes, single instance, Discord IPC and presence, file dialogs ([below](#desktop-platform)) |
-| `trackers/` | `dev.edde746:trackers:0.4.1` | Trakt, Simkl, MyAnimeList, AniList and MDBList API clients for Kotlin Multiplatform (Android, JVM, iOS, macOS, tvOS); setup in [trackers/README.md](trackers/README.md) |
-| `compose-focus/` | `dev.edde746:compose-focus:0.4.1` | D-pad, remote and keyboard focus for Compose Multiplatform on Android and the desktop JVM; setup in [compose-focus/README.md](compose-focus/README.md) |
-| `strings-gradle-plugin/` | plugin `dev.edde746.strings` `0.4.1` (`dev.edde746:strings-gradle-plugin:0.4.1`) | Gradle plugin that generates Kotlin string accessors, with CLDR plural rules, from `<locale>.i18n.json` files ([below](#strings)) |
+| `desktop-platform/` | `dev.edde746:desktop-platform:0.4.2` | Windows and Linux (Wayland) system services for JVM desktop apps, over the JDK's FFM API and D-Bus, on a window's native handles and without AWT: media controls (SMTC, MPRIS), secret stores, keeping the display awake, display changes, single instance, Discord IPC and presence, file dialogs ([below](#desktop-platform)) |
+| `trackers/` | `dev.edde746:trackers:0.4.2` | Trakt, Simkl, MyAnimeList, AniList and MDBList API clients for Kotlin Multiplatform (Android, JVM, iOS, macOS, tvOS); setup in [trackers/README.md](trackers/README.md) |
+| `compose-focus/` | `dev.edde746:compose-focus:0.4.2` | D-pad, remote and keyboard focus for Compose Multiplatform on Android and the desktop JVM; setup in [compose-focus/README.md](compose-focus/README.md) |
+| `strings-gradle-plugin/` | plugin `dev.edde746.strings` `0.4.2` (`dev.edde746:strings-gradle-plugin:0.4.2`) | Gradle plugin that generates Kotlin string accessors, with CLDR plural rules, from `<locale>.i18n.json` files ([below](#strings)) |
 
 The coordinates resolve from the Maven repository https://maven.edde746.dev/ ([edde746/maven](https://github.com/edde746/maven)).
 
@@ -30,7 +30,7 @@ The coordinates resolve from the Maven repository https://maven.edde746.dev/ ([e
   controls (MPRIS), the screen saver inhibition and the file chooser portal need dbus-java 5.2: depend on the library's
   `linux` feature, which brings `dbus-java-core` and
   `dbus-java-transport-native-unixsocket` (the POM lists both as optional):
-  `implementation("dev.edde746:desktop-platform:0.4.1") { capabilities { requireCapability("dev.edde746:desktop-platform-linux") } }`.
+  `implementation("dev.edde746:desktop-platform:0.4.2") { capabilities { requireCapability("dev.edde746:desktop-platform-linux") } }`.
   A Windows-only build depends on it plainly and ships without dbus-java; the Linux classes' constructors name what is
   missing.
 - **Maven or other non-Gradle JVM builds** don't read Gradle's module metadata, so they name the JVM artifact of a
@@ -54,7 +54,7 @@ dependencyResolutionManagement {
 
 // build.gradle.kts
 dependencies {
-    implementation("dev.edde746:trackers:0.4.1")
+    implementation("dev.edde746:trackers:0.4.2")
 }
 ```
 
@@ -93,9 +93,12 @@ val awake: DisplayAwake = if (windows) WindowsDisplayAwake() else LinuxDisplayAw
   without waiting for it; its call, unless answered already, fails): every answer is handed to the answer executor by
   the time `close` returns. The executor queues each task and returns, never blocking on a submission (as
   `runOnUiThread` does), and runs what it is handed until then. The window stays taken until the dialog is gone. A
-  dialog with a type lists that type's files; Windows gives a save dialog's name typed without an extension the
-  type's first. On Windows a dialog without an initial folder opens where the app last chose one, else in Documents;
-  only a user with no Documents folder gets Windows' own default.
+  dialog with a type lists that type's files, of any case. A save dialog answers the file it asked before replacing,
+  exactly; whether the name gets the type's first extension is the system dialog's own: Windows' adds it to a name
+  typed without one, KDE's to a name that doesn't end with it (case-sensitively: `backup.JSON` becomes
+  `backup.JSON.json`) unless the user opts out, and GTK's (GNOME's) never adds one. On Windows a dialog without an
+  initial folder opens where the app last chose one, else in Documents; only a user with no Documents folder gets
+  Windows' own default.
 - **Media controls** take the dispatcher of their commands; there is no default thread.
 - **`WindowsDisplayAwake`** sets the execution state on a thread of its own (the state is a thread's), as
   `LinuxDisplayAwake` calls the bus on its own; both take calls from any thread. Should Windows refuse to drop the
@@ -129,7 +132,7 @@ pluginManagement {
 // build.gradle.kts of a Kotlin Multiplatform, Kotlin JVM or Android module
 plugins {
     kotlin("multiplatform") version "2.4.21"
-    id("dev.edde746.strings") version "0.4.1"
+    id("dev.edde746.strings") version "0.4.2"
 }
 
 strings {
