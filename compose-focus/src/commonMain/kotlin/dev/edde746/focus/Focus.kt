@@ -418,11 +418,11 @@ public class FocusMemory internal constructor(initial: String?) {
 
 /**
  * A screen's [FocusMemory]. While it is composed an overlay opened from one of its elements gives focus back to exactly
- * that element when it closes, or to its fallback once the element is gone (a menu's action removed it: a card taken
- * out of its row; [FocusHost.closed]), and focus that drops on its screen goes back through it ([ScreenFocus]): from
- * the moment it is composed on a screen whose memory is not yet known, so focus that drops as the screen comes back
- * (the screen it opened leaving with the focused element) goes to the element it remembers, not to the screen's first
- * element.
+ * that element when it closes, or to the control nearest its place once the element is gone (a menu's action removed it:
+ * a card taken out of its row; [FocusHost.closed]), and focus that drops on its screen goes back through it
+ * ([ScreenFocus]): from the moment it is composed on a screen whose memory is not yet known, so focus that drops as the
+ * screen comes back (the screen it opened leaving with the focused element) goes to the element it remembers, not to the
+ * screen's first element.
  */
 @Composable
 public fun rememberFocusMemory(): FocusMemory {
@@ -496,10 +496,11 @@ private class FocusKeyNode(
  * alone, as Android focuses nothing while the user touches the screen (clickable elements can't take it then, and the
  * fallback would, raising the keyboard over a search's results). A screen whose [fallback] can sit off screen gives
  * none in touch mode until it is on screen whole (a grid's first card): focus taken after a click or a tap never
- * scrolls the page. An overlay closing over an element that is gone gives focus to [fallback] too. On the desktop,
- * where an arrow key reaches nothing while nothing has focus (Compose moves focus with Tab only), a screen coming back
- * after a click with nothing in the app focused holds focus itself, unseen ([ScreenFocus]): the first arrow key
- * takes it to the remembered element, as Android's first key out of touch mode does.
+ * scrolls the page. An overlay closing over an element that is gone gives focus to [fallback] too, once no control of
+ * the screen is on view. On the desktop, where an arrow key reaches nothing while nothing has focus (Compose moves
+ * focus with Tab only), a screen coming back after a click with nothing in the app focused holds focus itself, unseen
+ * ([ScreenFocus]): the first arrow key takes it to the remembered element, as Android's first key out of touch mode
+ * does.
  *
  * Once the input leaves touch mode (Android's first key after a touch, which puts focus on the window's first element,
  * the navigation; a desktop key after a click) with nothing of the screen focused, focus comes to the screen as it

@@ -217,8 +217,8 @@ public class FocusHost(
 
     /**
      * [closed]'s second half. Focus that is in no screen (the [holder] kept it, or the overlay had let it go as it slid
-     * away and nothing took it) goes to the opener, else (gone) to its screen's place for it or the control nearest its
-     * place, else to the screen on view ([home]); focus something took meanwhile (the next screen) stays. While an
+     * away and nothing took it) goes to the opener, else (gone) to the control nearest its place, else to its screen's
+     * fallback, else to the screen on view ([home]); focus something took meanwhile (the next screen) stays. While an
      * overlay is still open ([overlayOpen]) focus goes back to an opener in it, but only from the [holder]: one that
      * closed without focus (`held` false) while the holder hasn't it gets none, and focus stays where it is, wherever the
      * app or the platform put it. [contentFocused]: focus is in the content ([FocusHostBox]).
@@ -539,13 +539,12 @@ public class FocusOpener internal constructor(
     }
 
     /**
-     * Focus to the element, else, once it is gone, to the place its screen keeps for that ([FocusMemory]'s fallback: a
-     * grid's first card), else to the control nearest its place ([ControlPlace.nearest]); false when none takes it.
+     * Focus to the element, else, once it is gone, to the control nearest its place ([ControlPlace.nearest]: a card taken
+     * out of its row, the one that slid there), else to its [memory]'s fallback; false when none takes it.
      */
     internal fun restore(host: FocusHost): Boolean {
         if (exact(host)) return true
-        if (memory?.fallback?.let(memory::place) == true) return true
-        host.returned = place?.nearest() ?: return false
+        host.returned = place?.nearest() ?: return memory?.fallback?.let(memory::place) == true
         return true
     }
 }
