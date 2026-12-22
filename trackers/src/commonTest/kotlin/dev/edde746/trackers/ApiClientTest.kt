@@ -138,7 +138,6 @@ class ApiClientTest {
 
         val client = simkl.client(credentials)
         assertEquals(60, assertFailsWith<TrackerException.RateLimited> { client.get("/sync/all-items/all/plantowatch") }.retryAfterSeconds)
-        assertFailsWith<TrackerException.RateLimited> { client.record("/movies/53536") }
         assertFailsWith<TrackerException.RateLimited> { client.post("/sync/add-to-list", ApiBody.json(JsonObject(emptyMap()))) }
         assertEquals(1, service.requests.size, "held requests never reach Simkl")
 

@@ -1,17 +1,20 @@
 package dev.edde746.trackers
 
 import dev.edde746.trackers.anilist.AnilistProvider
+import dev.edde746.trackers.catalog.TrackerCatalogSource
 import dev.edde746.trackers.client.TrackerHttp
 import dev.edde746.trackers.mal.MalProvider
 import dev.edde746.trackers.mdblist.MdblistProvider
+import dev.edde746.trackers.ratings.TrackerRatingsSource
 import dev.edde746.trackers.simkl.SimklProvider
 import dev.edde746.trackers.trakt.TraktProvider
 import io.ktor.client.HttpClient
 
 /**
- * One tracker service's implementation. Each service package provides one ([trackerProvider]). Every provider also
- * has a read side ([dev.edde746.trackers.catalog.TrackerCatalogProvider]) and publishes scores
- * ([dev.edde746.trackers.ratings.TrackerRatingsProvider]).
+ * One tracker service's implementation; each service package provides one ([trackerProvider]).
+ *
+ * What it makes for an account ([tracker], [catalog], [ratings]) is a new instance per connection, and refuses another
+ * service's account with [IllegalArgumentException].
  */
 public interface TrackerProvider {
     public val service: TrackerService
@@ -21,12 +24,17 @@ public interface TrackerProvider {
     /** `null` when the service's tokens don't refresh (AniList's last a year, then the user signs in again). */
     public val refresher: TokenRefresher?
 
-    /**
-     * The write side of the account behind [credentials]. A new instance per connection (see [Tracker]).
-     *
-     * @throws IllegalArgumentException when [credentials] are another service's account.
-     */
+    /** The write side of the account behind [credentials]. */
     public fun tracker(credentials: TrackerCredentials): Tracker
+
+    /**
+     * The lists the account behind [credentials] reads; every service's source also implements
+     * [dev.edde746.trackers.catalog.TrackerWatchlist].
+     */
+    public fun catalog(credentials: TrackerCredentials): TrackerCatalogSource
+
+    /** The public scores, read as the account behind [credentials]. */
+    public fun ratings(credentials: TrackerCredentials): TrackerRatingsSource
 
     /** Revokes [session] at the service on disconnect, where it can be. Best effort: failures are logged, never thrown. */
     public suspend fun revoke(session: TrackerSession)
@@ -39,13 +47,7 @@ public interface TrackerProvider {
 }
 
 /** How the app names itself to the services: Simkl's `app-name` and `app-version`, and the default user agent. */
-public class TrackerApp(public val name: String, public val version: String) {
-    override fun equals(other: Any?): Boolean = other is TrackerApp && name == other.name && version == other.version
-
-    override fun hashCode(): Int = name.hashCode() * 31 + version.hashCode()
-
-    override fun toString(): String = "TrackerApp(name=$name, version=$version)"
-}
+public data class TrackerApp(public val name: String, public val version: String)
 
 /**
  * What every provider shares: the app's Ktor [http] client (its engine, TLS and proxy; the library never closes it),
@@ -74,7 +76,7 @@ public class TrackerSetup(
  * service but AniList, which takes none. Trakt's client secret and Simkl's legacy registration go to the providers'
  * own constructors.
  *
- * @throws IllegalArgumentException when [clientId] is missing for a service that needs one, or [service] is unknown.
+ * @throws IllegalArgumentException when [clientId] is missing for a service that needs one.
  */
 public fun trackerProvider(setup: TrackerSetup, service: TrackerService, clientId: String? = null): TrackerProvider {
     fun id(): String = requireNotNull(clientId?.takeIf { it.isNotBlank() }) { "${service.id} needs a client id" }
@@ -84,6 +86,5 @@ public fun trackerProvider(setup: TrackerSetup, service: TrackerService, clientI
         TrackerService.MDBLIST -> MdblistProvider(setup, id())
         TrackerService.MYANIMELIST -> MalProvider(setup, id())
         TrackerService.ANILIST -> AnilistProvider(setup)
-        else -> throw IllegalArgumentException("no provider for ${service.id}")
     }
 }

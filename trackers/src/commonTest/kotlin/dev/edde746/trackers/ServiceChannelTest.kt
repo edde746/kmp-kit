@@ -1,5 +1,6 @@
 package dev.edde746.trackers
 
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -117,14 +118,12 @@ class ServiceChannelTest {
         assertEquals(listOf("trakt: write failed unexpectedly (IllegalStateException)"), lines)
     }
 
+    /** A write cancelled by something of its own (a job it awaited) isn't the channel being closed. */
     @Test
-    fun aLoggerThatThrowsNeitherFailsAWriteNorStopsTheChannel() = runTest {
-        var calls = 0
-        val channel = ServiceChannel(backgroundScope, service) { _, _ -> calls++; error("logger broke") }
-        assertTrue(channel.submit(null, 1.seconds) { throw IllegalStateException("write") }.await())
-        assertTrue(channel.submit(null, 1.seconds) { throw IllegalStateException("write") }.await())
+    fun aWriteThatCancelsItselfDoesntStopTheChannel() = runTest {
+        val channel = ServiceChannel(backgroundScope, service)
+        assertTrue(channel.submit(null, 1.seconds) { throw CancellationException("a job of the write's own") }.await())
         assertTrue(channel.submit(null, 1.seconds) { SendResult.SENT }.await())
-        assertEquals(1, calls, "a broken logger isn't called again")
     }
 
     @Test

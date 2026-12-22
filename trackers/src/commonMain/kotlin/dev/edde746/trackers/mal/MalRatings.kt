@@ -1,6 +1,7 @@
 package dev.edde746.trackers.mal
 
 import dev.edde746.trackers.TrackerService
+import dev.edde746.trackers.client.AccountApi
 import dev.edde746.trackers.client.flexibleDouble
 import dev.edde746.trackers.client.flexibleLong
 import dev.edde746.trackers.ratings.RatingSource
@@ -14,14 +15,14 @@ import kotlinx.serialization.json.JsonObject
  * `fields=mean,num_scoring_users`, myanimelist.net/apiconfig/references/api/v2). Titles without a MyAnimeList id
  * aren't asked.
  */
-internal class MalRatings(private val api: MalApi) : TrackerRatingsSource {
+internal class MalRatings(private val api: AccountApi) : TrackerRatingsSource {
     override val service: TrackerService get() = TrackerService.MYANIMELIST
 
     override val needsAnimeIds: Boolean get() = true
 
     override suspend fun ratings(title: RatingTitle): List<TitleRating> {
         val id = title.anime?.mal ?: return emptyList()
-        val answer = api.getOrNull("/anime/$id?fields=$FIELDS") ?: return emptyList()
+        val answer = api.getOrNull("/anime/$id", "fields=$FIELDS") ?: return emptyList()
         return listOfNotNull(parse(answer.jsonObject()))
     }
 

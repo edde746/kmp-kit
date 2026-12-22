@@ -1,43 +1,35 @@
 package dev.edde746.trackers.mdblist
 
-import dev.edde746.trackers.rowIdentity
-import dev.edde746.trackers.EpisodeHistory
-import dev.edde746.trackers.HistoryItem
-import dev.edde746.trackers.Rating
+import dev.edde746.trackers.AnimeIds
+import dev.edde746.trackers.ExternalIds
 import dev.edde746.trackers.RatingTarget
-import dev.edde746.trackers.RealtimeScrobble
 import dev.edde746.trackers.ScrobblePolicy
 import dev.edde746.trackers.ScrobbleState
 import dev.edde746.trackers.TrackerContext
-import dev.edde746.trackers.TrackerException
-import dev.edde746.trackers.TrackerService
+import dev.edde746.trackers.client.AccountApi
+import dev.edde746.trackers.client.HistoryTracker
 import dev.edde746.trackers.client.RatingMatch
-import dev.edde746.trackers.client.historyBody
+import dev.edde746.trackers.client.anyNotFound
+import dev.edde746.trackers.client.arr
 import dev.edde746.trackers.client.obj
 import dev.edde746.trackers.client.objects
+import dev.edde746.trackers.client.string
+import dev.edde746.trackers.rowIdentity
+import io.ktor.http.encodeURLParameter
 import kotlin.math.round
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * The MDBList account's write side.
- *
- * Playback goes out live through `/scrobble/start`, `/pause` and `/stop`; MDBList's own rule then decides watched
- * state: a stop at 80% or more files the item under `/sync/watched`, below that it saves a paused session
- * (api.mdblist.com/docs/, "scrobble"). `/sync/watched` carries the marks that never pass through the player.
- *
- * Items are matched by IMDb and TMDB ids only: an item known only by its TVDB id is skipped rather than
- * risk a mismatch.
+ * The MDBList account's write side (api.mdblist.com/docs/, "scrobble" and "sync"), by IMDb and TMDB ids ([mdblistIds]):
+ * an item known only by its TVDB id is skipped.
  */
-internal class MdblistTracker(private val api: MdblistApi) : RealtimeScrobble, EpisodeHistory, Rating {
-    override val service: TrackerService get() = TrackerService.MDBLIST
-
-    override val needsAnimeIds: Boolean get() = false
-
+internal class MdblistTracker(api: AccountApi, private val nowEpochSeconds: () -> Long) : HistoryTracker(api) {
     /**
      * MDBList takes 300 writes in each 5-minute window, and 1,000 requests a day on its free tier
      * (api.mdblist.com/docs/, "Rate limits").
@@ -50,94 +42,61 @@ internal class MdblistTracker(private val api: MdblistApi) : RealtimeScrobble, E
         seekThrottle = 5.seconds,
     )
 
+    override val historyPath: String get() = "/sync/watched"
+
+    override fun ids(external: ExternalIds, anime: AnimeIds?): JsonObject? = mdblistIds(external)
+
     /** `null` for a TVDB-only item, which no write could reach. */
     override fun historyRowIdentity(context: TrackerContext): String? = mdblistIds(context.ids)?.let { context.ids.rowIdentity() }
 
-    override suspend fun markWatched(context: TrackerContext, watchedAt: Instant?) {
-        writeHistory(listOf(HistoryItem(context, watchedAt)), watched = true)
-    }
-
-    override suspend fun markUnwatched(context: TrackerContext) {
-        writeHistory(listOf(HistoryItem(context)), watched = false)
-    }
-
-    /**
-     * `/sync/watched` and its `/remove` share one shape; the removal carries no dates. MDBList answers with counts
-     * only, so no item comes back as unknown.
-     */
-    override suspend fun writeHistory(items: List<HistoryItem>, watched: Boolean): List<HistoryItem> {
-        val body = historyBody(items, dated = watched) { context -> mdblistIds(context.ids) } ?: return emptyList()
-        api.post(if (watched) "/sync/watched" else "/sync/watched/remove", body)
-        api.log.d { "mdblist: marked ${if (watched) "watched" else "unwatched"} ${items.joinToString { it.context.videoId }}" }
-        return emptyList()
-    }
+    /** MDBList skips a watch without a date when the item was watched before (`POST /sync/watched`). */
+    override fun undatedAt(): Instant = Instant.fromEpochSeconds(nowEpochSeconds())
 
     override suspend fun scrobble(context: TrackerContext, state: ScrobbleState, progressPercent: Double) {
-        val body = scrobbleBody(context, progressPercent) ?: return
         val action = when (state) {
-            ScrobbleState.START -> "start"
-            ScrobbleState.PAUSE -> "pause"
             // No seek event, but start upserts the session's progress, so one re-start checkpoints the position.
-            ScrobbleState.SEEK -> "start"
+            ScrobbleState.START, ScrobbleState.SEEK -> "start"
+            ScrobbleState.PAUSE -> "pause"
             ScrobbleState.STOP -> "stop"
         }
+        // MDBList refuses a progress outside 0–100: clamp rather than lose the report to a rounding overshoot.
+        val body = scrobbleBody(context, round(progressPercent.coerceIn(0.0, 100.0) * 100) / 100) ?: return
         api.post("/scrobble/$action", body)
         api.log.d { "mdblist: scrobble ${state.name.lowercase()} ${context.videoId}" }
     }
 
-    override suspend fun reconcileWatchedAfterStop(context: TrackerContext, progressPercent: Double) {
-        // At or above MDBList's own rule the stop already filed the watch; `/sync/watched` would file a second.
-        if (progressPercent >= SCROBBLE_WATCHED_PERCENT) return
-        markWatched(context)
+    /** The episode nests inside the show as `show.season.episode`, unlike Trakt's and Simkl's sibling `episode`. */
+    override fun JsonObjectBuilder.putEpisode(show: JsonObject, season: Int, episode: Int) {
+        put("show", buildJsonObject {
+            put("ids", show)
+            put("season", buildJsonObject {
+                put("number", season)
+                put("episode", buildJsonObject { put("number", episode) })
+            })
+        })
     }
 
-    /** MDBList has no per-item rating lookup: `/sync/ratings` answers every rating, by kind. */
+    /** MDBList has no per-item rating lookup: `/sync/ratings` pages through every rating, each page split by kind. */
     override suspend fun rating(target: RatingTarget): Int? {
         val ids = ratingIds(target)
-        val entries = api.get("/sync/ratings").jsonObject()[RatingMatch.listName(target.kind)].objects
-        val entry = entries.firstOrNull { RatingMatch.entryMatches(target, it, ids) } ?: return null
-        return RatingMatch.score(entry["rating"])
+        var cursor: String? = null
+        do {
+            val response = api.get("/sync/ratings", "limit=$RATINGS_PAGE" + cursor?.let { "&cursor=${it.encodeURLParameter()}" }.orEmpty())
+            val body = response.jsonObject()
+            body[RatingMatch.listName(target.kind)].objects
+                .firstOrNull { RatingMatch.entryMatches(target, it, ids) }
+                ?.let { return RatingMatch.score(it["rating"]) }
+            val next = (body["pagination"].obj?.get("next_cursor").string ?: response.headers["X-Next-Cursor"])
+                ?.takeIf { it.isNotEmpty() && it != cursor }
+            cursor = next
+        } while (next != null)
+        return null
     }
 
-    override suspend fun rate(target: RatingTarget, score: Int) {
-        api.post("/sync/ratings", RatingMatch.body(target, ratingIds(target), score.coerceIn(1, 10)))
-    }
-
-    override suspend fun clearRating(target: RatingTarget) {
-        api.post("/sync/ratings/remove", RatingMatch.body(target, ratingIds(target)))
-    }
-
-    /** Without the check a TVDB-only item would post `"ids": {}`, a write against nothing. */
-    private fun ratingIds(target: RatingTarget): JsonObject =
-        mdblistIds(target.ids) ?: throw TrackerException.Unsupported(service, "rating without an IMDb or TMDB id")
-
-    /** The episode nests inside the show as `show.season.episode`, unlike Trakt's and Simkl's sibling `episode`. */
-    private fun scrobbleBody(context: TrackerContext, progressPercent: Double): JsonObject? {
-        val ids = mdblistIds(context.ids) ?: return null
-        // MDBList refuses a progress outside 0–100: clamp rather than lose the report to a rounding overshoot.
-        val progress = round(progressPercent.coerceIn(0.0, 100.0) * 100) / 100
-        if (context.isMovie) {
-            return buildJsonObject {
-                put("movie", buildJsonObject { put("ids", ids) })
-                put("progress", progress)
-            }
-        }
-        val season = context.season ?: return null
-        val episode = context.episode ?: return null
-        return buildJsonObject {
-            put("show", buildJsonObject {
-                put("ids", ids)
-                put("season", buildJsonObject {
-                    put("number", season)
-                    put("episode", buildJsonObject { put("number", episode) })
-                })
-            })
-            put("progress", progress)
-        }
-    }
+    override fun notRated(answer: JsonObject): Boolean = anyNotFound(answer) || !answer["errors"].arr.isNullOrEmpty()
 
     private companion object {
-        /** MDBList counts a stop as a watch from this progress up. */
-        const val SCROBBLE_WATCHED_PERCENT = 80.0
+        /** The most `/sync/ratings` answers at once. */
+        const val RATINGS_PAGE = 1000
     }
 }

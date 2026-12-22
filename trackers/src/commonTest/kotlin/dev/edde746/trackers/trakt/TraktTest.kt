@@ -39,14 +39,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.io.IOException
 import kotlinx.serialization.json.jsonObject
 
-/**
- * Trakt against its documented answers (docs.trakt.tv):
- * - device codes: https://docs.trakt.tv/reference/postoauthdevicecode, https://docs.trakt.tv/reference/postoauthdevicetoken
- * - tokens: https://docs.trakt.tv/reference/postoauthtoken, https://docs.trakt.tv/docs/authentication-oauth
- * - scrobble: https://docs.trakt.tv/reference/postscrobblestart, …/postscrobblestop
- * - history and ratings: https://docs.trakt.tv/reference/postsynchistory, …/getsyncratings, …/postsyncratings
- * - catalogs: https://docs.trakt.tv/reference/getsyncwatchlist, …/getmoviestrending, …/getrecommendationsmovies
- */
+/** Trakt against its documented answers (developer.trakt.tv/docs, github.com/trakt/trakt-api for each endpoint). */
 class TraktTest {
     private val now = 1_790_000_000L
 
@@ -95,7 +88,12 @@ class TraktTest {
         val result = DeviceCodePoller.poll(grant, testScheduler.timeSource) { signIn.probe(grant) }
         val session = signIn.session(assertIs<DevicePoll.Success>(result).token)
 
-        assertEquals(TrackerSession("access-1", "refresh-1", 1789990000L + 604800, "sean", 1789990000L), session)
+        // Counted on the device's clock, which the expiry is checked against, not from Trakt's `created_at`.
+        assertEquals(TrackerSession("access-1", "refresh-1", now + 604800, "sean", now), session)
+        assertEquals(
+            listOf("https://auth.trakt.tv/oauth/device/code", "https://auth.trakt.tv/oauth/device/token", "https://api.trakt.tv/users/settings"),
+            service.requests.map { it.url.toString() }.distinct(),
+        )
         val poll = service.to("/oauth/device/token").first()
         assertEquals("device-code-1", poll.field("code"))
         // Trakt's apps have no secret since 2026-10-01: the client ID alone signs in.
@@ -144,6 +142,16 @@ class TraktTest {
         )
         assertEquals(parse("""{"movie":{"ids":{"imdb":"tt0111161","tmdb":278}},"progress":91.25}"""), parse(service.requests[3].body))
         assertEquals("Bearer access-1", service.requests[0].headers["Authorization"])
+    }
+
+    /** Trakt refuses a stop below 1% with a 422 and saves nothing: there is nothing to send again. */
+    @Test
+    fun aStopRightAfterTheStartIsDoneAndAny422ElsewhereIsNot() = runTest {
+        val service = ScriptedService(this) { Answer(422) }
+        val tracker = provider(service).tracker(FakeCredentials(TrackerService.TRAKT)) as RealtimeScrobble
+        tracker.scrobble(movie, ScrobbleState.STOP, 0.4)
+        assertEquals(422, assertFailsWith<TrackerException.Api> { tracker.scrobble(movie, ScrobbleState.STOP, 50.0) }.status)
+        assertEquals(422, assertFailsWith<TrackerException.Api> { tracker.scrobble(movie, ScrobbleState.START, 0.0) }.status)
     }
 
     @Test
@@ -215,7 +223,7 @@ class TraktTest {
         )
     }
 
-    /** docs.trakt.tv/reference/postsynchistory: 201 whatever resolved, the ids Trakt couldn't echoed under `not_found`. */
+    /** 201 whatever resolved, the ids Trakt couldn't echoed under `not_found`. */
     @Test
     fun aHistoryWriteReturnsTheItemsTraktDoesntKnow() = runTest {
         val service = ScriptedService(this) {
@@ -316,7 +324,8 @@ class TraktTest {
         }
         val refresher = provider(service).refresher
         val old = TrackerSession("access-1", "refresh-1", now - 10, "sean", 1_789_000_000)
-        assertEquals(TrackerSession("access-2", "refresh-2", 1_790_000_000L + 604800, "sean", 1_790_000_000L), refresher.refresh(old))
+        assertEquals(TrackerSession("access-2", "refresh-2", now + 604800, "sean", now), refresher.refresh(old))
+        assertEquals("https://auth.trakt.tv/oauth/token", service.requests.single().url.toString())
         assertEquals("refresh_token", service.requests.single().field("grant_type"))
 
         assertTrue(assertFailsWith<TrackerException.Auth> { refresher.refresh(old.copy(refreshToken = "refresh-dead")) }.permanent)
@@ -348,6 +357,30 @@ class TraktTest {
         )
         tracker.clearRating(RatingTarget(RatingKind.MOVIE, ExternalIds(tmdb = 278)))
         assertEquals(parse("""{"movies":[{"ids":{"tmdb":278}}]}"""), parse(service.to("/sync/ratings/remove").single().body))
+
+        // Without its number the score would go to the show, or to nothing.
+        val sent = service.requests.size
+        for (unnumbered in listOf(target.copy(episode = null), target.copy(season = null), target.copy(kind = RatingKind.SEASON, season = null))) {
+            assertFailsWith<TrackerException.Unsupported>("$unnumbered") { tracker.rate(unnumbered, 8) }
+            assertFailsWith<TrackerException.Unsupported>("$unnumbered") { tracker.clearRating(unnumbered) }
+        }
+        assertEquals(sent, service.requests.size)
+    }
+
+    /** Trakt pages its ratings, and answers only the first ten or so to a request without a limit. */
+    @Test
+    fun aRatingOnALaterPageIsFound() = runTest {
+        val service = ScriptedService(this) { request ->
+            assertEquals("/sync/ratings/movies", request.path)
+            assertEquals("250", request.url.parameters["limit"])
+            val page = request.url.parameters["page"]!!.toInt()
+            json("""[{"rating":$page,"type":"movie","movie":{"ids":{"tmdb":$page}}}]""", headers = mapOf("X-Pagination-Page-Count" to "3"))
+        }
+        val tracker = provider(service).tracker(FakeCredentials(TrackerService.TRAKT)) as Rating
+        assertEquals(2, tracker.rating(RatingTarget(RatingKind.MOVIE, ExternalIds(tmdb = 2))))
+        assertEquals(listOf("1", "2"), service.requests.map { it.url.parameters["page"] })
+        assertNull(tracker.rating(RatingTarget(RatingKind.MOVIE, ExternalIds(tmdb = 9))))
+        assertEquals(5, service.requests.size)
     }
 
     @Test
@@ -404,6 +437,17 @@ class TraktTest {
         watchlist.removeFromWatchlist(WatchlistTarget(isMovie = true, ids = ExternalIds(tmdb = 11)))
         assertEquals(parse("""{"movies":[{"ids":{"tmdb":11}}]}"""), parse(service.to("/sync/watchlist/remove").single().body))
         assertFailsWith<TrackerException.Unsupported> { watchlist.addToWatchlist(WatchlistTarget(isMovie = true)) }
+    }
+
+    @Test
+    fun everyPageOfTheUsersListsIsARow() = runTest {
+        val service = ScriptedService(this) { request ->
+            val page = request.url.parameters["page"]
+            json("""[{"name":"List $page","ids":{"trakt":$page}}]""", headers = mapOf("X-Pagination-Page-Count" to "3"))
+        }
+        val rows = provider(service).catalog(FakeCredentials(TrackerService.TRAKT)).catalogs()
+        assertEquals(listOf<String?>("List 1", "List 2", "List 3"), rows.filter { it.kind == TrackerCatalog.Kind.LIST }.map { it.name })
+        assertEquals(3, service.requests.size)
     }
 
     /** An id Trakt can't resolve is answered 201 under `not_found`: the title isn't on the list. */

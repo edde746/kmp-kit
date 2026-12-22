@@ -1,0 +1,120 @@
+package dev.edde746.trackers.client
+
+import dev.edde746.trackers.AnimeIds
+import dev.edde746.trackers.EpisodeHistory
+import dev.edde746.trackers.ExternalIds
+import dev.edde746.trackers.HistoryItem
+import dev.edde746.trackers.Rating
+import dev.edde746.trackers.RatingKind
+import dev.edde746.trackers.RatingTarget
+import dev.edde746.trackers.RealtimeScrobble
+import dev.edde746.trackers.TrackerContext
+import dev.edde746.trackers.TrackerException
+import dev.edde746.trackers.TrackerService
+import kotlin.time.Instant
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+/**
+ * The write side Trakt, Simkl and MDBList share. Playback goes out live through `/scrobble/start`, `/pause` and
+ * `/stop`; each service then decides watched state by the same rule: a stop at 80% or more records the watch, below
+ * that it keeps a resume point. The history endpoint carries the marks that never pass through the player: manual,
+ * replays of failed writes, and a stop below 80% that the caller's lower threshold counts as watched.
+ */
+internal abstract class HistoryTracker(protected val api: AccountApi) : RealtimeScrobble, EpisodeHistory, Rating {
+    override val service: TrackerService get() = api.service
+
+    override val needsAnimeIds: Boolean get() = false
+
+    /** Where watches go; removals go to its `/remove`. */
+    protected open val historyPath: String get() = "/sync/history"
+
+    /** The service's id block for a title, `null` when it can't name it. [anime] is `null` for an episode's show. */
+    protected abstract fun ids(external: ExternalIds, anime: AnimeIds?): JsonObject?
+
+    /** The date of a watch sent without one, `null` to leave it to the service. */
+    protected open fun undatedAt(): Instant? = null
+
+    /** The service's own fields of a show in a history write. */
+    protected open fun JsonObjectBuilder.showFields() {}
+
+    override suspend fun markWatched(context: TrackerContext, watchedAt: Instant?) {
+        writeHistory(listOf(HistoryItem(context, watchedAt)), watched = true)
+    }
+
+    override suspend fun markUnwatched(context: TrackerContext) {
+        writeHistory(listOf(HistoryItem(context)), watched = false)
+    }
+
+    /** The services answer 2xx whatever they resolved, listing under `not_found` what they couldn't. */
+    override suspend fun writeHistory(items: List<HistoryItem>, watched: Boolean): List<HistoryItem> {
+        val body = historyBody(items, dated = watched, undatedAt(), { showFields() }, ::contextIds) ?: return emptyList()
+        val answer = api.post(if (watched) historyPath else "$historyPath/remove", body).fields()
+        api.log.d { "${service.id}: marked ${if (watched) "watched" else "unwatched"} ${items.joinToString { it.context.videoId }}" }
+        val rejected = notFound(answer, items, ::contextIds)
+        if (rejected.isNotEmpty()) api.log.w { "${service.id}: not found ${rejected.joinToString { it.context.videoId }}" }
+        return rejected
+    }
+
+    override suspend fun reconcileWatchedAfterStop(context: TrackerContext, progressPercent: Double) {
+        // From there up the stop already recorded the watch; a history write would record a second.
+        if (progressPercent >= SCROBBLE_WATCHED_PERCENT) return
+        markWatched(context)
+    }
+
+    override suspend fun rate(target: RatingTarget, score: Int) {
+        val answer = api.post("/sync/ratings", RatingMatch.body(target, ratingIds(target), score.coerceIn(1, 10))).fields()
+        if (notRated(answer)) throw TrackerException.Unsupported(service, "rating of a title the service doesn't know")
+    }
+
+    override suspend fun clearRating(target: RatingTarget) {
+        api.post("/sync/ratings/remove", RatingMatch.body(target, ratingIds(target)))
+    }
+
+    /** Whether the 2xx [answer] to a rating of one title says it wasn't rated. */
+    protected open fun notRated(answer: JsonObject): Boolean = anyNotFound(answer)
+
+    /** @throws TrackerException.Unsupported when the service can't name [target]. */
+    protected open fun ratingIds(target: RatingTarget): JsonObject {
+        val numbered = when (target.kind) {
+            RatingKind.MOVIE, RatingKind.SHOW -> true
+            RatingKind.SEASON -> target.season != null
+            RatingKind.EPISODE -> target.season != null && target.episode != null
+        }
+        if (!numbered) throw TrackerException.Unsupported(service, "${target.kind.name.lowercase()} rating without its number")
+        return ids(target.ids, target.anime) ?: throw TrackerException.Unsupported(service, "rating without the service's ids")
+    }
+
+    /** A scrobble's body; `null` when the item can't be named. */
+    protected fun scrobbleBody(context: TrackerContext, progress: Double): JsonObject? {
+        val ids = contextIds(context) ?: return null
+        val season = context.season
+        val episode = context.episode
+        if (!context.isMovie && (season == null || episode == null)) return null
+        return buildJsonObject {
+            put("progress", progress)
+            if (season == null || episode == null || context.isMovie) {
+                put("movie", buildJsonObject { put("ids", ids) })
+            } else {
+                putEpisode(ids, season, episode)
+            }
+        }
+    }
+
+    /** The scrobbled episode under its [show]'s ids. */
+    protected open fun JsonObjectBuilder.putEpisode(show: JsonObject, season: Int, episode: Int) {
+        put("show", buildJsonObject { put("ids", show) })
+        put("episode", buildJsonObject {
+            put("season", season)
+            put("number", episode)
+        })
+    }
+
+    private fun contextIds(context: TrackerContext): JsonObject? = ids(context.ids, if (context.isMovie) context.anime else null)
+
+    private companion object {
+        const val SCROBBLE_WATCHED_PERCENT = 80.0
+    }
+}

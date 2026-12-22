@@ -1,18 +1,12 @@
 package dev.edde746.trackers.trakt
 
-import dev.edde746.trackers.ExternalIds
 import dev.edde746.trackers.TrackerException
 import dev.edde746.trackers.catalog.CatalogItem
 import dev.edde746.trackers.catalog.CatalogItems
 import dev.edde746.trackers.catalog.CatalogType
-import dev.edde746.trackers.client.arr
-import dev.edde746.trackers.client.flexibleLong
-import dev.edde746.trackers.client.obj
 import dev.edde746.trackers.client.objects
-import dev.edde746.trackers.client.string
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.json.JsonElement
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration
@@ -31,7 +25,7 @@ import kotlin.time.TimeSource
  * share Trakt's unauthenticated quota). One instance per provider ([TraktProvider.related]); safe from any thread.
  */
 public class TraktRelated internal constructor(
-    private val gate: TraktPublicGate,
+    private val api: TraktPublicApi,
     private val timeSource: TimeSource.WithComparableMarks,
 ) {
     private data class Key(val type: CatalogType, val imdb: String)
@@ -58,11 +52,13 @@ public class TraktRelated internal constructor(
             }
         }
         val titles = try {
-            parse(gate.get("/${kind(type)}/$imdb/related?extended=images&limit=$LIMIT").jsonArray(), type)
+            api.get("/${TraktCatalog.pathOf(type)}/$imdb/related", "extended=images&limit=$LIMIT").jsonArray().objects
+                .mapNotNull { TraktCatalog.preview(it, type) }
+                .filter { it.ids.imdb != null }
         } catch (e: CancellationException) {
             throw e
         } catch (e: TrackerException) {
-            gate.log.i { "trakt related left out: ${e.message}" }
+            api.log.i { "trakt related left out: ${e.message}" }
             return null
         }
         lock.withLock {
@@ -76,20 +72,5 @@ public class TraktRelated internal constructor(
         const val LIMIT = 20
         val TTL: Duration = 3.hours
         const val CAPACITY = 100
-
-        /** Trakt's path segment for a type: movies and series (Trakt's shows). */
-        fun kind(type: CatalogType): String = if (type == CatalogType.MOVIE) "movies" else "shows"
-
-        /** A related answer as catalog items of [type]. */
-        fun parse(answer: JsonElement?, type: CatalogType): List<CatalogItem> = answer.objects.mapNotNull { item ->
-            val imdb = CatalogItems.imdb(item["ids"].obj?.get("imdb").string) ?: return@mapNotNull null
-            CatalogItem(
-                type = type,
-                name = item["title"].string.orEmpty(),
-                ids = ExternalIds(imdb = imdb),
-                poster = CatalogItems.absoluteUrl(item["images"].obj?.get("poster").arr?.firstOrNull().string),
-                year = CatalogItems.year(item["year"].flexibleLong),
-            )
-        }
     }
 }

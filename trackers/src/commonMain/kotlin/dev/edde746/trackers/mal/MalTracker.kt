@@ -3,12 +3,14 @@ package dev.edde746.trackers.mal
 import dev.edde746.trackers.Log
 import dev.edde746.trackers.AnimeIds
 import dev.edde746.trackers.TrackerService
+import dev.edde746.trackers.client.AccountApi
 import dev.edde746.trackers.client.AnimeListSnapshot
 import dev.edde746.trackers.client.AnimeListTracker
 import dev.edde746.trackers.client.flexibleBool
 import dev.edde746.trackers.client.flexibleInt
 import dev.edde746.trackers.client.obj
 import dev.edde746.trackers.client.string
+import kotlinx.serialization.json.JsonObject
 
 /**
  * The MyAnimeList account's write side: `num_watched_episodes` on the user's list entry
@@ -16,7 +18,7 @@ import dev.edde746.trackers.client.string
  * (myanimelist.net/apiconfig/references/api/v2, "anime_anime_id_my_list_status_put"). Anime only: an item without
  * a MyAnimeList id is skipped. Scores are MyAnimeList's own 1–10.
  */
-internal class MalTracker(private val api: MalApi) : AnimeListTracker() {
+internal class MalTracker(private val api: AccountApi) : AnimeListTracker() {
     override val service: TrackerService get() = TrackerService.MYANIMELIST
 
     override val log: Log get() = api.log
@@ -25,16 +27,14 @@ internal class MalTracker(private val api: MalApi) : AnimeListTracker() {
 
     /** Episode total and the viewer's list status in one request. */
     override suspend fun loadSnapshot(animeId: Int): AnimeListSnapshot? {
-        val anime = api.getOrNull("/anime/$animeId?fields=num_episodes,my_list_status")?.json().obj ?: return null
+        val anime = api.getOrNull("/anime/$animeId", "fields=num_episodes,$MAL_LIST_STATUS")?.json().obj ?: return null
         val list = anime["my_list_status"].obj
         return AnimeListSnapshot(
             episodeCount = anime["num_episodes"].flexibleInt?.takeIf { it > 0 },
             rewatching = list?.get("is_rewatching").flexibleBool,
             completed = list?.get("status").string == "completed",
             rewatchCount = list?.get("num_times_rewatched").flexibleInt ?: 0,
-            // MyAnimeList documents `num_episodes_watched` on the answer and `num_watched_episodes` on the update form,
-            // and some answers carry the latter.
-            progress = (list?.get("num_episodes_watched") ?: list?.get("num_watched_episodes")).flexibleInt ?: 0,
+            progress = list?.let(::malProgress) ?: 0,
         )
     }
 
@@ -61,7 +61,19 @@ internal class MalTracker(private val api: MalApi) : AnimeListTracker() {
     }
 
     override suspend fun loadScore(animeId: Int): Int? {
-        val anime = api.getOrNull("/anime/$animeId?fields=my_list_status")?.json().obj ?: return null
+        val anime = api.getOrNull("/anime/$animeId", "fields=my_list_status")?.json().obj ?: return null
         return anime["my_list_status"].obj?.get("score").flexibleInt?.takeIf { it > 0 }
     }
 }
+
+/**
+ * The user's entry with the fields read of it, named (`my_list_status{…}`, encoded): the reference's sample answer to
+ * the bare field has no `num_times_rewatched`.
+ */
+internal const val MAL_LIST_STATUS = "my_list_status%7Bstatus,score,num_episodes_watched,is_rewatching,num_times_rewatched%7D"
+
+/**
+ * The episodes watched on a list [status]: MyAnimeList documents `num_episodes_watched` on the answer and
+ * `num_watched_episodes` on the update form, and some answers carry the latter.
+ */
+internal fun malProgress(status: JsonObject): Int = (status["num_episodes_watched"] ?: status["num_watched_episodes"]).flexibleInt ?: 0

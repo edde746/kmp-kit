@@ -61,22 +61,15 @@ public interface EpisodeHistory : Tracker {
 
     /**
      * Records ([watched]) or removes every one of [items] in one request: [markWatched] and [markUnwatched] for many.
-     * Items the service can't address are left out, and nothing is sent when none is left. Returns the items the
-     * service answered it doesn't know: the write didn't apply to them, and no retry would.
+     * One item watched at several times is several plays. Items the service can't address are left out, and nothing is
+     * sent when none is left. Returns the items the service answered it doesn't know: the write didn't apply to them,
+     * and no retry would.
      */
     public suspend fun writeHistory(items: List<HistoryItem>, watched: Boolean): List<HistoryItem>
 }
 
 /** One item of a [EpisodeHistory.writeHistory]; [watchedAt] as [Tracker.markWatched]'s, ignored by a removal. */
-public class HistoryItem(public val context: TrackerContext, public val watchedAt: Instant? = null) {
-    public fun copy(context: TrackerContext = this.context, watchedAt: Instant? = this.watchedAt): HistoryItem = HistoryItem(context, watchedAt)
-
-    override fun equals(other: Any?): Boolean = other is HistoryItem && context == other.context && watchedAt == other.watchedAt
-
-    override fun hashCode(): Int = context.hashCode() * 31 + watchedAt.hashCode()
-
-    override fun toString(): String = "HistoryItem(context=$context, watchedAt=$watchedAt)"
-}
+public data class HistoryItem(public val context: TrackerContext, public val watchedAt: Instant? = null)
 
 /**
  * One progress counter per series entry instead of per-episode rows (MyAnimeList, AniList). Unwatching
@@ -104,14 +97,7 @@ public enum class ScrobbleState { START, PAUSE, SEEK, STOP }
  * @param resendThrottle minimum gap before the same state (a re-`start`) may be reported again.
  * @param seekThrottle minimum gap between two seek checkpoints, or `null` when the service wants none.
  */
-public class ScrobblePolicy(public val resendThrottle: Duration, public val seekThrottle: Duration?) {
-    override fun equals(other: Any?): Boolean =
-        other is ScrobblePolicy && resendThrottle == other.resendThrottle && seekThrottle == other.seekThrottle
-
-    override fun hashCode(): Int = resendThrottle.hashCode() * 31 + seekThrottle.hashCode()
-
-    override fun toString(): String = "ScrobblePolicy(resendThrottle=$resendThrottle, seekThrottle=$seekThrottle)"
-}
+public data class ScrobblePolicy(public val resendThrottle: Duration, public val seekThrottle: Duration?)
 
 /**
  * Takes live playback reports (Trakt, Simkl, MDBList) and decides watched state from them. A caller leaves such a
@@ -132,7 +118,10 @@ public interface RealtimeScrobble : Tracker {
     public suspend fun reconcileWatchedAfterStop(context: TrackerContext, progressPercent: Double)
 }
 
-/** Reads and writes the user's rating. Scores are 1–10; services with another scale convert. */
+/**
+ * Reads and writes the user's rating. Scores are 1–10; services with another scale convert. A target the service can't
+ * rate (its kind, its ids, a season or episode without its number) fails as [TrackerException.Unsupported].
+ */
 public interface Rating : Tracker {
     /** The account's rating of [target], or `null` when there is none. */
     public suspend fun rating(target: RatingTarget): Int?

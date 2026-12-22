@@ -12,7 +12,7 @@ import kotlinx.serialization.Serializable
  * @param username the account's name as the service shows it.
  */
 @Serializable
-public class TrackerSession(
+public data class TrackerSession(
     public val accessToken: String,
     public val refreshToken: String? = null,
     public val expiresAt: Long? = null,
@@ -25,19 +25,6 @@ public class TrackerSession(
     /** The access token has expired at [nowEpochSeconds]; one without an expiry never does. */
     public fun expired(nowEpochSeconds: Long): Boolean = expiresAt != null && nowEpochSeconds >= expiresAt
 
-    public fun copy(
-        accessToken: String = this.accessToken,
-        refreshToken: String? = this.refreshToken,
-        expiresAt: Long? = this.expiresAt,
-        username: String? = this.username,
-        createdAt: Long = this.createdAt,
-    ): TrackerSession = TrackerSession(accessToken, refreshToken, expiresAt, username, createdAt)
-
-    override fun equals(other: Any?): Boolean = other is TrackerSession && accessToken == other.accessToken &&
-        refreshToken == other.refreshToken && expiresAt == other.expiresAt && username == other.username && createdAt == other.createdAt
-
-    override fun hashCode(): Int = accessToken.hashCode()
-
     override fun toString(): String =
         "TrackerSession(expiresAt=$expiresAt, username=$username, createdAt=$createdAt, refreshable=${refreshToken != null})"
 
@@ -49,14 +36,18 @@ public class TrackerSession(
 /**
  * Exchanges a session's refresh token for a new session (the service's token endpoint). Services whose tokens don't
  * refresh (AniList) have none.
+ *
+ * Run the refresh and the storing of its result where a cancelled caller can't stop them (a scope of the app's own):
+ * Trakt's refresh token is spent once it has answered, so a new session lost on the way to storage loses the account.
  */
 public fun interface TokenRefresher {
     /**
-     * The refreshed session; it keeps [session]'s username. Refresh tokens may rotate (Trakt): the old one is spent
-     * once this returns.
+     * The refreshed session, to store in place of [session]; it keeps the username, and the refresh token when the
+     * service sends no new one.
      *
-     * @throws TrackerException.Auth with `permanent = true` when the service refused (Trakt: 400/401/403; a missing
-     *   refresh token), `false` when the endpoint misbehaved (5xx); [TrackerException.Network] when unreachable.
+     * @throws TrackerException.Auth with `permanent = true` when the grant is dead (a 400 or 401 that doesn't blame the
+     *   app's registration, or a missing refresh token), `false` for any other refusal;
+     *   [TrackerException.RateLimited] while Simkl holds requests; [TrackerException.Network] when unreachable.
      */
     public suspend fun refresh(session: TrackerSession): TrackerSession
 }
@@ -77,14 +68,15 @@ public interface TrackerCredentials {
     public suspend fun accessToken(): String
 
     /**
-     * A request sent with [rejected] got a 401: refresh the token once for every caller at a time, and return the new
-     * one (without refreshing when [rejected] was already replaced). The request is retried once with it.
+     * A request sent with [rejected] got a 401: refresh the token once for every caller at a time, outliving a
+     * cancelled one ([TokenRefresher]), and return the new one (without refreshing when [rejected] was already
+     * replaced). The request is retried once with it.
      *
      * @throws TrackerException.Auth permanent when the connection is gone (the service refused its refresh);
      *   [TrackerException.Credentials] when the refresh couldn't be done now or its token couldn't be kept.
      */
     public suspend fun refreshAfterUnauthorized(rejected: String): String
 
-    /** The service declared the session behind [rejected] dead (a 401 where tokens don't refresh): drop it. */
+    /** The service declared the session behind [rejected] dead (refused where tokens don't refresh): drop it. */
     public suspend fun invalidate(rejected: String)
 }

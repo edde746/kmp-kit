@@ -1,6 +1,6 @@
 package dev.edde746.trackers.anilist
 
-import dev.edde746.trackers.TrackerException
+import dev.edde746.trackers.AnilistApiClient
 import dev.edde746.trackers.TrackerService
 import dev.edde746.trackers.client.flexibleDouble
 import dev.edde746.trackers.client.obj
@@ -16,7 +16,7 @@ import kotlinx.serialization.json.put
  * AniList's average score of an anime, 0–100 (the `Media` query's `averageScore`, docs.anilist.co/guide/graphql/
  * queries/media), by its AniList id or else its MyAnimeList id (`idMal`). AniList gives no vote count for it.
  */
-internal class AnilistRatings(private val api: AnilistApi) : TrackerRatingsSource {
+internal class AnilistRatings(private val api: AnilistApiClient) : TrackerRatingsSource {
     override val service: TrackerService get() = TrackerService.ANILIST
 
     override val needsAnimeIds: Boolean get() = true
@@ -30,13 +30,7 @@ internal class AnilistRatings(private val api: AnilistApi) : TrackerRatingsSourc
                 else -> return emptyList()
             }
         }
-        val data = try {
-            api.query(QUERY, variables)
-        } catch (e: TrackerException.Api) {
-            // An id AniList doesn't know answers HTTP 404 with a "Not Found." error.
-            if (e.status == 404) return emptyList() else throw e
-        }
-        return listOfNotNull(parse(data))
+        return listOfNotNull(api.queryOrNull(QUERY, variables)?.let(::parse))
     }
 
     internal companion object {

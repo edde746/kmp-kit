@@ -73,9 +73,10 @@ public class ServiceChannel(
     private val log = Log(logger)
 
     /**
-     * Queues [send], which returns what it did and must not throw (one that does counts as [SendResult.SENT]); a write
-     * that went out waits [spacing] (or what [send] answered) before the next. The answer completes with `true` once
-     * it ran, `false` when it was shed, cleared or the channel stopped.
+     * Queues [send], which returns what it did and must not throw (one that does counts as [SendResult.SENT], as does
+     * one cancelled on its own while the channel runs); a write that went out waits [spacing] (or what [send] answered)
+     * before the next. The answer completes with `true` once it ran, `false` when it was shed, cleared or the channel
+     * stopped.
      */
     @OptIn(DelicateCoroutinesApi::class)
     public fun submit(report: ScrobbleState?, spacing: Duration, send: suspend () -> SendResult): Deferred<Boolean> {
@@ -136,10 +137,10 @@ public class ServiceChannel(
                 val entry = next ?: return
                 val result = try {
                     entry.send()
-                } catch (e: CancellationException) {
-                    entry.done.complete(false)
-                    throw e
                 } catch (e: Exception) {
+                    // Only the channel's own end stops it: a send may meet a cancellation of its own (a timeout, a
+                    // cancelled job it awaited).
+                    if (e is CancellationException) currentCoroutineContext().ensureActive()
                     log.e { "${service.id}: write failed unexpectedly (${e::class.simpleName})" }
                     SendResult.SENT
                 }

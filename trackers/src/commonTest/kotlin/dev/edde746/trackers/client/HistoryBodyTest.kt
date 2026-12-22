@@ -36,4 +36,38 @@ class HistoryBodyTest {
             historyBody(items, dated = false, ids = ::ids),
         )
     }
+
+    /** Watching something twice is two plays; the same play named twice is one. */
+    @Test
+    fun playsOfOneItemAtDifferentTimesAllGo() {
+        val first = Instant.parse("2026-01-01T00:00:00Z")
+        val second = Instant.parse("2026-02-01T00:00:00Z")
+        val items = listOf(first, second, first).flatMap { listOf(HistoryItem(movie(9), it), HistoryItem(episode(1, 1, 1), it)) }
+        assertEquals<JsonElement?>(
+            parse(
+                """{"movies":[{"ids":{"tmdb":9},"watched_at":"$first"},{"ids":{"tmdb":9},"watched_at":"$second"}],
+                   "shows":[{"ids":{"tvdb":1},"seasons":[{"number":1,"episodes":[{"number":1,"watched_at":"$first"},{"number":1,"watched_at":"$second"}]}]}]}""",
+            ),
+            historyBody(items, dated = true, ids = ::ids),
+        )
+        assertEquals<JsonElement?>(
+            parse("""{"movies":[{"ids":{"tmdb":9}}],"shows":[{"ids":{"tvdb":1},"seasons":[{"number":1,"episodes":[{"number":1}]}]}]}"""),
+            historyBody(items, dated = false, ids = ::ids),
+            "a removal names each once",
+        )
+    }
+
+    /** Trakt and Simkl echo an unknown show under `shows` and a known show's unknown episode under `episodes`. */
+    @Test
+    fun aNotFoundEpisodeRejectsThatEpisodeOnly() {
+        val items = listOf(HistoryItem(episode(1, 1, 1)), HistoryItem(episode(1, 1, 2)), HistoryItem(episode(1, 2, 1)), HistoryItem(movie(9)))
+        fun rejected(answer: String) = notFound(parse(answer) as JsonObject, items, ::ids).map { it.context.season to it.context.episode }
+        assertEquals(
+            listOf<Pair<Int?, Int?>>(1 to 2),
+            rejected("""{"not_found":{"episodes":[{"ids":{"tvdb":1},"seasons":[{"number":1,"episodes":[{"number":2}]}]}]}}"""),
+        )
+        assertEquals(listOf<Pair<Int?, Int?>>(2 to 1), rejected("""{"not_found":{"seasons":[{"ids":{"tvdb":"1"},"seasons":[{"number":2}]}]}}"""))
+        assertEquals(3, rejected("""{"not_found":{"shows":[{"ids":{"tvdb":1}}]}}""").size)
+        assertEquals(emptyList(), rejected("""{"not_found":{"movies":[],"shows":[]}}"""))
+    }
 }

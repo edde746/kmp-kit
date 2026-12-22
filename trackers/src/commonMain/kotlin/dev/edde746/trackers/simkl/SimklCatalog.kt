@@ -1,6 +1,7 @@
 package dev.edde746.trackers.simkl
 
 import dev.edde746.trackers.AnimeIds
+import dev.edde746.trackers.ApiBody
 import dev.edde746.trackers.ExternalIds
 import dev.edde746.trackers.TrackerException
 import dev.edde746.trackers.TrackerService
@@ -14,18 +15,24 @@ import dev.edde746.trackers.catalog.TrackerWatchlist
 import dev.edde746.trackers.catalog.WatchlistTarget
 import dev.edde746.trackers.client.RatingMatch
 import dev.edde746.trackers.client.anyNotFound
+import dev.edde746.trackers.client.flexibleInt
 import dev.edde746.trackers.client.flexibleLong
 import dev.edde746.trackers.client.obj
 import dev.edde746.trackers.client.objects
 import dev.edde746.trackers.client.string
+import io.ktor.http.HttpMethod
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 
 /**
- * Simkl's plan-to-watch as two rows, movies and series (anime included), from `/sync/all-items/<type>/plantowatch`
- * (api.simkl.org/api-reference/simkl/get-all-items), and writable. The list comes whole, in one page.
+ * Simkl's plan-to-watch as two rows, movies and series (anime included in both, by its kind), from
+ * `/sync/all-items/<type>/plantowatch` (api.simkl.org/api-reference/simkl/get-all-items), and writable. The list comes
+ * whole, in one page.
  */
 internal class SimklCatalog(private val api: SimklApi) : TrackerCatalogSource, TrackerWatchlist {
     override val service: TrackerService get() = TrackerService.SIMKL
@@ -36,39 +43,60 @@ internal class SimklCatalog(private val api: SimklApi) : TrackerCatalogSource, T
      */
     override suspend fun addToWatchlist(target: WatchlistTarget) {
         val ids = ids(target)
+        if (planned(target, ids)) return
         val answer = api.post(
             "/sync/add-to-list",
-            buildJsonObject {
-                put(bucket(target), buildJsonArray {
-                    add(buildJsonObject {
-                        put("to", "plantowatch")
-                        put("ids", ids)
-                    })
-                })
+            write(target) {
+                put("to", "plantowatch")
+                put("ids", ids)
             },
         ).fields()
-        if (anyNotFound(answer)) throw TrackerException.Unsupported(service, "watchlist add of a title Simkl doesn't know")
+        if (anyNotFound(answer)) throw unknown()
     }
 
     /**
-     * Simkl has no remove-from-list call: removing the item from history drops it from the library, history included.
-     * So plan-to-watch is read again first, and an item that moved on (watching, completed) is left alone.
+     * Whether adding [target] has nothing to do: it is on plan-to-watch, or on another list with something watched.
+     * `/sync/watched` answers both for one title (api.simkl.org/api-reference/simkl/get-watched).
+     */
+    private suspend fun planned(target: WatchlistTarget, ids: JsonObject): Boolean {
+        val lookup = buildJsonArray {
+            addJsonObject {
+                put("type", if (target.isMovie) "movie" else "show")
+                put("ids", ids)
+            }
+        }
+        val item = api.request(HttpMethod.Post, "/sync/watched", "extended=counters", ApiBody.json(lookup)).json().objects.firstOrNull()
+        if (item?.get("result").string == "not_found") throw unknown()
+        return when (item?.get("list").string) {
+            null -> false
+            "plantowatch", "completed" -> true
+            else -> watched(item?.get("last_watched_at").string, item?.get("episodes_watched").flexibleInt)
+        }
+    }
+
+    private fun unknown() = TrackerException.Unsupported(service, "watchlist add of a title Simkl doesn't know")
+
+    /**
+     * Simkl has no remove-from-list call: removing the item from history drops it from the library, history and score
+     * included. The item goes by the Simkl id of the entry that was checked.
      */
     override suspend fun removeFromWatchlist(target: WatchlistTarget) {
         val ids = ids(target)
-        val planned = if (target.isMovie) {
-            entries("movies").map { it["movie"] }
-        } else {
-            entries("shows").map { it["show"] } + entries("anime").map { it["show"] }
-        }
-        if (planned.none { RatingMatch.idsMatch(RatingMatch.nestedIds(it), ids) }) return
-        api.post("/sync/history/remove", buildJsonObject { put(bucket(target), buildJsonArray { add(buildJsonObject { put("ids", ids) }) }) })
+        val entry = planned(target.isMovie).firstOrNull { RatingMatch.idsMatch(media(it)?.get("ids").obj, ids) } ?: return
+        if (watched(entry["last_watched_at"].string, entry["watched_episodes_count"].flexibleInt) || entry["user_rating"].flexibleInt != null) return
+        val simkl = media(entry)?.get("ids").obj?.get("simkl").flexibleLong
+        api.post("/sync/history/remove", write(target) { put("ids", if (simkl != null) buildJsonObject { put("simkl", simkl) } else ids) })
     }
+
+    private fun watched(lastWatchedAt: String?, episodes: Int?): Boolean = lastWatchedAt != null || (episodes ?: 0) > 0
 
     private fun ids(target: WatchlistTarget): JsonObject =
         simklIds(target.ids, target.anime) ?: throw TrackerException.Unsupported(service, "watchlist item without ids")
 
-    private fun bucket(target: WatchlistTarget): String = if (target.isMovie) "movies" else "shows"
+    /** A write's body for the one [item]. */
+    private fun write(target: WatchlistTarget, item: JsonObjectBuilder.() -> Unit): JsonObject = buildJsonObject {
+        putJsonArray(if (target.isMovie) "movies" else "shows") { addJsonObject(item) }
+    }
 
     override suspend fun catalogs(): List<TrackerCatalog> = listOf(
         TrackerCatalog(service, "plantowatch.movie", TrackerCatalog.Kind.PLAN_TO_WATCH, CatalogType.MOVIE),
@@ -77,27 +105,32 @@ internal class SimklCatalog(private val api: SimklApi) : TrackerCatalogSource, T
 
     override suspend fun page(catalog: TrackerCatalog, cursor: String?): TrackerCatalogPage {
         if (catalog.kind != TrackerCatalog.Kind.PLAN_TO_WATCH) throw TrackerException.Unsupported(service, "${catalog.kind} row")
-        val items = if (catalog.type == CatalogType.MOVIE) {
-            entries("movies").mapNotNull { preview(it["movie"].obj, CatalogType.MOVIE) }
-        } else {
-            entries("shows").mapNotNull { preview(it["show"].obj, CatalogType.SERIES) } +
-                entries("anime").mapNotNull { entry ->
-                    preview(entry["show"].obj, if (entry["anime_type"].string == "movie") CatalogType.MOVIE else CatalogType.SERIES)
-                }
-        }
-        return TrackerCatalogPage(items, next = null)
+        val type = if (catalog.type == CatalogType.MOVIE) CatalogType.MOVIE else CatalogType.SERIES
+        return TrackerCatalogPage(planned(movies = type == CatalogType.MOVIE).mapNotNull { preview(media(it), type) }, next = null)
     }
 
-    private suspend fun entries(type: String): List<JsonObject> =
-        api.get("/sync/all-items/$type/plantowatch").json().obj?.get(type).objects
+    /** The plan-to-watch entries that are films, or series. */
+    private suspend fun planned(movies: Boolean): List<JsonObject> =
+        entries(if (movies) "movies" else "shows") +
+            entries("anime", if (movies) "anime_type=movies" else "").filter { isAnimeFilm(it) == movies }
+
+    private suspend fun entries(type: String, query: String = ""): List<JsonObject> =
+        api.get("/sync/all-items/$type/plantowatch", query).json().obj?.get(type).objects
 
     private companion object {
+        fun media(entry: JsonObject): JsonObject? = (entry["movie"] ?: entry["show"]).obj
+
         /** A Simkl media object; ids are strings except `simkl` (api.simkl.org/conventions/standard-media-objects). */
         fun preview(media: JsonObject?, type: CatalogType): CatalogItem? {
             if (media == null) return null
             val ids = media["ids"].obj ?: return null
-            val external = ExternalIds(imdb = CatalogItems.imdb(ids["imdb"].string), tmdb = CatalogItems.id(ids["tmdb"].flexibleLong))
+            val external = ExternalIds(
+                imdb = CatalogItems.imdb(ids["imdb"].string),
+                tmdb = CatalogItems.id(ids["tmdb"].flexibleLong),
+                tvdb = CatalogItems.id(ids["tvdb"].flexibleLong),
+            )
             val anime = AnimeIds(
+                simkl = CatalogItems.id(ids["simkl"].flexibleLong),
                 kitsu = CatalogItems.id(ids["kitsu"].flexibleLong),
                 mal = CatalogItems.id(ids["mal"].flexibleLong),
                 anilist = CatalogItems.id(ids["anilist"].flexibleLong),

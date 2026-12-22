@@ -4,6 +4,8 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.cancel
+import io.ktor.utils.io.readBuffer
+import kotlinx.io.Buffer
 
 /**
  * Reads [this] response's body with [read], then cancels what [read] left unread. Inside `HttpStatement.execute`
@@ -22,4 +24,14 @@ internal suspend fun <T> HttpResponse.readBody(read: suspend (body: ByteReadChan
     } finally {
         body.cancel()
     }
+}
+
+/**
+ * Up to [max] bytes of the body. Throws when the connection dropped: `readBuffer` can answer what came before as if it
+ * were the whole body.
+ */
+internal suspend fun ByteReadChannel.readUpTo(max: Long): Buffer {
+    val read = readBuffer(max)
+    closedCause?.let { throw it }
+    return read
 }
