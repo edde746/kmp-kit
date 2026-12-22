@@ -1,43 +1,33 @@
 name: ci
 
-# Every push and pull request: the full build and tests of every library (the Apple targets on macOS), the published
-# artifacts from a staged repository in consumer-check/, and desktop-platform's tests on Linux and Windows. A release
-# (publish.yml) needs a push run of this workflow on main to have passed for the tagged commit.
+# Every pull request and push to main: the full build and tests of every library (the Apple targets on macOS), the
+# published artifacts from a staged repository in consumer-check/, and desktop-platform's tests on Linux and Windows. A
+# release (publish.yml) needs a push run of this workflow on main to have passed for the tagged commit.
 on:
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
 
 permissions:
   contents: read
 
+# A newer push to a pull request replaces its run; every commit of main keeps its own, which a release asks for.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
 
 jobs:
   build:
     # macOS: the Apple targets' klibs and tests are only built there. The runner's Android SDK builds the Android ones.
     runs-on: macos-15
     timeout-minutes: 90
-    env:
-      # The toolchains: the JDKs installed below, none downloaded.
-      JDKS: JAVA_HOME_25_AARCH64,JAVA_HOME_27_AARCH64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
         with:
           distribution: temurin
-          # The toolchains' JDKs (desktop-platform's 25, the others' 27); the last one runs Gradle.
-          java-version: |
-            25
-            27
-            21
+          java-version: 25
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-      - name: Use the installed JDKs as the toolchains
-        run: |
-          mkdir -p ~/.gradle
-          printf '%s\n' "org.gradle.java.installations.fromEnv=$JDKS" org.gradle.java.installations.auto-download=false >> ~/.gradle/gradle.properties
       - name: Build and test
         run: ./gradlew build
       - name: Stage the publications
@@ -59,23 +49,13 @@ jobs:
   desktop-linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    env:
-      # desktop-platform's 25; configuring the other libraries asks for their 27.
-      JDKS: JAVA_HOME_25_X64,JAVA_HOME_27_X64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
         with:
           distribution: temurin
-          java-version: |
-            25
-            27
-            21
+          java-version: 25
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-      - name: Use the installed JDKs as the toolchains
-        run: |
-          mkdir -p ~/.gradle
-          printf '%s\n' "org.gradle.java.installations.fromEnv=$JDKS" org.gradle.java.installations.auto-download=false >> ~/.gradle/gradle.properties
       - name: Install the Secret Service
         run: sudo apt-get update && sudo apt-get install -y gnome-keyring libsecret-1-0 dbus-x11
       # A session bus (MPRIS, the screen saver, the portal) with an unlocked keyring (libsecret).
@@ -91,22 +71,12 @@ jobs:
     defaults:
       run:
         shell: bash
-    env:
-      # desktop-platform's 25; configuring the other libraries asks for their 27.
-      JDKS: JAVA_HOME_25_X64,JAVA_HOME_27_X64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
         with:
           distribution: temurin
-          java-version: |
-            25
-            27
-            21
+          java-version: 25
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-      - name: Use the installed JDKs as the toolchains
-        run: |
-          mkdir -p ~/.gradle
-          printf '%s\n' "org.gradle.java.installations.fromEnv=$JDKS" org.gradle.java.installations.auto-download=false >> ~/.gradle/gradle.properties
       - name: Test desktop-platform
         run: ./gradlew :desktop-platform:test

@@ -219,13 +219,13 @@ build asks: `./gradlew checkTranslations`, or `tasks.named("check") { dependsOn(
 ## Build
 
 `./gradlew build` builds every library and runs its tests, and checks each library's public ABI against its committed
-dump in `<library>/api/`; the Apple targets need macOS with Xcode. JDK 25 and 27 are the toolchains; Gradle downloads
-them when the machine lacks them. After a deliberate API change, `./gradlew updateKotlinAbi` rewrites the dumps.
+dump in `<library>/api/`; the Apple targets need macOS with Xcode. JDK 25 is the toolchain; Gradle downloads it when the
+machine lacks it. After a deliberate API change, `./gradlew updateKotlinAbi` rewrites the dumps.
 
 `./gradlew publishToMavenLocal -Dmaven.repo.local=<folder>` stages the libraries, unsigned, in a Maven repository;
 `./gradlew -p consumer-check build -PkitRepo=<folder>` then builds a JVM app, a multiplatform library (with the Apple
 targets on macOS) and an Android app against the staged artifacts and the strings plugin, and runs their checks. CI
-does both for every push and pull request, and runs `desktop-platform`'s tests on Linux and Windows.
+does both for every pull request and push to `main`, and runs `desktop-platform`'s tests on Linux and Windows.
 
 ## Releases
 

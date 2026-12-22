@@ -12,7 +12,7 @@ plugins {
 
 kotlin {
     explicitApi()
-    jvmToolchain(27)
+    jvmToolchain(25)
 
     android {
         namespace = "dev.edde746.trackers"
