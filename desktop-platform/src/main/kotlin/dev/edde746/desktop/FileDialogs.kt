@@ -76,9 +76,11 @@ public class FileDialogs(
 
     /**
      * A save dialog titled [title], [fileName] proposed: [answered] gets the file to write, null when the user cancels.
-     * With a [type] the dialog lists that type's files; Windows gives a name typed without an extension the type's
-     * first and asks before replacing a file; the portal's file is the one the desktop's dialog answers, which may or may
-     * not have the type's extension added. The dialog starts where the system chooses.
+     * With a [type] the dialog lists that type's files, of any case. The file is exactly the one the dialog answered,
+     * which asked before replacing it; whether its name gets an extension is the system dialog's own: Windows' adds the
+     * type's first to a name typed without one; KDE's adds it to a name that doesn't end with it, unless the user opts
+     * out (FileChooserPortal's filter); GTK's (GNOME's portal, the GTK portal) never adds one, so there a name typed
+     * without one stays without it, as in GTK's own apps. The dialog starts where the system chooses.
      */
     public fun chooseSaveFile(title: String, fileName: String, type: FileType?, answered: (File?) -> Unit, failed: (IOException) -> Unit) {
         ask(answered, failed) { request ->
@@ -250,7 +252,8 @@ public sealed interface DialogParent {
 
 /**
  * A file type a dialog lists: its [description] and the [extensions] (without their dots, compared without regard to
- * case) its files have. On Windows a save dialog gives a name typed without an extension the first, [extension].
+ * case) its files have. A save dialog may add the first, [extension], to the name the user types
+ * ([FileDialogs.chooseSaveFile]).
  */
 public data class FileType(val description: String, val extensions: List<String>) {
     /** A type of one [extension]. */
@@ -262,6 +265,6 @@ public data class FileType(val description: String, val extensions: List<String>
         }
     }
 
-    /** The first of [extensions]: the one a Windows save dialog gives a name typed without one. */
+    /** The first of [extensions]: the one a save dialog may add to the name the user types. */
     public val extension: String get() = extensions.first()
 }

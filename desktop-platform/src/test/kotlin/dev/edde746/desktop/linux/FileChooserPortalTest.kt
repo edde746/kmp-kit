@@ -57,15 +57,19 @@ class FileChooserPortalTest {
 
     /**
      * Both dialogs list a type's files: OpenFile and SaveFile get it as their only filter and the current one, each
-     * case's glob; without a type, no filter.
+     * extension's glob as spelled first (the one KDE's save dialog takes its extension from), then of any case; without
+     * a type, no filter.
      */
     @Test
     fun aDialogOfATypeHandsThePortalItsFilter() = onPortal { portal ->
-        // One glob per extension, of any case (the portal's globs tell case apart): a mixed-case extension and
-        // a digit, which has none, too.
-        val fonts = FileType("Fonts", listOf("ttf", "OtF", "woff2"))
-        val fontFilter = listOf("Fonts", listOf(listOf(0L, "*.[tT][tT][fF]"), listOf(0L, "*.[oO][tT][fF]"), listOf(0L, "*.[wW][oO][fF][fF]2")))
-        val jsonFilter = listOf("JSON", listOf(listOf(0L, "*.[jJ][sS][oO][nN]")))
+        // Two globs per extension, the second of any case (the portal's globs tell case apart): a mixed-case extension
+        // and a digit, which has none, too; an extension of digits alone is one glob.
+        val fonts = FileType("Fonts", listOf("ttf", "OtF", "woff2", "123"))
+        val fontFilter = listOf(
+            "Fonts",
+            listOf("*.ttf", "*.[tT][tT][fF]", "*.OtF", "*.[oO][tT][fF]", "*.woff2", "*.[wW][oO][fF][fF]2", "*.123").map { listOf(0L, it) },
+        )
+        val jsonFilter = listOf("JSON", listOf(listOf(0L, "*.json"), listOf(0L, "*.[jJ][sS][oO][nN]")))
 
         assertNull(FileChooserPortal.open("", "Open", directory = false, folder = null, type = fonts, cancelled = CompletableFuture()))
         val open = assertNotNull(portal.asked.poll(10, TimeUnit.SECONDS))
@@ -87,6 +91,27 @@ class FileChooserPortalTest {
     }
 
     /**
+     * The file to write is the one the dialog answered, exactly: a name without an extension (GTK's dialogs never add
+     * one; KDE keeps an existing bare name, and its user may opt out) stays without it, an existing one included,
+     * though no file has that name with the extension: the dialog asked about replacing that file alone.
+     */
+    @OptIn(ExperimentalPathApi::class)
+    @Test
+    fun aSavedNameComesBackExactlyAsTheDialogAnsweredIt() = onPortal { portal ->
+        val folder = Files.createTempDirectory("saved")
+        try {
+            val bare = folder.resolve("backup").toFile().apply { writeText("{}") }
+            portal.chosen = bare.toURI().toString()
+            assertEquals(bare, FileChooserPortal.save("", "Save", "backup.json", FileType("JSON", "json"), CompletableFuture()))
+            portal.chosen = "file:///home/user/Documents/tortuga-2026-12-21"
+            val new = FileChooserPortal.save("", "Save", "tortuga-2026-12-21.json", FileType("JSON", "json"), CompletableFuture())
+            assertEquals(File("/home/user/Documents/tortuga-2026-12-21"), new)
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
+    /**
      * A dialog cancelled while the portal shows it (its window closing) asks the portal to close it, and returns
      * without waiting for the portal's reply: this portal's Close never returns until the test ends.
      */
@@ -101,7 +126,10 @@ class FileChooserPortalTest {
         assertNotNull(portal.closed.poll(10, TimeUnit.SECONDS))
     }
 
-    /** Runs [block] with a fake portal on a session bus of its own; it answers each dialog as cancelled if [answers]. */
+    /**
+     * Runs [block] with a fake portal on a session bus of its own; if [answers], it answers each dialog: with its
+     * [Portal.chosen] file, or cancelled.
+     */
     @OptIn(ExperimentalPathApi::class)
     private fun onPortal(answers: Boolean = true, block: (Portal) -> Unit) {
         val folder = Files.createTempDirectory("bus")
@@ -137,19 +165,23 @@ class FileChooserPortalTest {
     }
 
     /**
-     * The desktop portal's file chooser: records each request's method and options, and answers it as a cancel when it
-     * [answers]; records each request's Close, which returns only once [release] is counted down.
+     * The desktop portal's file chooser: records each request's method and options, and when it [answers] answers it
+     * with [chosen], or as a cancel without one; records each request's Close, which returns only once [release] is
+     * counted down.
      */
     private class Portal(private val bus: DBusConnection, private val answers: Boolean) : FileChooser {
         val asked = LinkedBlockingQueue<Pair<String, Map<String, Variant<*>>>>()
         val closed = LinkedBlockingQueue<String>()
         val release = CountDownLatch(1)
 
-        override fun OpenFile(parentWindow: String, title: String, options: Map<String, Variant<*>>): DBusPath = cancel("OpenFile", options)
+        /** The file URI the dialogs answer; null: they are cancelled. */
+        @Volatile var chosen: String? = null
 
-        override fun SaveFile(parentWindow: String, title: String, options: Map<String, Variant<*>>): DBusPath = cancel("SaveFile", options)
+        override fun OpenFile(parentWindow: String, title: String, options: Map<String, Variant<*>>): DBusPath = ask("OpenFile", options)
 
-        private fun cancel(method: String, options: Map<String, Variant<*>>): DBusPath {
+        override fun SaveFile(parentWindow: String, title: String, options: Map<String, Variant<*>>): DBusPath = ask("SaveFile", options)
+
+        private fun ask(method: String, options: Map<String, Variant<*>>): DBusPath {
             val sender = AbstractConnectionBase.getCallInfo().source.removePrefix(":").replace('.', '_')
             val handle = "/org/freedesktop/portal/desktop/request/$sender/${options.getValue("handle_token").value}"
             bus.exportObject(object : Request {
@@ -162,7 +194,9 @@ class FileChooserPortalTest {
             })
             asked += method to options
             // After the reply: the caller listens for the answer from before it asks.
-            if (answers) thread { Thread.sleep(200); bus.sendMessage(Request.Response(handle, UInt32(1), emptyMap())) }
+            val response = chosen?.let { Request.Response(handle, UInt32(0), mapOf("uris" to Variant(listOf(it), "as"))) }
+                ?: Request.Response(handle, UInt32(1), emptyMap())
+            if (answers) thread { Thread.sleep(200); bus.sendMessage(response) }
             return DBusPath(handle)
         }
 
