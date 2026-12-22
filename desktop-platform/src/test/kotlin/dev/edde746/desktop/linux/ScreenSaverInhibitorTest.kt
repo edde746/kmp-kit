@@ -46,8 +46,10 @@ class ScreenSaverInhibitorTest {
         override fun UnInhibit(cookie: UInt32) = answer("UnInhibit $cookie")
 
         private fun answer(call: String) {
+            // Read before the test hears of the call, which may then change it for the next.
+            val fails = failing
             calls += Call(call, DBusConnection.getCallInfo().source)
-            if (failing) throw NoReply("the service hangs")
+            if (fails) throw NoReply("the service hangs")
         }
 
         override fun getObjectPath() = "/org/freedesktop/ScreenSaver"
