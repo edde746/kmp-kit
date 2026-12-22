@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -91,6 +93,37 @@ class OverlayFocusTest {
         connected = setOf("First")
         waitForIdle()
         onNodeWithText("Connect Second").assertIsFocused()
+    }
+
+    /**
+     * An element of the screen's focus memory gone under the dialog it opened: focus goes to the one now in its place,
+     * the last one's to the one before it, not to the screen's fallback.
+     */
+    @Test
+    fun anOpenerOfTheScreensMemoryGoneGivesFocusToTheElementInItsPlaceNotToTheFallback() = runComposeUiTest {
+        var cards by mutableStateOf(listOf("A", "B", "C", "D"))
+        setContent {
+            TestApp(Modifier.size(600.dp, 400.dp), dialog = dialog, dialogContent = { Button("Cancel", { dialog = false }) }) {
+                val screen = remember { ScreenFocus { true } }
+                Box(Modifier.fillMaxSize().then(screen.modifier).focusGate { true }) {
+                    CompositionLocalProvider(LocalScreenFocus provides screen) {
+                        val memory = rememberFocusMemory()
+                        LazyRow { items(cards, key = { it }) { Button(it, modifier = Modifier.rememberFocus(memory, it)) } }
+                        RestoreFocus(memory, ready = true, fallback = cards.first())
+                    }
+                }
+            }
+        }
+        for ((opener, taker) in listOf("B" to "C", "D" to "C")) {
+            onNodeWithText(opener).requestFocus()
+            dialog = true
+            waitForIdle()
+            cards = cards - opener
+            waitForIdle()
+            dialog = false
+            waitForIdle()
+            onNodeWithText(taker).assertIsFocused()
+        }
     }
 
     /** Turned off as openers while one of them has focus: the overlay gives focus to the screen, not back to it. */

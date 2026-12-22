@@ -338,7 +338,8 @@ public class FocusMemory internal constructor(initial: String?) {
 
 /**
  * A screen's [FocusMemory]. While it is composed, an overlay opened from one of its elements gives focus back to that
- * element, or to [RestoreFocus]'s fallback once it is gone; so does focus that drops on its screen ([ScreenFocus]).
+ * element, or once it is gone to the control nearest its place, else to [RestoreFocus]'s fallback. Focus that drops on
+ * its screen goes to the element it remembers, else to the fallback ([ScreenFocus]).
  */
 @Composable
 public fun rememberFocusMemory(): FocusMemory {

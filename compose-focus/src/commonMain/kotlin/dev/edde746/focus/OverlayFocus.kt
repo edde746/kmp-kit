@@ -341,8 +341,9 @@ public class FocusLayerState internal constructor() {
 /**
  * The state of an overlay's [FocusLayer], remembered where the overlay is asked for: as it opens, the element that has
  * focus is its opener. Focus goes back there once [open] turns false or this leaves composition: at once, so an overlay
- * that slides away stays drawn without focus. Once the opener is gone focus goes to its screen's fallback
- * ([RestoreFocus]) or to the control nearest its place, else to the overlay still open, else to the screen on view.
+ * that slides away stays drawn without focus. Once the opener is gone focus goes to the control nearest its place on
+ * its screen, else to the screen's fallback ([RestoreFocus]), else to the overlay still open, else to the screen on
+ * view.
  *
  * A [modal] layer (a dialog, a sheet) owns focus while it is open: it takes focus as it opens, to [initialFocus] or its
  * first control, keeps the keys' moves inside, and takes focus back when its focused control leaves or the overlay over
@@ -536,8 +537,8 @@ public class FocusPlace internal constructor(
     private val place = control?.currentPlace()
 
     /**
-     * Gives focus back as an overlay that closes does: to the element, else, once it is gone, to its screen's fallback
-     * or the control nearest its place, else to the screen on view.
+     * Gives focus back as an overlay that closes does: to the element, else, once it is gone, to the control nearest
+     * its place, else to its screen's fallback, else to the screen on view.
      */
     public fun returnFocus() {
         host.giveBack(this, leave = true)
@@ -557,11 +558,14 @@ public class FocusPlace internal constructor(
         return true
     }
 
-    /** Focus to the element, else to its [memory]'s fallback, else to the control nearest its place. */
+    /**
+     * Focus to the element, else to the control nearest its place (for a card taken out of its row, the one that slid
+     * there), else to its [memory]'s fallback.
+     */
     internal fun restore(): Boolean {
         if (closedOver) return layer?.opener?.restore() == true
-        if (exact() || memory?.fallback?.let(memory::place) == true) return true
-        host.returned = place?.nearest() ?: return false
+        if (exact()) return true
+        host.returned = place?.nearest() ?: return memory?.fallback?.let(memory::place) == true
         return true
     }
 }
