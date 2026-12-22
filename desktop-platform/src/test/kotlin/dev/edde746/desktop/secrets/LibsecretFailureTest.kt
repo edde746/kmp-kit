@@ -5,38 +5,52 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-/** GLib's codes as gioenums.h and gspawn.h number them. */
+/** GLib's codes as gioenums.h, gspawn.h and gfileutils.h number them, libsecret's as secret-types.h does. */
 class LibsecretFailureTest {
-    private fun unavailable(domain: String, code: Int) = libsecretFailure("lookup", domain, code, "message") is SecretServiceUnavailableException
+    private fun assertUnavailable(domain: String, vararg codes: Int, operation: String = "lookup") {
+        for (code in codes) assertTrue(libsecretFailure(operation, GLibError(domain, code, "")) is SecretServiceUnavailableException, "$operation: $domain $code")
+    }
 
-    private fun assertFails(domain: String, code: Int) {
-        val failure = libsecretFailure("lookup", domain, code, "message")
-        assertIs<IllegalStateException>(failure)
-        assertFalse(failure is SecretServiceUnavailableException, "$domain $code")
+    private fun assertFails(domain: String, vararg codes: Int, operation: String = "lookup") {
+        for (code in codes) {
+            val failure = assertIs<IllegalStateException>(libsecretFailure(operation, GLibError(domain, code, "")))
+            assertFalse(failure is SecretServiceUnavailableException, "$operation: $domain $code")
+        }
     }
 
     @Test
-    fun noDbusLaunchToStartASessionBusMeansNoSecretService() {
-        assertTrue(unavailable("g-exec-error-quark", 8)) // G_SPAWN_ERROR_NOENT
+    fun noProviderOfTheServiceMeansNoSecretService() {
+        assertUnavailable("g-dbus-error-quark", 2, 3) // SERVICE_UNKNOWN, NAME_HAS_NO_OWNER
+        assertUnavailable("g-dbus-error-quark", 23, 25, 26, 27, 31) // SPAWN_EXEC_FAILED, _CHILD_EXITED, _CHILD_SIGNALED, _FAILED, _SERVICE_NOT_FOUND
     }
 
     @Test
-    fun anyOtherFailureToRunDbusLaunchFailsTheCall() {
-        for (code in listOf(0, 1, 3, 4)) assertFails("g-exec-error-quark", code) // FORK, READ, ACCES, PERM
+    fun noSessionBusMeansNoSecretService() {
+        assertUnavailable("g-io-error-quark", 0, 1, 39) // FAILED (no address), NOT_FOUND (no socket), CONNECTION_REFUSED
+        assertUnavailable("g-exec-error-quark", 8) // NOENT: no dbus-launch
+        assertUnavailable("g-spawn-exit-error-quark", 1) // dbus-launch failed
+        assertUnavailable("g-file-error-quark", 4) // NOENT: no machine id
     }
 
     @Test
-    fun noProviderOrNoSessionBusMeansNoSecretService() {
-        assertTrue(unavailable("g-dbus-error-quark", 2)) // SERVICE_UNKNOWN
-        assertTrue(unavailable("g-dbus-error-quark", 3)) // NAME_HAS_NO_OWNER
-        assertTrue(unavailable("g-io-error-quark", 1)) // NOT_FOUND: no bus socket
+    fun aServiceThatDoesntAnswerFailsTheCall() {
+        assertFails("g-dbus-error-quark", 4, 12, 15, 20) // NO_REPLY, TIMEOUT, DISCONNECTED, TIMED_OUT
+        assertFails("g-io-error-quark", 18, 24, 44, 45) // CLOSED, TIMED_OUT, BROKEN_PIPE, NOT_CONNECTED
     }
 
     @Test
-    fun aRefusalFailsTheCall() {
-        assertFails("g-dbus-error-quark", 9) // ACCESS_DENIED
-        assertFails("g-dbus-error-quark", 10) // AUTH_FAILED
-        assertFails("g-io-error-quark", 14) // PERMISSION_DENIED
-        assertFails("secret-error", 2) // SECRET_ERROR_IS_LOCKED
+    fun aRefusalOrASystemShortOfResourcesFailsTheCall() {
+        assertFails("g-dbus-error-quark", 1, 8, 9, 10, 24, 34) // NO_MEMORY, LIMITS_EXCEEDED, ACCESS_DENIED, AUTH_FAILED, SPAWN_FORK_FAILED, SPAWN_NO_MEMORY
+        assertFails("g-io-error-quark", 14, 31) // PERMISSION_DENIED, TOO_MANY_OPEN_FILES
+        assertFails("g-exec-error-quark", 0, 1, 3, 4) // FORK, READ, ACCES, PERM
+        assertFails("secret-error", 2, operation = "store") // IS_LOCKED
+    }
+
+    @Test
+    fun noDefaultCollectionMattersToStoringAlone() {
+        assertUnavailable("secret-error", 3, operation = "store") // NO_SUCH_OBJECT
+        assertUnavailable("g-dbus-error-quark", 19, 41, operation = "store") // UNKNOWN_METHOD, UNKNOWN_OBJECT
+        assertFails("secret-error", 3)
+        assertFails("g-dbus-error-quark", 19, 41)
     }
 }
