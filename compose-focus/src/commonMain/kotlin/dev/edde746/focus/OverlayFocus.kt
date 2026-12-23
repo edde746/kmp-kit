@@ -120,12 +120,19 @@ public class FocusHost internal constructor() {
         if (!taken) giveBackNow(place)
     }
 
-    /** To [place], else to the layer still open, else to the screen on view; false when none takes focus. */
+    /**
+     * To [place], else to the layer still open, else to the screen on view; false when none takes focus. In touch mode
+     * no element takes focus it didn't have: the first that can is a text field, which would raise the keyboard. The
+     * layer or the screen then holds focus itself.
+     */
     internal fun giveBackNow(place: FocusPlace?): Boolean {
-        if (back { place?.restore() == true }) return true
+        val touch = appFocus.touch
+        if (back { (if (touch) place?.exact() else place?.restore()) == true }) return true
         val under = layers.lastOrNull { it.modal }?.node
-        if (under != null) return under.home() || under.hold()
-        return screens.firstOrNull { it.onView() }?.home() == true || contentFocus.requestFocus()
+        if (under != null) return (!touch && under.home()) || under.hold()
+        val screen = screens.firstOrNull { it.onView() }
+        if (touch) return screen?.hold() == true
+        return screen?.home() == true || contentFocus.requestFocus()
     }
 
     private inline fun back(move: () -> Boolean): Boolean {

@@ -180,6 +180,7 @@ internal class AppFocus {
     private var resting: Any? = null
 
     val attached: Boolean get() = node != null
+    val touch: Boolean get() = node?.touch == true
     val held: Boolean get() = node?.group?.focusState?.hasFocus == true
 
     val onElement: Boolean get() = held && resting == null
