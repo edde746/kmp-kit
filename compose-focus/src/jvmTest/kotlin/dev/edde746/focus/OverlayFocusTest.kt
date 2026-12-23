@@ -11,6 +11,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -19,14 +21,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
@@ -58,6 +68,71 @@ class OverlayFocusTest {
         dialog = false
         waitForIdle()
         onNodeWithText("Connect Second").assertIsFocused()
+    }
+
+    /**
+     * By touch a dialog opened with nothing focused leaves no element focused as it closes, over a screen or over
+     * another dialog: a text field would raise the keyboard. So does one opened from a field.
+     */
+    @Test
+    fun onATouchScreenAClosedDialogFocusesNoField() = runComposeUiTest {
+        closeByTouch(desktop = false)
+        onNodeWithTag("search").assertIsNotFocused()
+    }
+
+    /** On the desktop, where a click begins touch mode, a field that had focus gets it back, no other. */
+    @Test
+    fun afterAClickAClosedDialogFocusesOnlyTheFieldItWasOpenedFrom() = runComposeUiTest {
+        closeByTouch(desktop = true)
+        onNodeWithTag("search").assertIsFocused()
+    }
+
+    /** Dialogs closed in touch mode over nothing focused, then one over the focused field "search". */
+    private fun ComposeUiTest.closeByTouch(desktop: Boolean) {
+        var editor by mutableStateOf(false)
+        lateinit var input: InputModeManager
+        setContent {
+            input = LocalInputModeManager.current
+            CompositionLocalProvider(LocalDesktopApp provides desktop) {
+                FocusHostBox(
+                    Modifier.size(600.dp, 400.dp),
+                    overlays = {
+                        if (editor) TestDialog { BasicTextField(rememberTextFieldState(), Modifier.size(200.dp, 40.dp).testTag("name")) }
+                        if (dialog) TestDialog { Button("Cancel") }
+                    },
+                ) {
+                    val screen = remember { ScreenFocus { true } }
+                    Column(Modifier.fillMaxSize().then(screen.modifier).focusGate { true }) {
+                        BasicTextField(rememberTextFieldState(), Modifier.size(200.dp, 40.dp).overlayOpener().testTag("search"))
+                        Button("Card")
+                    }
+                }
+            }
+        }
+        runOnIdle { input.requestInputMode(InputMode.Touch) }
+        onAllNodes(isFocused()).assertCountEquals(0)
+        dialog = true
+        waitForIdle()
+        dialog = false
+        waitForIdle()
+        onNodeWithTag("search").assertIsNotFocused()
+
+        editor = true
+        dialog = true
+        waitForIdle()
+        dialog = false
+        waitForIdle()
+        onNodeWithTag("name").assertIsNotFocused()
+        editor = false
+        waitForIdle()
+        onNodeWithTag("search").assertIsNotFocused()
+
+        onNodeWithTag("search").requestFocus()
+        dialog = true
+        waitForIdle()
+        onNodeWithText("Cancel").assertExists()
+        dialog = false
+        waitForIdle()
     }
 
     /**

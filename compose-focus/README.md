@@ -6,7 +6,7 @@ shows only while the user moves by keys.
 
 ```kotlin
 dependencies {
-    implementation("dev.edde746:compose-focus:0.5.1")
+    implementation("dev.edde746:compose-focus:0.5.2")
 }
 ```
 
@@ -45,7 +45,8 @@ CompositionLocalProvider(
 Draw every overlay in a `FocusLayer`. As it opens, the element that has focus is its opener; as it closes, focus goes
 back there. Once the opener is gone, focus goes to the control nearest its place, else to its screen's fallback. A
 control in the same lazy list item (its row) comes before a nearer one elsewhere; one in another overlay, or with
-`LocalOverlayOpeners` false, is left out. Back, the scrim and the animations stay the app's.
+`LocalOverlayOpeners` false, is left out. On a touch screen focus goes back to no element, so no text field raises the
+keyboard; after a mouse click on the desktop only to the opener. Back, the scrim and the animations stay the app's.
 
 | | `modal = true` | `modal = false` |
 |---|---|---|
