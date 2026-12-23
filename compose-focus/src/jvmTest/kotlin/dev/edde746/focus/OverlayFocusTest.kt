@@ -72,15 +72,28 @@ class OverlayFocusTest {
 
     /**
      * By touch a dialog opened with nothing focused leaves no element focused as it closes, over a screen or over
-     * another dialog: a text field would raise the keyboard. A field that had focus gets it back.
+     * another dialog: a text field would raise the keyboard. So does one opened from a field.
      */
     @Test
-    fun byTouchAClosedDialogFocusesNoFieldThatHadNoFocus() = runComposeUiTest {
+    fun onATouchScreenAClosedDialogFocusesNoField() = runComposeUiTest {
+        closeByTouch(desktop = false)
+        onNodeWithTag("search").assertIsNotFocused()
+    }
+
+    /** On the desktop, where a click begins touch mode, a field that had focus gets it back, no other. */
+    @Test
+    fun afterAClickAClosedDialogFocusesOnlyTheFieldItWasOpenedFrom() = runComposeUiTest {
+        closeByTouch(desktop = true)
+        onNodeWithTag("search").assertIsFocused()
+    }
+
+    /** Dialogs closed in touch mode over nothing focused, then one over the focused field "search". */
+    private fun ComposeUiTest.closeByTouch(desktop: Boolean) {
         var editor by mutableStateOf(false)
         lateinit var input: InputModeManager
         setContent {
             input = LocalInputModeManager.current
-            CompositionLocalProvider(LocalDesktopApp provides false) {
+            CompositionLocalProvider(LocalDesktopApp provides desktop) {
                 FocusHostBox(
                     Modifier.size(600.dp, 400.dp),
                     overlays = {
@@ -120,7 +133,6 @@ class OverlayFocusTest {
         onNodeWithText("Cancel").assertExists()
         dialog = false
         waitForIdle()
-        onNodeWithTag("search").assertIsFocused()
     }
 
     /**

@@ -108,7 +108,7 @@ public class FocusHost internal constructor() {
      */
     internal fun giveBack(place: FocusPlace?, leave: Boolean) {
         returning = place
-        if (leave && !back { place?.exact() == true }) holder.take()
+        if (leave && !returnTo(place, near = false)) holder.take()
         returns++
     }
 
@@ -122,12 +122,11 @@ public class FocusHost internal constructor() {
 
     /**
      * To [place], else to the layer still open, else to the screen on view; false when none takes focus. In touch mode
-     * no element takes focus it didn't have: the first that can is a text field, which would raise the keyboard. The
-     * layer or the screen then holds focus itself.
+     * no element takes focus it didn't have: the layer or the screen holds focus itself.
      */
     internal fun giveBackNow(place: FocusPlace?): Boolean {
         val touch = appFocus.touch
-        if (back { (if (touch) place?.exact() else place?.restore()) == true }) return true
+        if (returnTo(place, near = !touch)) return true
         val under = layers.lastOrNull { it.modal }?.node
         if (under != null) return (!touch && under.home()) || under.hold()
         val screen = screens.firstOrNull { it.onView() }
@@ -135,10 +134,15 @@ public class FocusHost internal constructor() {
         return screen?.home() == true || contentFocus.requestFocus()
     }
 
-    private inline fun back(move: () -> Boolean): Boolean {
+    /**
+     * Focus to [place]'s element, or where [near] to the one nearest it. To none on a touch screen: only a text field
+     * takes focus by touch, and it would raise the keyboard, also where the user had put that away.
+     */
+    private fun returnTo(place: FocusPlace?, near: Boolean): Boolean {
+        if (place == null || appFocus.touchScreen) return false
         givingBack = true
         try {
-            return move()
+            return if (near) place.restore() else place.exact()
         } finally {
             givingBack = false
         }
