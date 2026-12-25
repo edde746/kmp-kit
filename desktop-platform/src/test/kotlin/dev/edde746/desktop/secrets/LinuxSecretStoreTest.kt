@@ -109,7 +109,7 @@ class LinuxSecretStoreTest {
     }
 
     @Test
-    fun aCertainReadFailsForASecretOnlyTheMissingServiceKnowsOf() = runBlocking {
+    fun aCertainReadFailsForASecretOnlyTheMissingServiceKnowsOf() = runBlocking<Unit> {
         val service = Service(available = true)
         val store = store(service)
         store.put("account.session", token)
