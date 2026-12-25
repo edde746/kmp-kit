@@ -1,6 +1,6 @@
 package dev.edde746.trackers
 
-import dev.edde746.trackers.mdblist.mdblistPublicListId
+import dev.edde746.trackers.mdblist.MdblistPublicList
 import dev.edde746.trackers.trakt.TraktLists
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -18,8 +18,18 @@ class PublicListLinksTest {
         for (input in listOf("my-list", "https://trakt.tv/lists/my-list", "https://trakt.tv/users/../lists/x", "123/x", "https://example.com/a b", "")) {
             assertNull(TraktLists.listPath(input), input)
         }
-        assertEquals("user/slug", mdblistPublicListId("https://mdblist.com/lists/user/slug/"))
-        assertEquals("4242", mdblistPublicListId("4242"))
-        assertNull(mdblistPublicListId("https://mdblist.com/lists/user/../x"))
+        val mdblist = listOf(
+            "https://mdblist.com/lists/user/slug/" to ("user/slug" to "/lists/user/slug"),
+            "4242" to ("4242" to "/lists/4242"),
+            "https://mdblist.com/lists/official/movies/trending" to ("official/movies/trending" to "/lists/official/trending"),
+            "https://mdblist.com/lists/user/external/123?sort=rank" to ("user/external/123" to "/external/lists/123"),
+        )
+        for ((link, list) in mdblist) {
+            assertEquals(list, MdblistPublicList.named(link)?.let { it.id to it.path }, link)
+            assertEquals(list, MdblistPublicList.named(list.first)?.let { it.id to it.path }, "its id names it too")
+        }
+        for (input in listOf("https://mdblist.com/lists/user/../x", "https://mdblist.com/lists/user/external/x", "official/people/x", "slug", "")) {
+            assertNull(MdblistPublicList.named(input), input)
+        }
     }
 }

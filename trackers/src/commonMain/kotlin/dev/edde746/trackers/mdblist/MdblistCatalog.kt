@@ -65,30 +65,32 @@ internal class MdblistCatalog(private val api: AccountApi) : TrackerCatalogSourc
     }
 
     /**
-     * The public list [input] names ([mdblistPublicListId]: a list's page, `user/slug` or a numeric id), looked up with
-     * `GET /lists/{listid}` or `GET /lists/{user}/{slug}` (an array of one list) for its name. Null when [input] names
-     * no list; [TrackerException.Api] 404 when MDBList has none there.
+     * The public list [input] names ([MdblistPublicList]), looked up for its name: an array of one list, or an external
+     * list itself. Null when [input] names no list; [TrackerException.Api] 404 when MDBList has none there.
      */
     override suspend fun publicList(input: String): TrackerCatalog? {
-        val id = mdblistPublicListId(input) ?: return null
-        val list = api.get("/lists/$id").jsonArray().objects.firstOrNull() ?: throw TrackerException.Api(service, 404)
-        return TrackerCatalog(service, id, TrackerCatalog.Kind.PUBLIC_LIST, type = null, name = list["name"].string)
+        val named = MdblistPublicList.named(input) ?: return null
+        val answer = api.get(named.path, named.query).json()
+        val list = (answer.obj ?: answer.objects.firstOrNull()) ?: throw TrackerException.Api(service, 404)
+        return TrackerCatalog(service, named.id, TrackerCatalog.Kind.PUBLIC_LIST, named.type, name = list["name"].string)
     }
 
     /**
-     * One page of list items (api.mdblist.com/docs/, `GET /lists/{listid}/items`, a public list's also
-     * `GET /lists/{user}/{slug}/items`), by offset. A list of one [TrackerCatalog.type] keeps that type's.
+     * One page of list items (api.mdblist.com/docs/, `GET /lists/{listid}/items` and its like for the other lists), by
+     * offset. A list of one [TrackerCatalog.type] keeps that type's.
      */
     override suspend fun page(catalog: TrackerCatalog, cursor: String?): TrackerCatalogPage {
+        val public = if (catalog.kind == TrackerCatalog.Kind.PUBLIC_LIST) MdblistPublicList.named(catalog.id) else null
         val path = when (catalog.kind) {
             TrackerCatalog.Kind.WATCHLIST -> "/watchlist/items"
             // The list's number [catalogs] gave it; a row from a collection file names anything.
             TrackerCatalog.Kind.LIST -> "/lists/${catalog.id.removePrefix(LIST_PREFIX).toLongOrNull()?.takeIf { it > 0 } ?: throw TrackerException.Unsupported(service, "list id")}/items"
-            TrackerCatalog.Kind.PUBLIC_LIST -> "/lists/${mdblistPublicListId(catalog.id) ?: throw TrackerException.Unsupported(service, "list id")}/items"
+            TrackerCatalog.Kind.PUBLIC_LIST -> "${public?.path ?: throw TrackerException.Unsupported(service, "list id")}/items"
             else -> throw TrackerException.Unsupported(service, "${catalog.kind} row")
         }
         val offset = cursor?.toIntOrNull()?.coerceAtLeast(0) ?: 0
-        val response = api.get(path, "limit=$PAGE_SIZE&offset=$offset&unified=true&append_to_response=poster,description")
+        val query = "limit=$PAGE_SIZE&offset=$offset&unified=true&append_to_response=poster,description"
+        val response = api.get(path, query + public?.query?.takeIf { it.isNotEmpty() }?.let { "&$it" }.orEmpty())
         val body = response.json()
         if (body !is JsonArray && body !is JsonObject) throw response.unreadable("a list's items")
         val rows = rows(body)
@@ -142,15 +144,35 @@ internal class MdblistCatalog(private val api: AccountApi) : TrackerCatalogSourc
 }
 
 /**
- * The id of the public MDBList list [input] names, as a [TrackerCatalog.Kind.PUBLIC_LIST]'s id: `user/slug` from a
- * list's page (`https://mdblist.com/lists/<user>/<slug>`) or as written, or a numeric list id; null for anything else.
+ * A public MDBList list.
+ *
+ * @param id a [TrackerCatalog.Kind.PUBLIC_LIST]'s id: a number, or what the list's page has after `/lists/`:
+ *   `user/slug`, `user/external/<number>` for a list imported from elsewhere, `official/movies/slug` or
+ *   `official/shows/slug` for one of MDBList's own.
+ * @param path the list in the API; its items are below it.
+ * @param query what the API needs besides, encoded.
+ * @param type what the list holds, `null` when it may mix both.
  */
-internal fun mdblistPublicListId(input: String): String? {
-    val text = input.trim()
-    if (text.isNotEmpty() && text.all { it in '0'..'9' }) return text
-    val path = MDBLIST_LIST_URL.find(text)?.groupValues?.get(1) ?: text
-    return path.trimEnd('/').takeIf { MDBLIST_USER_SLUG.matches(it) }
-}
+internal class MdblistPublicList private constructor(val id: String, val path: String, val query: String = "", val type: CatalogType? = null) {
+    companion object {
+        /** The list [input] names: its page (`https://mdblist.com/lists/…`), or its [id]; null for anything else. */
+        fun named(input: String): MdblistPublicList? {
+            val text = input.trim()
+            val id = (PAGE.find(text)?.groupValues?.get(1) ?: text).trimEnd('/')
+            OFFICIAL.matchEntire(id)?.let { official ->
+                val (kind, slug) = official.destructured
+                val movies = kind == "movies"
+                return MdblistPublicList(id, "/lists/official/$slug", "mediatype=${if (movies) "movie" else "show"}", if (movies) CatalogType.MOVIE else CatalogType.SERIES)
+            }
+            EXTERNAL.matchEntire(id)?.let { return MdblistPublicList(id, "/external/lists/${it.groupValues[1]}") }
+            return if (NUMBER.matches(id) || USER_SLUG.matches(id)) MdblistPublicList(id, "/lists/$id") else null
+        }
 
-private val MDBLIST_LIST_URL = Regex("""mdblist\.com/lists/([^?#]+)""", RegexOption.IGNORE_CASE)
-private val MDBLIST_USER_SLUG = Regex("""[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*""")
+        private const val SLUG = "[A-Za-z0-9][A-Za-z0-9_.-]*"
+        private val PAGE = Regex("""mdblist\.com/lists/([^?#]+)""", RegexOption.IGNORE_CASE)
+        private val NUMBER = Regex("[0-9]+")
+        private val USER_SLUG = Regex("$SLUG/$SLUG")
+        private val OFFICIAL = Regex("official/(movies|shows)/($SLUG)")
+        private val EXTERNAL = Regex("$SLUG/external/([0-9]+)")
+    }
+}

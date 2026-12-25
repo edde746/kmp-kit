@@ -266,6 +266,27 @@ class MdblistTest {
         }
     }
 
+    /** MDBList's own lists are one per slug, films or shows by `mediatype`; an external list's info is no array. */
+    @Test
+    fun officialAndExternalListsAreReadAtTheirOwnAddresses() = runTest {
+        val service = ScriptedService(this) { request ->
+            when (request.path) {
+                "/lists/official/trending" -> json("""[{"id":1,"name":"Trending Shows","slug":"trending"}]""")
+                "/external/lists/123" -> json("""{"id":123,"name":"Imported","slug":"imported"}""")
+                "/lists/official/trending/items", "/external/lists/123/items" -> json("""[{"id":1,"title":"Shōgun","mediatype":"show","ids":{"tmdb":126308}}]""")
+                else -> error("unexpected $request")
+            }
+        }
+        val catalog = provider(service).catalog(FakeCredentials(TrackerService.MDBLIST))
+        val official = checkNotNull(catalog.publicList("https://mdblist.com/lists/official/shows/trending"))
+        assertEquals("Trending Shows" to CatalogType.SERIES, official.name to official.type)
+        assertEquals(listOf("Shōgun"), catalog.page(official).items.map { it.name })
+        assertEquals(listOf<String?>("show", "show"), service.requests.map { it.url.parameters["mediatype"] })
+        val external = checkNotNull(catalog.publicList("https://mdblist.com/lists/user/external/123"))
+        assertEquals("Imported" to null, external.name to external.type)
+        assertEquals(listOf("Shōgun"), catalog.page(external).items.map { it.name })
+    }
+
     @Test
     fun theUsersListsAreRowsPagedByOffset() = runTest {
         val service = ScriptedService(this) { request ->
