@@ -38,8 +38,13 @@ internal abstract class HistoryTracker(protected val api: AccountApi) : Realtime
     /** The date of a watch sent without one, `null` to leave it to the service. */
     protected open fun undatedAt(): Instant? = null
 
-    /** The service's own fields of a show in a history write. */
-    protected open fun JsonObjectBuilder.showFields() {}
+    /** How a write or scrobble names [context]'s item; `null` when it can't, and nothing goes out for it. */
+    protected open fun address(context: TrackerContext): ItemAddress? {
+        if (context.isMovie) return ids(context.ids, context.anime)?.let(ItemAddress::Movie)
+        val season = context.season ?: return null
+        val episode = context.episode ?: return null
+        return ids(context.ids, null)?.let { ItemAddress.Episode(it, season, episode) }
+    }
 
     override suspend fun markWatched(context: TrackerContext, watchedAt: Instant?) {
         writeHistory(listOf(HistoryItem(context, watchedAt)), watched = true)
@@ -51,10 +56,10 @@ internal abstract class HistoryTracker(protected val api: AccountApi) : Realtime
 
     /** The services answer 2xx whatever they resolved, listing under `not_found` what they couldn't. */
     override suspend fun writeHistory(items: List<HistoryItem>, watched: Boolean): List<HistoryItem> {
-        val body = historyBody(items, dated = watched, undatedAt(), { showFields() }, ::contextIds) ?: return emptyList()
+        val body = historyBody(items, dated = watched, undatedAt(), ::address) ?: return emptyList()
         val answer = api.post(if (watched) historyPath else "$historyPath/remove", body).fields()
         api.log.d { "${service.id}: marked ${if (watched) "watched" else "unwatched"} ${items.joinToString { it.context.videoId }}" }
-        val rejected = notFound(answer, items, ::contextIds)
+        val rejected = notFound(answer, items, ::address)
         if (rejected.isNotEmpty()) api.log.w { "${service.id}: not found ${rejected.joinToString { it.context.videoId }}" }
         return rejected
     }
@@ -105,16 +110,16 @@ internal abstract class HistoryTracker(protected val api: AccountApi) : Realtime
 
     /** A scrobble's body; `null` when the item can't be named. */
     protected fun scrobbleBody(context: TrackerContext, progress: Double): JsonObject? {
-        val ids = contextIds(context) ?: return null
-        val season = context.season
-        val episode = context.episode
-        if (!context.isMovie && (season == null || episode == null)) return null
+        val named = address(context) ?: return null
         return buildJsonObject {
             put("progress", progress)
-            if (season == null || episode == null || context.isMovie) {
-                put("movie", buildJsonObject { put("ids", ids) })
-            } else {
-                putEpisode(ids, season, episode)
+            when (named) {
+                is ItemAddress.Movie -> put("movie", buildJsonObject { put("ids", named.ids) })
+                is ItemAddress.Episode -> putEpisode(named.ids, named.season, named.number)
+                is ItemAddress.AnimeEpisode -> {
+                    put("anime", buildJsonObject { put("ids", named.ids) })
+                    put("episode", buildJsonObject { put("number", named.number) })
+                }
             }
         }
     }
@@ -127,8 +132,6 @@ internal abstract class HistoryTracker(protected val api: AccountApi) : Realtime
             put("number", episode)
         })
     }
-
-    private fun contextIds(context: TrackerContext): JsonObject? = ids(context.ids, if (context.isMovie) context.anime else null)
 
     protected companion object {
         /** An activity time as a mark to compare: an activity that never happened (`null` in the answer) is one too. */

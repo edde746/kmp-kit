@@ -264,6 +264,45 @@ class SimklTest {
         assertEquals(parse("""{"movies":[{"ids":{"simkl":37207,"imdb":"tt0245429"}}]}"""), parse(movieMark.body))
     }
 
+    /** guides/anime, path B: an entry without external ids or a season goes by the anime lists' ids and its own numbers. */
+    @Test
+    fun anAnimeEpisodeWithoutExternalIdsGoesByItsListEntry() = runTest {
+        var answer = """{"id":1,"action":"start"}"""
+        val service = ScriptedService(this) { json(answer, 201) }
+        val tracker = provider(service).tracker(FakeCredentials(TrackerService.SIMKL)) as RealtimeScrobble
+        val listed = TrackerContext("kitsu:51076", "kitsu:51076:4", TrackerMediaKind.EPISODE, anime = AnimeIds(mal = 62001, simkl = 3000001, kitsu = 51076), animeEpisode = 4)
+        val ids = """{"simkl":3000001,"mal":62001,"kitsu":51076}"""
+        tracker.scrobble(listed, ScrobbleState.START, 12.0)
+        assertEquals(parse("""{"progress":12.0,"anime":{"ids":$ids},"episode":{"number":4}}"""), parse(service.requests.last().body))
+
+        val fifth = listed.copy(videoId = "kitsu:51076:5", animeEpisode = 5)
+        val history = tracker as EpisodeHistory
+        // An external id without a season names no episode either.
+        answer = """{"added":{"episodes":1},"not_found":{"movies":[],"shows":[{"ids":$ids,"episodes":[{"number":5}]}],"episodes":[]}}"""
+        val rejected = history.writeHistory(listOf(HistoryItem(listed.copy(ids = ExternalIds(tmdb = 1))), HistoryItem(fifth)), watched = true)
+        assertEquals(parse("""{"anime":[{"ids":$ids,"episodes":[{"number":4},{"number":5}]}]}"""), parse(service.requests.last().body))
+        assertEquals(listOf(fifth.videoId), rejected.map { it.context.videoId })
+        tracker.markUnwatched(listed)
+        assertEquals("/sync/history/remove", service.requests.last().path)
+        assertEquals(parse("""{"anime":[{"ids":$ids,"episodes":[{"number":4}]}]}"""), parse(service.requests.last().body))
+        assertEquals(listOf<String?>("simkl=3000001/4", "simkl=3000001/5"), listOf(listed, fifth).map(history::historyRowIdentity), "queued apart")
+
+        // A film known by the lists alone too.
+        tracker.markWatched(TrackerContext("kitsu:1", "kitsu:1", TrackerMediaKind.MOVIE, anime = AnimeIds(mal = 7)))
+        assertEquals(parse("""{"movies":[{"ids":{"mal":7}}]}"""), parse(service.requests.last().body))
+    }
+
+    /** add-to-history, `use_tmdb_seasons`: TMDB and TVDB split some shows' seasons differently. */
+    @Test
+    fun tmdbsNumbersAreSentAsTmdbs() = runTest {
+        val service = ScriptedService(this) { json("""{"added":{"episodes":2}}""", 201) }
+        val tracker = provider(service).tracker(FakeCredentials(TrackerService.SIMKL)) as EpisodeHistory
+        val items = listOf(HistoryItem(episode.copy(tmdbNumbers = true)), HistoryItem(episode.copy(episode = 3)))
+        tracker.writeHistory(items, watched = false)
+        fun show(flag: String, number: Int) = """{"ids":{"tmdb":1399,"imdb":"tt0944947"},"$flag":true,"seasons":[{"number":1,"episodes":[{"number":$number}]}]}"""
+        assertEquals(parse("""{"shows":[${show("use_tmdb_seasons", 2)},${show("use_tvdb_anime_seasons", 3)}]}"""), parse(service.requests.single().body))
+    }
+
     @Test
     fun aRejectedTokenRefreshesAndEachLimitSignalSaysWhenToComeBack() = runTest {
         val service = ScriptedService(this) { request ->

@@ -7,18 +7,30 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
+/** How a service names one item, in a history write and in a scrobble: by [ids] and an episode's numbers. */
+internal sealed interface ItemAddress {
+    val ids: JsonObject
+
+    class Movie(override val ids: JsonObject) : ItemAddress
+
+    /** An episode by its show and [season]; [numbering] is the service's flag for whose numbers these are. */
+    class Episode(override val ids: JsonObject, val season: Int, val number: Int, val numbering: String? = null) : ItemAddress
+
+    /** An episode by its anime list entry, which has no seasons (Simkl). */
+    class AnimeEpisode(override val ids: JsonObject, val number: Int) : ItemAddress
+}
+
 /**
  * The history body Trakt (`/sync/history`), Simkl (`/sync/history`) and MDBList (`/sync/watched`) share, removals
- * included: `movies` by their ids, episodes under their show's ids as `shows[].seasons[].episodes[]` by number.
- * [ids] names an item on the service, `null` when it can't, which leaves the item out, as is an episode without
- * numbers. With [dated], items carry their `watched_at` ([undatedAt] for one without), and plays of one item at
- * different times all go; the same play named twice goes once. [show] adds the service's own fields to each show entry.
+ * included: `movies` by their ids, episodes under their show's ids as `shows[].seasons[].episodes[]` by number, and an
+ * anime list entry's as `anime[].episodes[]`. [address] names an item on the service, `null` when it can't, which leaves
+ * the item out. With [dated], items carry their `watched_at` ([undatedAt] for one without), and plays of one item at
+ * different times all go; the same play named twice goes once.
  *
  * `null` when no item is left.
  */
@@ -26,77 +38,83 @@ internal fun historyBody(
     items: List<HistoryItem>,
     dated: Boolean,
     undatedAt: Instant? = null,
-    show: JsonObjectBuilder.() -> Unit = {},
-    ids: (TrackerContext) -> JsonObject?,
+    address: (TrackerContext) -> ItemAddress?,
 ): JsonObject? {
     val movies = LinkedHashSet<JsonObject>()
-    // Show ids → season → its plays.
+    // The show's ids and numbering → season → its plays.
     val shows = LinkedHashMap<JsonObject, LinkedHashMap<Int, LinkedHashSet<JsonObject>>>()
+    val anime = LinkedHashMap<JsonObject, LinkedHashSet<JsonObject>>()
     for (item in items) {
-        val context = item.context
-        val itemIds = ids(context)?.takeIf { it.isNotEmpty() } ?: continue
+        val named = address(item.context) ?: continue
         val date = if (dated) (item.watchedAt ?: undatedAt)?.toString() else null
-        if (context.isMovie) {
-            movies += buildJsonObject {
-                put("ids", itemIds)
-                putIfNotNull("watched_at", date)
-            }
-            continue
-        }
-        val season = context.season ?: continue
-        val number = context.episode ?: continue
-        shows.getOrPut(itemIds) { LinkedHashMap() }.getOrPut(season) { LinkedHashSet() } += buildJsonObject {
+        fun play(number: Int) = buildJsonObject {
             put("number", number)
             putIfNotNull("watched_at", date)
         }
+        when (named) {
+            is ItemAddress.Movie -> movies += buildJsonObject {
+                put("ids", named.ids)
+                putIfNotNull("watched_at", date)
+            }
+            is ItemAddress.Episode -> {
+                val show = buildJsonObject {
+                    put("ids", named.ids)
+                    if (named.numbering != null) put(named.numbering, true)
+                }
+                shows.getOrPut(show) { LinkedHashMap() }.getOrPut(named.season) { LinkedHashSet() } += play(named.number)
+            }
+            is ItemAddress.AnimeEpisode ->
+                anime.getOrPut(buildJsonObject { put("ids", named.ids) }) { LinkedHashSet() } += play(named.number)
+        }
     }
-    if (movies.isEmpty() && shows.isEmpty()) return null
+    if (movies.isEmpty() && shows.isEmpty() && anime.isEmpty()) return null
     return buildJsonObject {
         if (movies.isNotEmpty()) put("movies", JsonArray(movies.toList()))
         if (shows.isNotEmpty()) put("shows", buildJsonArray {
-            for ((showIds, seasons) in shows) add(buildJsonObject {
-                put("ids", showIds)
-                show()
-                put("seasons", buildJsonArray {
-                    for ((number, episodes) in seasons) add(buildJsonObject {
-                        put("number", number)
-                        put("episodes", JsonArray(episodes.toList()))
-                    })
+            for ((show, seasons) in shows) add(JsonObject(show + ("seasons" to buildJsonArray {
+                for ((number, episodes) in seasons) add(buildJsonObject {
+                    put("number", number)
+                    put("episodes", JsonArray(episodes.toList()))
                 })
-            })
+            })))
+        })
+        if (anime.isNotEmpty()) put("anime", buildJsonArray {
+            for ((entry, episodes) in anime) add(JsonObject(entry + ("episodes" to JsonArray(episodes.toList()))))
         })
     }
 }
 
 /**
- * The [items] a write's answer lists under `not_found`, by any of their [ids]. `shows` echoes a show the service
- * doesn't know, with the seasons and episodes sent or with none; `seasons` and `episodes` echo a known show with only
- * what it doesn't have. MDBList documents no shape: an answer that names nothing readable is about the item only when
- * the write had one.
+ * The [items] a write's answer lists under `not_found`, by any of the ids [address] names them by. `shows` echoes a show
+ * the service doesn't know, with the seasons and episodes sent or with none; `seasons` and `episodes` echo a known show
+ * with only what it doesn't have. An anime list entry comes back in any of these groups or its own. MDBList documents no
+ * shape: an answer that names nothing readable is about the item only when the write had one.
  */
-internal fun notFound(answer: JsonObject, items: List<HistoryItem>, ids: (TrackerContext) -> JsonObject?): List<HistoryItem> {
+internal fun notFound(answer: JsonObject, items: List<HistoryItem>, address: (TrackerContext) -> ItemAddress?): List<HistoryItem> {
     val notFound = answer["not_found"].obj.orEmpty()
     val movies = notFound["movies"].objects
     val shows = notFound["shows"].objects
     val parts = notFound["seasons"].objects + notFound["episodes"].objects
+    val anime = notFound["anime"].objects + shows + parts
     val listed = items.filter { item ->
-        val context = item.context
-        val itemIds = ids(context) ?: return@filter false
-        if (context.isMovie) {
-            movies.any { sharesId(it, itemIds) }
-        } else {
-            shows.any { sharesId(it, itemIds) && (it["seasons"] == null || names(it, context)) } ||
-                parts.any { sharesId(it, itemIds) && names(it, context) }
+        when (val named = address(item.context)) {
+            null -> false
+            is ItemAddress.Movie -> movies.any { sharesId(it, named.ids) }
+            is ItemAddress.Episode ->
+                shows.any { sharesId(it, named.ids) && (it["seasons"] == null || names(it, named)) } ||
+                    parts.any { sharesId(it, named.ids) && names(it, named) }
+            is ItemAddress.AnimeEpisode -> anime.any { sharesId(it, named.ids) && (it["episodes"] == null || holds(it, named.number)) }
         }
     }
     return if (listed.isEmpty() && items.size == 1 && anyNotFound(answer)) items else listed
 }
 
-/** Whether [show]'s `seasons` hold [context]'s episode, or its season without naming episodes. */
-private fun names(show: JsonObject, context: TrackerContext): Boolean = show["seasons"].objects.any { season ->
-    season["number"].flexibleInt == context.season &&
-        (season["episodes"] == null || season["episodes"].objects.any { it["number"].flexibleInt == context.episode })
+/** Whether [show]'s `seasons` hold [episode], or its season without naming episodes. */
+private fun names(show: JsonObject, episode: ItemAddress.Episode): Boolean = show["seasons"].objects.any { season ->
+    season["number"].flexibleInt == episode.season && (season["episodes"] == null || holds(season, episode.number))
 }
+
+private fun holds(parent: JsonObject, number: Int): Boolean = parent["episodes"].objects.any { it["number"].flexibleInt == number }
 
 /**
  * Whether a list write's answer says the service didn't know something it was sent: a `not_found` that is a count above

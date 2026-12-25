@@ -243,10 +243,22 @@ internal class SimklAccountClient(private val api: SimklApi) : AccountApiClient(
     override suspend fun redirect(query: String): String? = api.redirect(apiQuery(query))
 }
 
-/** Simkl's own id first (the anime mapping's, stricter for anime), then the external ids; `null` if none. */
+/**
+ * Simkl's own id first (the anime mapping's, stricter for anime), then the external ids; without either, the anime
+ * lists' ([simklAnimeIds]). `null` if none.
+ */
 internal fun simklIds(external: ExternalIds, anime: AnimeIds?): JsonObject? = buildJsonObject {
     anime?.simkl?.let { put("simkl", it) }
     external.tvdb?.let { put("tvdb", it) }
     external.tmdb?.let { put("tmdb", it) }
     external.imdbId?.let { put("imdb", it) }
+}.takeIf { it.isNotEmpty() } ?: anime?.let(::simklAnimeIds)
+
+/** The ids of one anime list entry, each naming the same Simkl title; `null` if none. */
+internal fun simklAnimeIds(anime: AnimeIds): JsonObject? = buildJsonObject {
+    anime.simkl?.let { put("simkl", it) }
+    anime.mal?.let { put("mal", it) }
+    anime.anilist?.let { put("anilist", it) }
+    anime.anidb?.let { put("anidb", it) }
+    anime.kitsu?.let { put("kitsu", it) }
 }.takeIf { it.isNotEmpty() }

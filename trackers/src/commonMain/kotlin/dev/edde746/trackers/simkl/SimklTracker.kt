@@ -9,6 +9,7 @@ import dev.edde746.trackers.ScrobbleState
 import dev.edde746.trackers.TrackerContext
 import dev.edde746.trackers.TrackerException
 import dev.edde746.trackers.client.HistoryTracker
+import dev.edde746.trackers.client.ItemAddress
 import dev.edde746.trackers.client.RatedTitle
 import dev.edde746.trackers.client.RatingMatch
 import dev.edde746.trackers.client.TrackerHttp
@@ -21,8 +22,6 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonObjectBuilder
-import kotlinx.serialization.json.put
 
 /**
  * The Simkl account's write side (api.simkl.org/guides/scrobble, …/api-reference/simkl/add-to-history).
@@ -30,8 +29,10 @@ import kotlinx.serialization.json.put
  * Simkl takes any external id and prefers its own, which the anime mapping may add to movies and whole titles. An
  * episode goes by its show's external ids alone, numbered as they number it (TVDB-style seasons): Simkl maps that onto
  * its anime entries itself (api.simkl.org/guides/anime, path A, which it recommends to media players), whereas the
- * mapping's Simkl id, which it would resolve first, names one AniDB-style entry those numbers don't count in. The row
- * identity stays on the external ids, which don't depend on whether a mapping was downloaded.
+ * mapping's Simkl id, which it would resolve first, names one AniDB-style entry those numbers don't count in. Only an
+ * episode without external ids or a season, as of newer and smaller anime, goes by its list entry and its number there
+ * (path B). The row identity stays on the external ids where there are any, which don't depend on whether a mapping was
+ * downloaded.
  */
 internal class SimklTracker(api: SimklApi) : HistoryTracker(api) {
     /**
@@ -49,12 +50,27 @@ internal class SimklTracker(api: SimklApi) : HistoryTracker(api) {
 
     override fun ids(external: ExternalIds, anime: AnimeIds?): JsonObject? = simklIds(external, anime)
 
-    override fun historyRowIdentity(context: TrackerContext): String? =
-        context.ids.rowIdentity() ?: context.anime?.simkl?.let { "simkl=$it" }
+    /** An entry's rows are its episodes, which no season tells apart. */
+    override fun historyRowIdentity(context: TrackerContext): String? {
+        val entry = context.anime?.let(::simklAnimeIds)?.entries?.first()?.let { (scheme, id) -> "$scheme=$id" }
+        return when (val named = address(context)) {
+            is ItemAddress.AnimeEpisode -> "$entry/${named.number}"
+            else -> context.ids.rowIdentity() ?: entry
+        }
+    }
 
-    /** Has Simkl read an anime's season as TVDB's; other shows ignore it. */
-    override fun JsonObjectBuilder.showFields() {
-        put("use_tvdb_anime_seasons", true)
+    /**
+     * Has Simkl read a season as TVDB's, which only an anime's needs, or as TMDB's, which may split any show otherwise
+     * (api.simkl.org/api-reference/simkl/add-to-history). A scrobble takes neither flag.
+     */
+    override fun address(context: TrackerContext): ItemAddress? {
+        val named = super.address(context)
+        if (context.isMovie) return named
+        if (named is ItemAddress.Episode) {
+            return ItemAddress.Episode(named.ids, named.season, named.number, if (context.tmdbNumbers) "use_tmdb_seasons" else "use_tvdb_anime_seasons")
+        }
+        val number = context.animeEpisode?.takeIf { it > 0 } ?: return null
+        return context.anime?.let(::simklAnimeIds)?.let { ItemAddress.AnimeEpisode(it, number) }
     }
 
     override suspend fun scrobble(context: TrackerContext, state: ScrobbleState, progressPercent: Double) {

@@ -19,21 +19,22 @@ class HistoryBodyTest {
 
     private fun movie(tmdb: Int) = TrackerContext("m", "v", TrackerMediaKind.MOVIE, ExternalIds(tmdb = tmdb))
 
-    private fun ids(context: TrackerContext): JsonObject = buildJsonObject {
-        context.ids.tvdb?.let { put("tvdb", it) }
-        context.ids.tmdb?.let { put("tmdb", it) }
+    private fun address(context: TrackerContext): ItemAddress? {
+        val ids = buildJsonObject {
+            context.ids.tvdb?.let { put("tvdb", it) }
+            context.ids.tmdb?.let { put("tmdb", it) }
+        }
+        return if (context.isMovie) ItemAddress.Movie(ids) else ItemAddress.Episode(ids, context.season ?: return null, context.episode ?: return null)
     }
 
-    /** An empty id object would reach Trakt or Simkl as `{"ids":{}}`, which fails the whole batch with a 400. */
     @Test
     fun whatTheServiceCantAddressIsLeftOutAndNothingLeftSendsNothing() {
         val at = Instant.parse("2026-01-01T00:00:00Z")
         val items = listOf(HistoryItem(movie(9), at), HistoryItem(episode(1, 1, 1)), HistoryItem(episode(1, null, 1)))
-        assertNull(historyBody(items, dated = true) { JsonObject(emptyMap()) })
         assertNull(historyBody(items, dated = true) { null })
         assertEquals<JsonElement?>(
             parse("""{"movies":[{"ids":{"tmdb":9}}],"shows":[{"ids":{"tvdb":1},"seasons":[{"number":1,"episodes":[{"number":1}]}]}]}"""),
-            historyBody(items, dated = false, ids = ::ids),
+            historyBody(items, dated = false, address = ::address),
         )
     }
 
@@ -48,11 +49,11 @@ class HistoryBodyTest {
                 """{"movies":[{"ids":{"tmdb":9},"watched_at":"$first"},{"ids":{"tmdb":9},"watched_at":"$second"}],
                    "shows":[{"ids":{"tvdb":1},"seasons":[{"number":1,"episodes":[{"number":1,"watched_at":"$first"},{"number":1,"watched_at":"$second"}]}]}]}""",
             ),
-            historyBody(items, dated = true, ids = ::ids),
+            historyBody(items, dated = true, address = ::address),
         )
         assertEquals<JsonElement?>(
             parse("""{"movies":[{"ids":{"tmdb":9}}],"shows":[{"ids":{"tvdb":1},"seasons":[{"number":1,"episodes":[{"number":1}]}]}]}"""),
-            historyBody(items, dated = false, ids = ::ids),
+            historyBody(items, dated = false, address = ::address),
             "a removal names each once",
         )
     }
@@ -61,7 +62,7 @@ class HistoryBodyTest {
     @Test
     fun aNotFoundEpisodeRejectsThatEpisodeOnly() {
         val items = listOf(HistoryItem(episode(1, 1, 1)), HistoryItem(episode(1, 1, 2)), HistoryItem(episode(1, 2, 1)), HistoryItem(movie(9)))
-        fun rejected(answer: String) = notFound(parse(answer) as JsonObject, items, ::ids).map { it.context.season to it.context.episode }
+        fun rejected(answer: String) = notFound(parse(answer) as JsonObject, items, ::address).map { it.context.season to it.context.episode }
         assertEquals(
             listOf<Pair<Int?, Int?>>(1 to 2),
             rejected("""{"not_found":{"episodes":[{"ids":{"tvdb":1},"seasons":[{"number":1,"episodes":[{"number":2}]}]}]}}"""),
