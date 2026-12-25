@@ -98,8 +98,14 @@ public enum class ScrobbleState { START, PAUSE, SEEK, STOP }
  *
  * @param resendThrottle minimum gap before the same state (a re-`start`) may be reported again.
  * @param seekThrottle minimum gap between two seek checkpoints, or `null` when the service wants none.
+ * @param startPercent the position (0–100) before which a playback isn't to be reported: the service ignores a stop
+ *   there, so a start would go on showing a title that was left at once as being watched.
  */
-public data class ScrobblePolicy(public val resendThrottle: Duration, public val seekThrottle: Duration?)
+public data class ScrobblePolicy(
+    public val resendThrottle: Duration,
+    public val seekThrottle: Duration?,
+    public val startPercent: Double = 0.0,
+)
 
 /**
  * Takes live playback reports (Trakt, Simkl, MDBList) and decides watched state from them. A caller leaves such a

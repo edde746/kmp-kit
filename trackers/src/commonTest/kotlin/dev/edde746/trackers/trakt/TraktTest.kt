@@ -157,6 +157,17 @@ class TraktTest {
         assertEquals(422, assertFailsWith<TrackerException.Api> { tracker.scrobble(movie, ScrobbleState.START, 0.0) }.status)
     }
 
+    /** Trakt refuses a pause below 1% and from 80% on with a 422; a seek there still starts at its new position. */
+    @Test
+    fun aRefusedPauseIsDoneAndASeekStillStarts() = runTest {
+        val service = ScriptedService(this) { if (it.path == "/scrobble/pause") Answer(422) else json("{}", 201) }
+        val tracker = provider(service).tracker(FakeCredentials(TrackerService.TRAKT)) as RealtimeScrobble
+        tracker.scrobble(movie, ScrobbleState.SEEK, 85.0)
+        assertEquals(listOf("/scrobble/pause", "/scrobble/start"), service.requests.map { it.path })
+        tracker.scrobble(movie, ScrobbleState.PAUSE, 0.5)
+        assertEquals(422, assertFailsWith<TrackerException.Api> { tracker.scrobble(movie, ScrobbleState.PAUSE, 50.0) }.status)
+    }
+
     @Test
     fun aSeeksPauseAndStartGoASecondApartAsTraktsWriteLimitAsks() = runTest {
         val sentAt = mutableListOf<Long>()

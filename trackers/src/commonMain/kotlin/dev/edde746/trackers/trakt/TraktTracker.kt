@@ -33,6 +33,7 @@ internal class TraktTracker(api: AccountApi) : HistoryTracker(api) {
         resendThrottle = 30.seconds,
         // A slider drag emits many positions; one checkpoint per window reaches Trakt.
         seekThrottle = 5.seconds,
+        startPercent = FIRST_SAVED_PERCENT,
     )
 
     override fun ids(external: ExternalIds, anime: AnimeIds?): JsonObject? = external.toJson().takeIf { it.isNotEmpty() }
@@ -43,24 +44,28 @@ internal class TraktTracker(api: AccountApi) : HistoryTracker(api) {
         val body = scrobbleBody(context, progressPercent) ?: return
         when (state) {
             ScrobbleState.START -> scrobble("start", body)
-            ScrobbleState.PAUSE -> scrobble("pause", body)
+            ScrobbleState.PAUSE -> pause(body, progressPercent)
             // Trakt has no seek event. Official clients checkpoint with pause + start at the new position; without it
             // "resume on another device" keeps the pre-seek position until the next pause or stop.
             ScrobbleState.SEEK -> {
-                scrobble("pause", body)
+                pause(body, progressPercent)
                 // Two writes: the limit applies between them too. One channel entry, so shedding never splits the pair.
                 delay(writeSpacing)
                 scrobble("start", body)
             }
             // A stop below 1% answers 422 and saves nothing: as good as sent.
-            ScrobbleState.STOP -> scrobble("stop", body, tooEarly = progressPercent < 1)
+            ScrobbleState.STOP -> scrobble("stop", body, savesNothing = progressPercent < FIRST_SAVED_PERCENT)
         }
         api.log.d { "trakt: scrobble ${state.name.lowercase()} ${context.videoId}" }
     }
 
+    /** Trakt keeps no resume point below 1% or from 80% on, and answers a pause there with a 422 too. */
+    private suspend fun pause(body: JsonObject, percent: Double) =
+        scrobble("pause", body, savesNothing = percent < FIRST_SAVED_PERCENT || percent >= recordsStopFrom(null))
+
     /** Trakt takes one scrobble per item within its window and answers the rest with a 409: already recorded. */
-    private suspend fun scrobble(action: String, body: JsonObject, tooEarly: Boolean = false) {
-        api.post("/scrobble/$action", body) { TrackerHttp.isOk(it) || it == 409 || tooEarly && it == 422 }
+    private suspend fun scrobble(action: String, body: JsonObject, savesNothing: Boolean = false) {
+        api.post("/scrobble/$action", body) { TrackerHttp.isOk(it) || it == 409 || savesNothing && it == 422 }
     }
 
     override suspend fun ratingsChangedAt(kind: RatingKind): String? =
@@ -81,5 +86,8 @@ internal class TraktTracker(api: AccountApi) : HistoryTracker(api) {
     private companion object {
         /** The most Trakt answers at once. */
         const val RATINGS_PAGE = 250
+
+        /** Trakt ignores a stop or pause before it. */
+        const val FIRST_SAVED_PERCENT = 1.0
     }
 }
