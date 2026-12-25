@@ -124,7 +124,11 @@ public interface RealtimeScrobble : Tracker {
  * rate (its kind, its ids, a season or episode without its number) fails as [TrackerException.Unsupported].
  */
 public interface Rating : Tracker {
-    /** The account's rating of [target], or `null` when there is none. */
+    /**
+     * The account's rating of [target], or `null` when there is none. Trakt, Simkl and MDBList answer only the whole
+     * list of the account's ratings: the tracker reads it once and keeps it in memory, with the ratings given through
+     * it, and shows one given elsewhere up to a quarter of an hour late.
+     */
     public suspend fun rating(target: RatingTarget): Int?
 
     public suspend fun rate(target: RatingTarget, score: Int)

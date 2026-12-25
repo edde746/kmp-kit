@@ -2,12 +2,13 @@ package dev.edde746.trackers.mdblist
 
 import dev.edde746.trackers.AnimeIds
 import dev.edde746.trackers.ExternalIds
-import dev.edde746.trackers.RatingTarget
+import dev.edde746.trackers.RatingKind
 import dev.edde746.trackers.ScrobblePolicy
 import dev.edde746.trackers.ScrobbleState
 import dev.edde746.trackers.TrackerContext
 import dev.edde746.trackers.client.AccountApi
 import dev.edde746.trackers.client.HistoryTracker
+import dev.edde746.trackers.client.RatedTitle
 import dev.edde746.trackers.client.RatingMatch
 import dev.edde746.trackers.client.anyNotFound
 import dev.edde746.trackers.client.arr
@@ -76,21 +77,24 @@ internal class MdblistTracker(api: AccountApi, private val nowEpochSeconds: () -
         })
     }
 
+    /** One time for the ratings of every kind. */
+    override suspend fun ratingsChangedAt(kind: RatingKind): String? = activity(api.get("/sync/last_activities").jsonObject()["rated_at"])
+
     /** MDBList has no per-item rating lookup: `/sync/ratings` pages through every rating, each page split by kind. */
-    override suspend fun rating(target: RatingTarget): Int? {
-        val ids = ratingIds(target)
+    override suspend fun readRatings(kind: RatingKind): Map<RatingKind, List<RatedTitle>> {
+        val rated = RatingKind.entries.associateWith { ArrayList<RatedTitle>() }
         var cursor: String? = null
         do {
             val response = api.get("/sync/ratings", "limit=$RATINGS_PAGE" + cursor?.let { "&cursor=${it.encodeURLParameter()}" }.orEmpty())
             val body = response.jsonObject()
-            body[RatingMatch.listName(target.kind)].objects
-                .firstOrNull { RatingMatch.entryMatches(target, it, ids) }
-                ?.let { return RatingMatch.score(it["rating"]) }
+            for ((listed, titles) in rated) {
+                body[RatingMatch.listName(listed)].objects.mapNotNullTo(titles) { RatingMatch.rated(listed, it) }
+            }
             val next = (body["pagination"].obj?.get("next_cursor").string ?: response.headers["X-Next-Cursor"])
                 ?.takeIf { it.isNotEmpty() && it != cursor }
             cursor = next
         } while (next != null)
-        return null
+        return rated
     }
 
     override fun notRated(answer: JsonObject): Boolean = anyNotFound(answer) || !answer["errors"].arr.isNullOrEmpty()

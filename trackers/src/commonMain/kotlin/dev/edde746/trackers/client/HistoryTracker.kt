@@ -12,6 +12,7 @@ import dev.edde746.trackers.TrackerContext
 import dev.edde746.trackers.TrackerException
 import dev.edde746.trackers.TrackerService
 import kotlin.time.Instant
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
@@ -64,13 +65,28 @@ internal abstract class HistoryTracker(protected val api: AccountApi) : Realtime
         markWatched(context)
     }
 
+    private val ratings = KeptRatings(api.clock, { ratingsChangedAt(it) }, { readRatings(it) })
+
+    /** When the service's activities say the account's ratings of [kind] last changed ([activity]). */
+    protected abstract suspend fun ratingsChangedAt(kind: RatingKind): String?
+
+    /** The account's ratings of [kind], all pages of them, and of the other kinds that come with it. */
+    protected abstract suspend fun readRatings(kind: RatingKind): Map<RatingKind, List<RatedTitle>>
+
+    override suspend fun rating(target: RatingTarget): Int? = ratings.score(target, ratingIds(target))
+
     override suspend fun rate(target: RatingTarget, score: Int) {
-        val answer = api.post("/sync/ratings", RatingMatch.body(target, ratingIds(target), score.coerceIn(1, 10))).fields()
+        val ids = ratingIds(target)
+        val given = score.coerceIn(1, 10)
+        val answer = api.post("/sync/ratings", RatingMatch.body(target, ids, given)).fields()
         if (notRated(answer)) throw TrackerException.Unsupported(service, "rating of a title the service doesn't know")
+        ratings.wrote(target, ids, given)
     }
 
     override suspend fun clearRating(target: RatingTarget) {
-        api.post("/sync/ratings/remove", RatingMatch.body(target, ratingIds(target)))
+        val ids = ratingIds(target)
+        api.post("/sync/ratings/remove", RatingMatch.body(target, ids))
+        ratings.wrote(target, ids, score = null)
     }
 
     /** Whether the 2xx [answer] to a rating of one title says it wasn't rated. */
@@ -114,7 +130,10 @@ internal abstract class HistoryTracker(protected val api: AccountApi) : Realtime
 
     private fun contextIds(context: TrackerContext): JsonObject? = ids(context.ids, if (context.isMovie) context.anime else null)
 
-    private companion object {
-        const val SCROBBLE_WATCHED_PERCENT = 80.0
+    protected companion object {
+        /** An activity time as a mark to compare: an activity that never happened (`null` in the answer) is one too. */
+        fun activity(time: JsonElement?): String? = time?.toString()
+
+        private const val SCROBBLE_WATCHED_PERCENT = 80.0
     }
 }

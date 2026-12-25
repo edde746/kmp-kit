@@ -11,8 +11,8 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
 /**
- * The `/sync/ratings` helpers Trakt, Simkl and MDBList share: each service answers a whole list of the user's ratings,
- * which is scanned for the item. Scores are 1–10 on all three, the app's own scale.
+ * The `/sync/ratings` helpers Trakt, Simkl and MDBList share: reading the entries of a list of the user's ratings and
+ * telling which is a title's. Scores are 1–10 on all three, the app's own scale.
  */
 internal object RatingMatch {
     /** The `/sync/ratings/<list>` name for [kind]. */
@@ -24,23 +24,22 @@ internal object RatingMatch {
     }
 
     /**
-     * Whether a ratings [entry] is about [target], whose ids are [localIds]. Season and episode rows may carry their
-     * show inline (`season.show` / `episode.show`) instead of as a sibling `show`; the inline form wins.
+     * The rating of a [kind] list's [entry], `null` when it names nothing or no score. Season and episode rows may carry
+     * their show inline (`season.show` / `episode.show`) instead of as a sibling `show`; the inline form wins.
      */
-    fun entryMatches(target: RatingTarget, entry: JsonObject, localIds: JsonObject): Boolean {
-        val show = entry["show"]
-        return when (target.kind) {
-            RatingKind.MOVIE -> idsMatch(nestedIds(entry["movie"]), localIds)
-            RatingKind.SHOW -> idsMatch(nestedIds(show), localIds)
-            RatingKind.SEASON ->
-                idsMatch(nestedIds(entry["season"].obj?.get("show") ?: show), localIds) &&
-                    entry["season"].obj?.get("number").flexibleInt.let { it != null && it == target.season }
-            RatingKind.EPISODE -> {
-                val episode = entry["episode"].obj
-                idsMatch(nestedIds(episode?.get("show") ?: show), localIds) &&
-                    episode?.get("number").flexibleInt.let { it != null && it == target.episode } &&
-                    episode?.get("season").flexibleInt.let { it != null && it == target.season }
-            }
+    fun rated(kind: RatingKind, entry: JsonObject): RatedTitle? {
+        val score = score(entry["rating"]) ?: return null
+        val part = when (kind) {
+            RatingKind.MOVIE, RatingKind.SHOW -> null
+            RatingKind.SEASON -> entry["season"].obj ?: return null
+            RatingKind.EPISODE -> entry["episode"].obj ?: return null
+        }
+        val ids = nestedIds(if (kind == RatingKind.MOVIE) entry["movie"] else part?.get("show") ?: entry["show"]) ?: return null
+        return when (kind) {
+            RatingKind.MOVIE, RatingKind.SHOW -> RatedTitle(ids, score)
+            RatingKind.SEASON -> RatedTitle(ids, score, season = part?.get("number").flexibleInt ?: return null)
+            RatingKind.EPISODE ->
+                RatedTitle(ids, score, part?.get("season").flexibleInt ?: return null, part?.get("number").flexibleInt ?: return null)
         }
     }
 

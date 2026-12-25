@@ -208,8 +208,9 @@ class MdblistTest {
     @Test
     fun ratingsAreFoundInTheirKindsList() = runTest {
         val service = ScriptedService(this) { request ->
-            when (request.method) {
-                "GET" -> json(
+            when {
+                request.path == "/sync/last_activities" -> json("""{"rated_at":"2025-10-21T14:00:00Z"}""")
+                request.method == "GET" -> json(
                     """{"movies":[{"rating":8,"rated_at":"2025-10-21T14:00:00Z","movie":{"title":"The Shawshank Redemption","ids":{"imdb":"tt0111161","tmdb":278}}}],"shows":[],"seasons":[],"episodes":[],"pagination":{"total":1,"limit":100,"offset":0}}""",
                 )
                 else -> json("""{"updated":{"movies":1},"not_found":{},"errors":[]}""")
@@ -225,6 +226,7 @@ class MdblistTest {
     @Test
     fun aRatingIsFoundOnALaterPage() = runTest {
         val service = ScriptedService(this) { request ->
+            if (request.path == "/sync/last_activities") return@ScriptedService json("""{"rated_at":"2025-10-21T14:00:00Z"}""")
             when (request.url.parameters["cursor"]) {
                 null -> json("""{"movies":[{"rating":3,"movie":{"ids":{"tmdb":1}}}],"pagination":{"next_cursor":"a+b="}}""")
                 "a+b=" -> json("""{"movies":[{"rating":8,"movie":{"ids":{"tmdb":278}}}]}""", headers = mapOf("X-Next-Cursor" to "c"))
@@ -234,9 +236,9 @@ class MdblistTest {
         }
         val tracker = provider(service).tracker(FakeCredentials(TrackerService.MDBLIST)) as Rating
         assertEquals(8, tracker.rating(RatingTarget(RatingKind.MOVIE, ExternalIds(tmdb = 278))))
-        assertEquals(2, service.requests.size, "found: the rest isn't read")
         assertNull(tracker.rating(RatingTarget(RatingKind.MOVIE, ExternalIds(tmdb = 5))))
-        assertEquals(5, service.requests.size)
+        assertNull(tracker.rating(RatingTarget(RatingKind.SHOW, ExternalIds(tmdb = 5))))
+        assertEquals(3, service.to("/sync/ratings").size, "one read of the three pages has every kind")
     }
 
     @Test

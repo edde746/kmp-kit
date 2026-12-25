@@ -2,14 +2,16 @@ package dev.edde746.trackers.trakt
 
 import dev.edde746.trackers.AnimeIds
 import dev.edde746.trackers.ExternalIds
-import dev.edde746.trackers.RatingTarget
+import dev.edde746.trackers.RatingKind
 import dev.edde746.trackers.ScrobblePolicy
 import dev.edde746.trackers.ScrobbleState
 import dev.edde746.trackers.TrackerContext
 import dev.edde746.trackers.client.AccountApi
 import dev.edde746.trackers.client.HistoryTracker
+import dev.edde746.trackers.client.RatedTitle
 import dev.edde746.trackers.client.RatingMatch
 import dev.edde746.trackers.client.TrackerHttp
+import dev.edde746.trackers.client.obj
 import dev.edde746.trackers.client.objects
 import dev.edde746.trackers.client.toJson
 import dev.edde746.trackers.rowIdentity
@@ -61,18 +63,19 @@ internal class TraktTracker(api: AccountApi) : HistoryTracker(api) {
         api.post("/scrobble/$action", body) { TrackerHttp.isOk(it) || it == 409 || tooEarly && it == 422 }
     }
 
+    override suspend fun ratingsChangedAt(kind: RatingKind): String? =
+        activity(api.get("/sync/last_activities").jsonObject()[RatingMatch.listName(kind)].obj?.get("rated_at"))
+
     /** Trakt has no per-item lookup: `/sync/ratings/{type}` pages through every rating, ten at a time unless asked for more. */
-    override suspend fun rating(target: RatingTarget): Int? {
-        val ids = ratingIds(target)
+    override suspend fun readRatings(kind: RatingKind): Map<RatingKind, List<RatedTitle>> {
+        val rated = ArrayList<RatedTitle>()
         var page = 0
         do {
             page++
-            val response = api.get("/sync/ratings/${RatingMatch.listName(target.kind)}", "page=$page&limit=$RATINGS_PAGE")
-            response.jsonArray().objects
-                .firstOrNull { RatingMatch.entryMatches(target, it, ids) }
-                ?.let { return RatingMatch.score(it["rating"]) }
+            val response = api.get("/sync/ratings/${RatingMatch.listName(kind)}", "page=$page&limit=$RATINGS_PAGE")
+            response.jsonArray().objects.mapNotNullTo(rated) { RatingMatch.rated(kind, it) }
         } while (TraktCatalog.hasNext(response, page))
-        return null
+        return mapOf(kind to rated)
     }
 
     private companion object {

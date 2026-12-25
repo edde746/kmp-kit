@@ -6,6 +6,7 @@ import dev.edde746.trackers.TrackerCredentials
 import dev.edde746.trackers.TrackerException
 import dev.edde746.trackers.TrackerService
 import io.ktor.http.HttpMethod
+import kotlin.time.Clock
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -25,6 +26,8 @@ internal open class AccountApi(
     val service: TrackerService get() = http.service
 
     val log: Log get() = http.log
+
+    val clock: Clock get() = http.clock
 
     /** [query] is encoded, without its `?`. */
     open suspend fun request(

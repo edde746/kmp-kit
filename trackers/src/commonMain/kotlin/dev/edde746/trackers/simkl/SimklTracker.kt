@@ -9,6 +9,7 @@ import dev.edde746.trackers.ScrobbleState
 import dev.edde746.trackers.TrackerContext
 import dev.edde746.trackers.TrackerException
 import dev.edde746.trackers.client.HistoryTracker
+import dev.edde746.trackers.client.RatedTitle
 import dev.edde746.trackers.client.RatingMatch
 import dev.edde746.trackers.client.TrackerHttp
 import dev.edde746.trackers.client.obj
@@ -70,24 +71,30 @@ internal class SimklTracker(api: SimklApi) : HistoryTracker(api) {
         api.log.d { "simkl: scrobble $action ${context.videoId}" }
     }
 
+    /** Of both lists a title may be in ([readRatings]), as one mark. */
+    override suspend fun ratingsChangedAt(kind: RatingKind): String? {
+        val activities = api.get("/sync/activities").jsonObject()
+        val times = listOf(if (kind == RatingKind.MOVIE) "movies" else "tv_shows", "anime").map { activity(activities[it].obj?.get("rated_at")) }
+        return if (null in times) null else times.joinToString()
+    }
+
     /**
-     * The user's own score (`user_rating`) from `/sync/ratings/<type>/1,…,10`, which lists rated items only
+     * The user's own scores (`user_rating`) from `/sync/ratings/<type>/1,…,10`, which lists rated items only
      * (api.simkl.org/api-reference/simkl/get-user-ratings). A show may be filed under `shows` or `anime`, a film under
      * `movies` or, as an anime one, under `anime`.
      */
-    override suspend fun rating(target: RatingTarget): Int? {
-        val ids = ratingIds(target)
-        val movie = target.kind == RatingKind.MOVIE
-        for (type in listOf(if (movie) "movies" else "shows", "anime")) {
+    override suspend fun readRatings(kind: RatingKind): Map<RatingKind, List<RatedTitle>> {
+        val movie = kind == RatingKind.MOVIE
+        val rated = listOf(if (movie) "movies" else "shows", "anime").flatMap { type ->
             val answer = api.get("/sync/ratings/$type/$ALL_SCORES").json()
             val entries = (answer as? JsonArray)?.objects ?: answer.obj?.get(type).objects
-            for (entry in entries) {
-                if (type == "anime" && isAnimeFilm(entry) != movie) continue
-                val remoteIds = RatingMatch.nestedIds(entry["movie"] ?: entry["show"]) ?: RatingMatch.nestedIds(entry)
-                if (RatingMatch.idsMatch(remoteIds, ids)) return RatingMatch.score(entry["user_rating"] ?: entry["rating"])
+            entries.filter { type != "anime" || isAnimeFilm(it) == movie }.mapNotNull { entry ->
+                val ids = RatingMatch.nestedIds(entry["movie"] ?: entry["show"]) ?: RatingMatch.nestedIds(entry)
+                val score = RatingMatch.score(entry["user_rating"] ?: entry["rating"])
+                if (ids == null || score == null) null else RatedTitle(ids, score)
             }
         }
-        return null
+        return mapOf(kind to rated)
     }
 
     /** Simkl rates whole movies, shows and anime (api.simkl.org/api-reference/simkl/add-ratings). */
