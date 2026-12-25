@@ -202,7 +202,7 @@ public class WindowsMediaControls(
         }
         if (before == null || before.canSkipNext != next.canSkipNext) WinRt.invoke("put_IsNextEnabled", smtc, 27, next.canSkipNext)
         if (before == null || before.canSkipPrevious != next.canSkipPrevious) WinRt.invoke("put_IsPreviousEnabled", smtc, 25, next.canSkipPrevious)
-        if (before == null || before.rate != next.rate) WinRt.invoke("put_PlaybackRate", controls.smtc2, 11, next.rate)
+        if (before == null || before.timelineRate != next.timelineRate) WinRt.invoke("put_PlaybackRate", controls.smtc2, 11, next.timelineRate)
         if (before == null || !before.sameTimeline(next)) updateTimeline(controls.smtc2, next.durationSeconds, next.positionSeconds, next.canSeek)
         shown = Shown(next, playback)
     }
@@ -383,10 +383,13 @@ public class WindowsMediaControls(
     }
 }
 
+/** The rate SMTC gets, at which its clients advance the position: 0 while that stands still. */
+internal val MediaState.timelineRate: Double get() = if (positionAdvances) rate else 0.0
+
 /**
  * Whether [next] leaves the timeline as it was sent: clients advance it from the time of its last update, so a change
  * of status or rate needs a new one too. A stall counts, though its status code is playing's.
  */
 internal fun MediaState.sameTimeline(next: MediaState): Boolean =
-    status == next.status && rate == next.rate && positionSeconds == next.positionSeconds &&
+    status == next.status && timelineRate == next.timelineRate && positionSeconds == next.positionSeconds &&
         durationSeconds == next.durationSeconds && canSeek == next.canSeek

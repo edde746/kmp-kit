@@ -9,8 +9,8 @@ import dev.edde746.desktop.MediaState
 import dev.edde746.desktop.PlaybackStatus
 import dev.edde746.desktop.loadBounded
 import dev.edde746.desktop.offer
+import dev.edde746.desktop.scheduledWorker
 import dev.edde746.desktop.w
-import dev.edde746.desktop.worker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -36,6 +36,8 @@ import org.freedesktop.dbus.messages.DBusSignal
 import org.freedesktop.dbus.types.Variant
 import java.nio.file.Path
 import java.util.concurrent.Executor
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.roundToLong
@@ -68,7 +70,7 @@ internal class MprisControls(
 ) : MediaSession {
     private val busName = "org.mpris.MediaPlayer2.$appId"
     private val trackPath = "/" + appId.split('.').joinToString("/") { it.replace(Regex("[^A-Za-z0-9_]"), "_") } + "/track"
-    private val thread = worker("mpris")
+    private val thread = scheduledWorker("mpris")
     private val fetches = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val commands = MediaCommands(dispatcher, log, TAG)
 
@@ -79,6 +81,7 @@ internal class MprisControls(
     private var track = 0
     private val artwork = MprisArtwork(MprisArtwork.runtimeDirectory(System.getenv()) ?: Path.of(System.getProperty("java.io.tmpdir")), appId)
     private var artworkFetch: Job? = null
+    private var correction: ScheduledFuture<*>? = null
 
     /** What the controls show: written on the mpris thread, read by the bus's. */
     @Volatile private var shown: Shown? = null
@@ -100,7 +103,8 @@ internal class MprisControls(
         val artUri: String?,
     ) {
         /** Where the playback is at [nanos]. */
-        fun positionMicros(nanos: Long): Double = advanced(state.positionSeconds * 1e6, state.status == PlaybackStatus.PLAYING, nanos)
+        fun positionMicros(nanos: Long): Double =
+            advanced(state.positionSeconds * 1e6, state.status == PlaybackStatus.PLAYING && state.positionAdvances, nanos)
 
         /** Where the clients have it at [nanos]. */
         fun heardMicros(nanos: Long): Double = advanced(heardMicros, state.playing, nanos)
@@ -136,17 +140,52 @@ internal class MprisControls(
             if (ownedName == null) {
                 bus.exportObject(OBJECT_PATH, Exported())
                 ownedName = requestName(bus)
-                return@post
+            } else {
+                publishChanges(bus, previous, next)
+                if (jumped) bus.sendMessage(MprisPlayer.Seeked(OBJECT_PATH, next.positionMicros(nanoTime()).roundToLong()))
             }
-            publishChanges(bus, previous, next)
-            if (jumped) bus.sendMessage(MprisPlayer.Seeked(OBJECT_PATH, next.positionMicros(nanoTime()).roundToLong()))
+            scheduleCorrection()
         }
+    }
+
+    /**
+     * While it plays and the position stands still, the clients count on at the published rate, which MPRIS doesn't let
+     * be 0: tells them the position once they are [CREEP_MICROS] past it, and again each time.
+     */
+    private fun scheduleCorrection() {
+        correction?.cancel(false)
+        correction = null
+        val s = shown ?: return
+        if (ownedName == null || s.state.positionAdvances || !s.state.playing || s.state.rate <= 0) return
+        val now = nanoTime()
+        val position = s.positionMicros(now)
+        // The clients count no further than the end.
+        if (s.state.durationSeconds > 0 && s.state.durationSeconds * 1e6 - position < CREEP_MICROS) return
+        val nanos = (position + CREEP_MICROS - s.heardMicros(now)) / s.state.rate * 1e3
+        correction = try {
+            thread.schedule({ guarded(::correctClients) }, nanos.toLong() + 1, TimeUnit.NANOSECONDS)
+        } catch (_: RejectedExecutionException) {
+            null // [close] has shut the thread down meanwhile.
+        }
+    }
+
+    private fun correctClients() {
+        val bus = connection ?: return
+        val s = shown ?: return
+        val now = nanoTime()
+        val position = s.positionMicros(now)
+        if (s.heardMicros(now) - position >= CREEP_MICROS) {
+            shown = s.copy(atNanos = now, heardMicros = position)
+            bus.sendMessage(MprisPlayer.Seeked(OBJECT_PATH, position.roundToLong()))
+        }
+        scheduleCorrection()
     }
 
     override fun hide() = commands.detach { token ->
         post {
             if (!commands.hides(token)) return@post
             shown = null
+            scheduleCorrection()
             val bus = connection ?: return@post
             ownedName?.let { name ->
                 try {
@@ -165,6 +204,7 @@ internal class MprisControls(
         if (!commands.close()) return
         fetches.cancel()
         val queued = thread.offer {
+            correction?.cancel(false)
             // Each cleanup on its own: an artwork that can't go (its runtime directory already gone) still lets the
             // player leave the bus.
             try {
@@ -190,13 +230,15 @@ internal class MprisControls(
      * is the thread's last work); failures are logged, not thrown.
      */
     private fun post(block: () -> Unit) {
-        thread.offer {
-            if (failed || commands.isClosed) return@offer
-            try {
-                block()
-            } catch (e: Exception) {
-                log.w(TAG, e) { "MPRIS update failed" }
-            }
+        thread.offer { guarded(block) }
+    }
+
+    private fun guarded(block: () -> Unit) {
+        if (failed || commands.isClosed) return
+        try {
+            block()
+        } catch (e: Exception) {
+            log.w(TAG, e) { "MPRIS update failed" }
         }
     }
 
@@ -386,6 +428,9 @@ internal class MprisControls(
 
         /** Clients this far from the position hear of it as Seeked. */
         const val DRIFT_MICROS = 1_000_000.0
+
+        /** Clients this far past a position that stands still are told it. */
+        const val CREEP_MICROS = 2_000_000.0
     }
 }
 
