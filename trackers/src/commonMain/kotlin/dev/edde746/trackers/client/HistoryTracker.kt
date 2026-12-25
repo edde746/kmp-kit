@@ -138,8 +138,11 @@ internal abstract class HistoryTracker(protected val api: AccountApi) : Realtime
     }
 
     protected companion object {
-        /** An activity time as a mark to compare: an activity that never happened (`null` in the answer) is one too. */
-        fun activity(time: JsonElement?): String? = time?.toString()
+        /**
+         * Activity [times] as one mark to compare, `null` when the answer lacks one of them: an activity that never
+         * happened (`null` in the answer) is a time too.
+         */
+        fun activity(vararg times: JsonElement?): String? = if (null in times) null else times.joinToString()
 
         private const val SCROBBLE_WATCHED_PERCENT = 80
 

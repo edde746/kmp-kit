@@ -90,8 +90,14 @@ internal class MdblistTracker(api: AccountApi, private val app: TrackerApp, priv
         })
     }
 
-    /** One time for the ratings of every kind. */
-    override suspend fun ratingsChangedAt(kind: RatingKind): String? = activity(api.get("/sync/last_activities").jsonObject()["rated_at"])
+    /**
+     * One time for the ratings of every kind, which a removed one doesn't move: only the journal's does, and it moves
+     * with watches too.
+     */
+    override suspend fun ratingsChangedAt(kind: RatingKind): String? {
+        val activities = api.get("/sync/last_activities").jsonObject()
+        return activity(activities["rated_at"], activities["journal_at"])
+    }
 
     /** MDBList has no per-item rating lookup: `/sync/ratings` pages through every rating, each page split by kind. */
     override suspend fun readRatings(kind: RatingKind): Map<RatingKind, List<RatedTitle>> {

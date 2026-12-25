@@ -92,8 +92,8 @@ internal class SimklTracker(api: SimklApi) : HistoryTracker(api) {
     /** Of both lists a title may be in ([readRatings]), as one mark. */
     override suspend fun ratingsChangedAt(kind: RatingKind): String? {
         val activities = api.get("/sync/activities").jsonObject()
-        val times = listOf(if (kind == RatingKind.MOVIE) "movies" else "tv_shows", "anime").map { activity(activities[it].obj?.get("rated_at")) }
-        return if (null in times) null else times.joinToString()
+        val listed = activities[if (kind == RatingKind.MOVIE) "movies" else "tv_shows"].obj
+        return activity(listed?.get("rated_at"), activities["anime"].obj?.get("rated_at"))
     }
 
     /**

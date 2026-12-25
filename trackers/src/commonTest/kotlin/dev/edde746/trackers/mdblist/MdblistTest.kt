@@ -33,6 +33,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 import kotlinx.coroutines.test.runTest
 
@@ -258,6 +259,31 @@ class MdblistTest {
         assertNull(tracker.rating(RatingTarget(RatingKind.MOVIE, ExternalIds(tmdb = 5))))
         assertNull(tracker.rating(RatingTarget(RatingKind.SHOW, ExternalIds(tmdb = 5))))
         assertEquals(3, service.to("/sync/ratings").size, "one read of the three pages has every kind")
+    }
+
+    /** A removed rating moves only the journal's time, not `rated_at` (`/sync/last_activities`). */
+    @Test
+    fun aRatingRemovedElsewhereIsGoneFromTheKeptList() = runTest {
+        var journalAt = "2025-10-21T14:00:00Z"
+        var movies = """[{"rating":8,"movie":{"ids":{"tmdb":278}}}]"""
+        val service = ScriptedService(this) { request ->
+            if (request.path == "/sync/last_activities") {
+                json("""{"rated_at":"2025-10-21T14:00:00Z","journal_at":"$journalAt"}""")
+            } else {
+                json("""{"movies":$movies}""")
+            }
+        }
+        val tracker = provider(service).tracker(FakeCredentials(TrackerService.MDBLIST)) as Rating
+        val target = RatingTarget(RatingKind.MOVIE, ExternalIds(tmdb = 278))
+        assertEquals(8, tracker.rating(target))
+        service.clockShift = 1.hours
+        assertEquals(8, tracker.rating(target))
+        assertEquals(1, service.to("/sync/ratings").size, "nothing changed: the list stays")
+
+        service.clockShift = 2.hours
+        journalAt = "2025-10-21T15:30:00Z"
+        movies = "[]"
+        assertNull(tracker.rating(target))
     }
 
     @Test
