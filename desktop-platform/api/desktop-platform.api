@@ -235,12 +235,20 @@ public final class dev/edde746/desktop/SingleInstance : java/lang/AutoCloseable 
 	public static final field Companion Ldev/edde746/desktop/SingleInstance$Companion;
 	public fun close ()V
 	public final fun receive (Lkotlin/jvm/functions/Function1;)V
+	public final fun receiveStarts (Lkotlin/jvm/functions/Function1;)V
 	public final fun stop ()V
 }
 
 public final class dev/edde746/desktop/SingleInstance$Companion {
 	public final fun claim-myKFqkg (Ljava/nio/file/Path;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JLdev/edde746/desktop/DesktopLog;)Ldev/edde746/desktop/SingleInstance;
+	public final fun claim-myKFqkg (Ljava/nio/file/Path;Ljava/lang/String;Ljava/lang/String;Ljava/util/Collection;JLdev/edde746/desktop/DesktopLog;)Ldev/edde746/desktop/SingleInstance;
 	public static synthetic fun claim-myKFqkg$default (Ldev/edde746/desktop/SingleInstance$Companion;Ljava/nio/file/Path;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JLdev/edde746/desktop/DesktopLog;ILjava/lang/Object;)Ldev/edde746/desktop/SingleInstance;
+	public static synthetic fun claim-myKFqkg$default (Ldev/edde746/desktop/SingleInstance$Companion;Ljava/nio/file/Path;Ljava/lang/String;Ljava/lang/String;Ljava/util/Collection;JLdev/edde746/desktop/DesktopLog;ILjava/lang/Object;)Ldev/edde746/desktop/SingleInstance;
+}
+
+public final class dev/edde746/desktop/SingleInstance$LaterStart {
+	public final fun getActivationToken ()Ljava/lang/String;
+	public final fun getLink ()Ljava/lang/String;
 }
 
 public abstract interface class dev/edde746/desktop/discord/DiscordMessages {
