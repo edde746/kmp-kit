@@ -1,6 +1,7 @@
 package dev.edde746.desktop.linux
 
 import dev.edde746.desktop.DesktopLog
+import dev.edde746.desktop.DialogParent
 import dev.edde746.desktop.DisplayAwake
 import dev.edde746.desktop.offer
 import dev.edde746.desktop.w
@@ -12,21 +13,23 @@ import org.freedesktop.dbus.exceptions.DBusException
 import org.freedesktop.dbus.exceptions.DBusExecutionException
 import org.freedesktop.dbus.interfaces.DBusInterface
 import org.freedesktop.dbus.types.UInt32
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
  * [LinuxDisplayAwake] once dbus-java is known to be there. [LinuxDisplayAwake] itself names no dbus-java type: a class
  * that names one fails to load without dbus-java (NoClassDefFoundError) before its own code could check.
  */
-internal fun screenSaverInhibitor(application: String, reason: String, log: DesktopLog): DisplayAwake {
+internal fun screenSaverInhibitor(application: String, reason: String, window: DialogParent.Wayland?, log: DesktopLog): DisplayAwake {
     requireDBusJava("LinuxDisplayAwake")
-    return ScreenSaverInhibitor(application, reason, log)
+    return ScreenSaverInhibitor(application, reason, window?.let(::WaylandIdleInhibitor), log)
 }
 
-/** [LinuxDisplayAwake]'s implementation over dbus-java. */
+/** [LinuxDisplayAwake]'s implementation: through the [compositor] where it can, else over dbus-java. */
 internal class ScreenSaverInhibitor(
     private val application: String,
     private val reason: String,
+    private val compositor: WaylandIdleInhibitor?,
     private val log: DesktopLog,
 ) : DisplayAwake {
     private val thread = worker("screensaver")
@@ -45,6 +48,7 @@ internal class ScreenSaverInhibitor(
         thread.offer {
             if (awake == asked) return@offer
             asked = awake
+            if (compositor != null && askCompositor(compositor, awake)) return@offer
             try {
                 if (awake) {
                     cookie = (screenSaver ?: connect()).Inhibit(application, reason)
@@ -65,6 +69,16 @@ internal class ScreenSaverInhibitor(
         if (!thread.offer(::disconnect)) return
         thread.shutdown()
         thread.awaitTermination(3, TimeUnit.SECONDS)
+        // Here, not on the thread, which a bus that hangs still holds: the window's connection may go once this returns.
+        compositor?.close()
+    }
+
+    /** Whether [compositor] took the change; the screen saver service is asked where it can't. */
+    private fun askCompositor(compositor: WaylandIdleInhibitor, awake: Boolean): Boolean = try {
+        compositor.keepAwake(awake)
+    } catch (e: IOException) {
+        log.w(TAG, e) { "the compositor didn't answer" }
+        false
     }
 
     private fun connect(): ScreenSaver {

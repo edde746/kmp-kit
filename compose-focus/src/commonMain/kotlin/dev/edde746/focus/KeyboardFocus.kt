@@ -2,6 +2,8 @@ package dev.edde746.focus
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.FocusInteraction
 import androidx.compose.foundation.interaction.Interaction
 import androidx.compose.foundation.interaction.InteractionSource
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,11 +41,15 @@ import androidx.compose.ui.input.key.KeyInputModifierNode
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.isOutOfBounds
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DelegatingNode
@@ -53,6 +60,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.flow.Flow
@@ -116,6 +124,15 @@ internal fun KeyEvent.requestsFocusNavigation(tv: Boolean, ownsArrow: (Key) -> B
  * Whether this key comes from a full keyboard: not a remote, a D-pad, a game controller or the system's injected keys.
  */
 internal expect fun KeyEvent.fromKeyboard(): Boolean
+
+/**
+ * The text this key event types, from a device with a keyboard's letters; null for any other event, and for a remote's,
+ * its digits included.
+ */
+internal expect fun KeyEvent.typedText(): String?
+
+/** Whether this is a press of Backspace on a device with a keyboard's letters. */
+internal expect fun KeyEvent.isTypedBackspace(): Boolean
 
 /** Whether this is the key that opens a context menu ([Key.Menu]; on Android TV a controller's X or Y too). */
 internal expect fun KeyEvent.isContextMenuKey(): Boolean
@@ -321,14 +338,15 @@ public fun Modifier.inViewAboveKeyboard(keyboard: WindowInsets = WindowInsets.im
 
 /**
  * A text field's on-screen keyboard where it waits for Select (Android TV): focus alone doesn't raise the keyboard,
- * which would take the remote's keys. Select does (not a hardware keyboard's Enter), until focus leaves the field or
- * the keyboard is put away. Elsewhere the field is always editable. Give it [readOnly], and [modifier] before its own
- * key handling.
+ * which would take the remote's keys. Select does (not a hardware keyboard's Enter), and so does a click on the field or
+ * a hardware keyboard's first character or Backspace ([remoteLeavesField]), until focus leaves the field or the keyboard is
+ * put away. Elsewhere the field is always editable. Give it [readOnly], and [modifier] before its own key handling.
  */
 @Stable
 public class KeyboardOnSelect internal constructor(waitsForSelect: Boolean) {
     private var typing by mutableStateOf(!waitsForSelect)
     private var keyboardShown by mutableStateOf(false)
+    private var focused = false
 
     public val readOnly: Boolean get() = !typing
 
@@ -344,7 +362,10 @@ public class KeyboardOnSelect internal constructor(waitsForSelect: Boolean) {
         Modifier
     } else {
         Modifier
-            .onFocusChanged { if (!it.isFocused) typing = false }
+            .onFocusChanged {
+                focused = it.isFocused
+                if (!focused) typing = false
+            }
             .onPreviewKeyEvent { event ->
                 val select = event.key == Key.DirectionCenter || event.key == Key.ButtonA ||
                     ((event.key == Key.Enter || event.key == Key.NumPadEnter) && !event.fromKeyboard())
@@ -352,12 +373,39 @@ public class KeyboardOnSelect internal constructor(waitsForSelect: Boolean) {
                 if (event.type == KeyEventType.KeyDown) typing = true
                 true
             }
+            // Only watched, until after the field has taken the click: it gives the field focus and places the cursor.
+            .pointerInput(this) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    if (awaitClick(down) && focused) typing = true
+                }
+            }
     }
 
     /** Put away, the field waits for Select again. */
     internal fun keyboardVisible(visible: Boolean) {
         if (keyboardShown && !visible) typing = false
         keyboardShown = visible
+    }
+}
+
+/**
+ * Whether the press that began with [down], in the event's initial pass, ends as a click: one pointer that stays within
+ * the bounds and the touch slop, none of whose events is taken around this element (a parent that scrolls, a cancelled
+ * press). What the element itself consumes, its down and up among it, doesn't count.
+ */
+private suspend fun AwaitPointerEventScope.awaitClick(down: PointerInputChange): Boolean {
+    var event = currentEvent
+    while (true) {
+        val change = event.changes.singleOrNull() ?: return false
+        if (change.isConsumed || change.isOutOfBounds(size, extendedTouchPadding)) return false
+        if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) return false
+        // The main pass reaches the element's content first and its parents last.
+        val consumedInside = awaitPointerEvent(PointerEventPass.Main).changes.any { it.isConsumed }
+        val consumed = awaitPointerEvent(PointerEventPass.Final).changes.any { it.isConsumed }
+        if (consumed && !consumedInside) return false
+        if (!change.pressed) return true
+        event = awaitPointerEvent(PointerEventPass.Initial)
     }
 }
 
@@ -382,13 +430,29 @@ internal expect fun keyboardShows(): Boolean
  * A single-line text field a remote ([PrimaryInput.Remote]) can always leave: with Left and Right wherever the cursor
  * is while it waits for Select ([keyboard]), else past the text's end or start, and with Up and Down. Compose does so
  * only for D-pad devices, not for a keyboard's or injected keys. Place it after the field's own key handling.
+ *
+ * What a hardware keyboard types or deletes with Backspace while the field waits for Select changes its text, and the
+ * field waits no longer. Give it the field's own [inputTransformation], which that change goes through too.
  */
 @Composable
-public fun Modifier.remoteLeavesField(state: TextFieldState, keyboard: KeyboardOnSelect): Modifier {
+public fun Modifier.remoteLeavesField(state: TextFieldState, keyboard: KeyboardOnSelect, inputTransformation: InputTransformation? = null): Modifier {
     if (primaryInput() != PrimaryInput.Remote) return this
     val focusManager = LocalFocusManager.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    // The field as it is composed: it takes no text until the composition after [KeyboardOnSelect.startTyping].
+    val fieldReadOnly by rememberUpdatedState(keyboard.readOnly)
     return onPreviewKeyEvent { event ->
+        val typed = if (fieldReadOnly) event.typedText() else null
+        if (typed != null) {
+            keyboard.startTyping()
+            state.type(typed, inputTransformation)
+            return@onPreviewKeyEvent true
+        }
+        if (fieldReadOnly && event.isTypedBackspace() && state.selection.max > 0) {
+            keyboard.startTyping()
+            state.type("", inputTransformation, from = state.backspaceStart())
+            return@onPreviewKeyEvent true
+        }
         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
         val selection = state.selection
         val atStart = selection.collapsed && selection.start == 0
@@ -411,6 +475,24 @@ public fun Modifier.remoteLeavesField(state: TextFieldState, keyboard: KeyboardO
             else -> false
         }
     }
+}
+
+/**
+ * Replaces the selection, or what lies between [from] and its end, with [text], the cursor after it, through
+ * [transformation] as the field's own typing goes.
+ */
+private fun TextFieldState.type(text: String, transformation: InputTransformation?, from: Int = selection.min) = edit {
+    replace(from, selection.max, text)
+    selection = TextRange(from + text.length)
+    transformation?.run { transformInput() }
+}
+
+/** Where what Backspace deletes starts: the selection, else the character before the cursor, a surrogate pair whole. */
+private fun TextFieldState.backspaceStart(): Int {
+    val cursor = selection.min
+    if (!selection.collapsed || cursor == 0) return cursor
+    val pair = cursor > 1 && text[cursor - 1].isLowSurrogate() && text[cursor - 2].isHighSurrogate()
+    return cursor - if (pair) 2 else 1
 }
 
 /**

@@ -214,6 +214,59 @@ class LinuxMediaControlsTest {
         assertEquals(150.0, seeks.next())
     }
 
+    /** The spec has no Rate of 0: a live channel behind its edge plays at its speed while its position stands still. */
+    @Test
+    fun aPositionThatStandsStillKeepsTheRealSpeed() {
+        showAndWait(state(speedRange = 0.5..2.0).copy(rate = 1.5, positionAdvances = false))
+        passSeconds(30.0)
+        assertEquals(10_000_000L, properties.Get<Long>(PLAYER, "Position"))
+        assertEquals(1.5, properties.Get<Double>(PLAYER, "Rate"))
+        assertEquals(0.5, properties.Get<Double>(PLAYER, "MinimumRate"))
+        assertEquals(2.0, properties.Get<Double>(PLAYER, "MaximumRate"))
+    }
+
+    /** At ten times the speed, so that 2 s of the clients' count are 0.2 s of the test's. */
+    @Test
+    fun clientsThatCountPastAPositionStandingStillAreToldIt() {
+        val seeks = seeks()
+        showAndWait(state().copy(rate = 10.0, positionAdvances = false))
+        repeat(2) {
+            passSeconds(0.18)
+            assertNull(seeks.poll(500, TimeUnit.MILLISECONDS), "1.8 s past it")
+            passSeconds(0.03)
+            assertEquals(10.0, seeks.next(), "2.1 s past it")
+        }
+    }
+
+    @Test
+    fun onlyAPositionStandingStillInPlaybackIsTold() {
+        val seeks = seeks()
+        val still = state().copy(rate = 10.0, positionAdvances = false)
+        fun assertNoneAfter(seconds: Double, what: String) {
+            passSeconds(seconds)
+            assertNull(seeks.poll(500, TimeUnit.MILLISECONDS), what)
+        }
+        showAndWait(still)
+        show(still.copy(title = "Paused", trackKey = "item", positionSeconds = 0.0, status = PlaybackStatus.PAUSED))
+        eventually("paused") { properties.Get<String>(PLAYER, "PlaybackStatus") == "Paused" }
+        assertNoneAfter(60.0, "paused")
+        showAndWait(still.copy(title = "Advancing", trackKey = "item", positionSeconds = 0.0, positionAdvances = true))
+        assertNoneAfter(10.0, "advancing")
+        showAndWait(still.copy(title = "At the end", positionSeconds = 239.0))
+        assertEquals(239.0, seeks.next(), "a new track's own position")
+        assertNoneAfter(60.0, "the clients count no further than the end")
+    }
+
+    /** At this speed the next correction is minutes away. */
+    @Test
+    fun closeEndsTheThreadThatWouldCorrectTheClients() {
+        showAndWait(state().copy(rate = 0.01, positionAdvances = false))
+        fun threads() = Thread.getAllStackTraces().keys.filter { it.name == "mpris" }
+        assertEquals(1, threads().size)
+        controls.close()
+        eventually("the thread ends") { threads().isEmpty() }
+    }
+
     /** The spec: clients take a new track to start at 0. */
     @Test
     fun aTrackResumedMidwayTellsItsPosition() {

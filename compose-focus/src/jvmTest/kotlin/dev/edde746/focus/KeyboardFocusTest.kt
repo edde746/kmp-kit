@@ -1,6 +1,7 @@
 package dev.edde746.focus
 
 import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.FocusInteraction
@@ -16,7 +17,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.allCaps
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -28,27 +31,37 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SkikoComposeUiTest
+import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -395,6 +408,179 @@ class KeyboardFocusTest {
         runOnIdle { assertEquals(TextRange(1), text.selection) }
     }
 
+    /**
+     * A hardware keyboard's characters go into a waiting field from the first on, in order though the field turns
+     * editable only a frame later, and through the field's own input transformation.
+     */
+    @OptIn(InternalComposeUiApi::class)
+    @Test
+    fun whatAKeyboardTypesGoesIntoAWaitingField() = runComposeUiTest {
+        val text = TextFieldState("Text", TextRange(1, 4))
+        val capitals = InputTransformation.allCaps(Locale("en"))
+        setContent {
+            Remote {
+                keyboard = rememberKeyboardOnSelect(waitsForSelect = true)
+                BasicTextField(
+                    text,
+                    Modifier.then(keyboard.modifier).remoteLeavesField(text, keyboard, capitals).testTag("field"),
+                    readOnly = keyboard.readOnly,
+                    inputTransformation = capitals,
+                )
+            }
+        }
+        onNodeWithTag("field").requestFocus()
+        waitForIdle()
+        mainClock.autoAdvance = false
+        // As a window sends it: the character in an event of its own.
+        for (char in "wo") onNodeWithTag("field").performKeyPress(KeyEvent(Key.Unknown, KeyEventType.Unknown, codePoint = char.code))
+        assertEquals("TWO", text.text.toString())
+        assertEquals(TextRange(3), text.selection)
+        mainClock.autoAdvance = true
+        runOnIdle { assertFalse(keyboard.readOnly) }
+    }
+
+    /** Backspace in a waiting field deletes the selection, then the character before the cursor; at the start nothing. */
+    @OptIn(InternalComposeUiApi::class)
+    @Test
+    fun aKeyboardsBackspaceDeletesInAWaitingField() = runComposeUiTest {
+        val text = TextFieldState("a\uD83D\uDE00bcd", TextRange(3, 6))
+        setContent {
+            Remote {
+                keyboard = rememberKeyboardOnSelect(waitsForSelect = true)
+                BasicTextField(text, Modifier.then(keyboard.modifier).remoteLeavesField(text, keyboard).testTag("field"), readOnly = keyboard.readOnly)
+            }
+        }
+        onNodeWithTag("field").requestFocus()
+        waitForIdle()
+        mainClock.autoAdvance = false
+        for (left in listOf("a\uD83D\uDE00", "a")) {
+            onNodeWithTag("field").performKeyPress(KeyEvent(Key.Backspace, KeyEventType.KeyDown))
+            assertEquals(left, text.text.toString())
+            assertEquals(TextRange(left.length), text.selection)
+        }
+        mainClock.autoAdvance = true
+        runOnIdle { assertFalse(keyboard.readOnly) }
+
+        runOnIdle {
+            text.edit { placeCursorBeforeCharAt(0) }
+            keyboard.keyboardVisible(true)
+            keyboard.keyboardVisible(false)
+        }
+        runOnIdle { assertTrue(keyboard.readOnly) }
+        onNodeWithTag("field").performKeyPress(KeyEvent(Key.Backspace, KeyEventType.KeyDown))
+        runOnIdle {
+            assertEquals("a", text.text.toString())
+            assertTrue(keyboard.readOnly)
+        }
+    }
+
+    /** A mouse's click on a waiting field raises its keyboard, as Select does. */
+    @Test
+    fun aClickStartsTyping() = runComposeUiTest {
+        waitingField()
+        onNodeWithTag("field").performMouseInput { click() }
+        onNodeWithTag("field").assertIsFocused()
+        runOnIdle { assertFalse(keyboard.readOnly) }
+    }
+
+    /** A finger rarely rests: a tap that moves less than the touch slop is one still. */
+    @Test
+    fun aTapThatMovesALittleStartsTyping() = runComposeUiTest {
+        focusedFieldInASheet()
+        onNodeWithTag("field").performTouchInput {
+            down(center)
+            moveBy(Offset(0f, viewConfiguration.touchSlop / 2))
+            up()
+        }
+        runOnIdle { assertFalse(keyboard.readOnly) }
+    }
+
+    /** Though it comes back to where it began. */
+    @Test
+    fun aDragPastTheSlopLeavesAFieldWaiting() = runComposeUiTest {
+        focusedFieldInASheet()
+        assertKeepsWaiting {
+            down(center)
+            moveBy(Offset(viewConfiguration.touchSlop + 5f, 0f))
+            moveBy(Offset(-viewConfiguration.touchSlop - 5f, 0f))
+            up()
+        }
+    }
+
+    /** The field moves with the finger, which so stays where it was on the field. */
+    @Test
+    fun aDragThatScrollsTheSheetLeavesAFieldWaiting() = runComposeUiTest {
+        val scroll = focusedFieldInASheet()
+        assertKeepsWaiting {
+            down(center)
+            repeat(4) { moveBy(Offset(0f, -viewConfiguration.touchSlop / 2)) }
+            up()
+        }
+        runOnIdle { assertTrue(scroll.value > 0) }
+    }
+
+    /** Before the field sees it, or after, which takes a press and its release itself but not a small move. */
+    @Test
+    fun aPressTheParentConsumesLeavesAFieldWaiting() = runComposeUiTest {
+        val passes = listOf(PointerEventPass.Initial, PointerEventPass.Main)
+        var consumeIn = PointerEventPass.Initial
+        focusedFieldInASheet(
+            Modifier.pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        for (pass in passes) {
+                            val changes = awaitPointerEvent(pass).changes
+                            if (pass == consumeIn) changes.forEach { it.consume() }
+                        }
+                    }
+                }
+            },
+        )
+        for (pass in passes) {
+            consumeIn = pass
+            assertKeepsWaiting {
+                down(center)
+                moveBy(Offset(0f, 2f))
+                up()
+            }
+        }
+    }
+
+    /** By less than the slop, and though it is let go inside. */
+    @Test
+    fun aPressThatLeavesTheBoundsLeavesAFieldWaiting() = runComposeUiTest {
+        focusedFieldInASheet()
+        onNodeWithTag("field").performMouseInput {
+            moveTo(Offset(2f, 50f))
+            press()
+            moveTo(Offset(-2f, 50f))
+            moveTo(Offset(2f, 50f))
+            release()
+        }
+        runOnIdle { assertTrue(keyboard.readOnly) }
+    }
+
+    /** As Android cancels one; the test API's own cancel does nothing on the desktop. */
+    @OptIn(InternalComposeUiApi::class)
+    @Test
+    fun aCancelledPressLeavesAFieldWaiting() = runComposeUiTest {
+        focusedFieldInASheet()
+        onNodeWithTag("field").performTouchInput { down(center) }
+        runOnIdle { (this as SkikoComposeUiTest).scene.cancelPointerInput() }
+        runOnIdle { assertTrue(keyboard.readOnly) }
+    }
+
+    @Test
+    fun aSecondFingerLeavesAFieldWaiting() = runComposeUiTest {
+        focusedFieldInASheet()
+        assertKeepsWaiting {
+            down(0, center)
+            down(1, center + Offset(30f, 0f))
+            up(1)
+            up(0)
+        }
+    }
+
     /** With a pointer, and on a desktop whatever its input (a hardware keyboard types there), the field types at once. */
     @Test
     fun aFieldIsEditableAtOnceOnTheDesktop() = runComposeUiTest {
@@ -491,6 +677,31 @@ class KeyboardFocusTest {
                 BasicTextField(rememberTextFieldState("Text"), Modifier.then(keyboard.modifier).focusRequester(field).testTag("field"), readOnly = keyboard.readOnly)
             }
         }
+    }
+
+    /** A waiting field, focused already, 200 by 100 in a sheet that scrolls; [parent] is around the field. */
+    private fun ComposeUiTest.focusedFieldInASheet(parent: Modifier = Modifier): ScrollState {
+        val scroll = ScrollState(0)
+        setContent {
+            Remote {
+                keyboard = rememberKeyboardOnSelect(waitsForSelect = true)
+                Column(Modifier.size(300.dp).verticalScroll(scroll)) {
+                    Box(parent) {
+                        BasicTextField(rememberTextFieldState("Text"), Modifier.then(keyboard.modifier).size(200.dp, 100.dp).testTag("field"), readOnly = keyboard.readOnly)
+                    }
+                    Box(Modifier.size(200.dp, 1000.dp))
+                }
+            }
+        }
+        onNodeWithTag("field").requestFocus()
+        runOnIdle { assertTrue(keyboard.readOnly) }
+        return scroll
+    }
+
+    private fun ComposeUiTest.assertKeepsWaiting(gesture: TouchInjectionScope.() -> Unit) {
+        onNodeWithTag("field").performTouchInput(gesture)
+        onNodeWithTag("field").assertIsFocused()
+        runOnIdle { assertTrue(keyboard.readOnly) }
     }
 
     @Composable

@@ -34,14 +34,16 @@ private val isWindows = System.getProperty("os.name").startsWith("Windows")
  * start, such as the one the OS makes for a link while the app runs, sends that app the token and its link (the token
  * alone for a plain start, which brings the window forward) and exits once the app answers `ok`; on Windows it first
  * lets the app's process take the foreground, which Windows otherwise keeps from a process the user didn't just start.
+ * Under Wayland it sends the activation token the desktop started it with along ([LaterStart.activationToken]), which
+ * the app raises its window with.
  * The app takes each start's link at least once, and twice only when it hung up while answering. It refuses unanswered
  * a line without the token, longer than [MAX_LINE_BYTES] or unfinished after [READ_TIMEOUT_MILLIS], or whose link isn't
- * of the app's link scheme.
+ * of one of the app's link schemes.
  *
  * While the app shuts down it queues no links, and a start waits for it to end and is the next app. The OS releases the
  * lock when the process ends, however it ends, so a crashed app holds nothing.
  *
- * The app's [receive]r runs on a thread of its own, so a slow or failing one holds up no start. Every failure is logged
+ * The app's receiver ([receiveStarts]) runs on a thread of its own, so a slow or failing one holds up no start. Every failure is logged
  * to the log [claim] was given.
  */
 public class SingleInstance private constructor(
@@ -49,7 +51,7 @@ public class SingleInstance private constructor(
     private val channel: FileChannel,
     private val server: ServerSocket,
     private val token: String,
-    private val linkScheme: String,
+    private val linkSchemes: Collection<String>,
     private val log: DesktopLog,
 ) : AutoCloseable {
     private val delivery = worker("single-instance-links")
@@ -60,19 +62,29 @@ public class SingleInstance private constructor(
     private var closed = false
 
     // The delivery thread's state.
-    private val pending = mutableListOf<String?>()
-    private var receiver: ((String?) -> Unit)? = null
+    private val pending = mutableListOf<LaterStart>()
+    private var receiver: ((LaterStart) -> Unit)? = null
 
     init {
         Thread(::serve, "single-instance").apply { isDaemon = true; start() }
     }
 
     /**
-     * Hands [receiver] each later start's link, null for a plain start, in the order they came: the ones taken before
-     * this call first, the rest as they come, on a thread of the library's, one at a time. What it throws is logged,
-     * and the next link still comes. Links taken after [close] are dropped.
+     * A start of the app while it runs: its [link], null for a plain start, and the [activationToken]
+     * (xdg-activation-v1) a Wayland desktop started it with, null without one. A Wayland window comes to the front only
+     * with such a token (compose-dcomp's `bringToFront(activationToken)`), which works once and for a short time.
      */
-    public fun receive(receiver: (String?) -> Unit) {
+    public class LaterStart internal constructor(public val link: String?, public val activationToken: String?)
+
+    /** [receiveStarts], for an app that needs only each start's link, null for a plain start. */
+    public fun receive(receiver: (String?) -> Unit): Unit = receiveStarts { receiver(it.link) }
+
+    /**
+     * Hands [receiver] each later start, in the order they came: the ones taken before this call first, the rest as
+     * they come, on a thread of the library's, one at a time. What it throws is logged, and the next start still comes.
+     * Starts taken after [close] are dropped.
+     */
+    public fun receiveStarts(receiver: (LaterStart) -> Unit) {
         delivery.offer {
             this.receiver = receiver
             val earlier = pending.toList()
@@ -112,30 +124,36 @@ public class SingleInstance private constructor(
         }
     }
 
-    /** Queues [link] for the receiver; on the listening thread. False once the app closes: nothing will take it. */
-    private fun deliver(link: String?): Boolean = delivery.offer { hand(link) }
+    /** Queues [start] for the receiver; on the listening thread. False once the app closes: nothing will take it. */
+    private fun deliver(start: LaterStart): Boolean = delivery.offer { hand(start) }
 
     /** On the delivery thread. */
-    private fun hand(link: String?) {
-        val receiver = receiver ?: return run { pending += link }
+    private fun hand(start: LaterStart) {
+        val receiver = receiver ?: return run { pending += start }
         try {
-            receiver(link)
+            receiver(start)
         } catch (e: Throwable) {
-            log.e(TAG, e) { "the app's receiver failed on a later start's link" }
+            log.e(TAG, e) { "the app's receiver failed on a later start" }
         }
     }
 
     private fun serve() = server.acceptUntilClosed(log) { socket ->
         // Answered only once queued: a start that hears nothing tries again.
-        if (deliver(linkIn(firstLine(socket)))) socket.getOutputStream().apply { write("ok\n".toByteArray()); flush() }
+        if (deliver(startIn(firstLine(socket)))) socket.getOutputStream().apply { write("ok\n".toByteArray()); flush() }
     }
 
-    /** The link a start's [line] carries, null for a plain start; refused unless it begins with this app's token. */
-    private fun linkIn(line: String): String? {
+    /** The start a [line] tells of; refused unless it begins with this app's token. */
+    private fun startIn(line: String): LaterStart {
         if (!MessageDigest.isEqual(line.substringBefore(' ').toByteArray(), token.toByteArray())) throw IOException("it sent no token or a wrong one")
-        val link = line.substringAfter(' ', missingDelimiterValue = "").ifEmpty { return null }
-        if (!link.startsWith(linkScheme, ignoreCase = true)) throw IOException("its link isn't a $linkScheme link")
-        return link
+        var rest = line.substringAfter(' ', missingDelimiterValue = "")
+        var activationToken: String? = null
+        if (rest.startsWith(ACTIVATION)) {
+            activationToken = rest.substringBefore(' ').removePrefix(ACTIVATION)
+            rest = rest.substringAfter(' ', missingDelimiterValue = "")
+        }
+        val link = rest.ifEmpty { null }
+        if (link != null && linkSchemes.none { link.startsWith(it, ignoreCase = true) }) throw IOException("its link isn't one of the app's (${linkSchemes.joinToString()})")
+        return LaterStart(link, activationToken)
     }
 
     /** The running app as its port file names it. */
@@ -150,6 +168,9 @@ public class SingleInstance private constructor(
         private const val READ_TIMEOUT_MILLIS = 5_000
         private const val NEWLINE: Byte = 10
 
+        /** Goes before a start's activation token, between the app's token and the link. No link scheme has a `=`. */
+        private const val ACTIVATION = "activation="
+
         /**
          * The longest line the app reads: the token and more than any link the OS can pass a start (Windows' command
          * line is 32 767 characters, a Linux argument 128 KiB).
@@ -163,7 +184,7 @@ public class SingleInstance private constructor(
          * since that app may take it however late it answers: it waits for the answer instead.
          *
          * @param appName the app's name as the user knows it, which a failure's message names.
-         * @param linkScheme the scheme of the links the app takes (`example:`), compared without regard to case.
+         * @param linkSchemes the schemes of the links the app takes (`example:`), compared without regard to case.
          * @param log where the app's instance logs what it refuses and what fails.
          * @throws IOException when another app holds [directory] but hasn't answered within [patience], or this
          *   process got the lock but couldn't listen (nothing is left held then).
@@ -172,10 +193,33 @@ public class SingleInstance private constructor(
             directory: Path,
             link: String?,
             appName: String,
+            linkSchemes: Collection<String>,
+            patience: Duration = 20.seconds,
+            log: DesktopLog = DesktopLog.SystemLogger,
+        ): SingleInstance? = claim(directory, link, appName, linkSchemes, patience, log, System.getenv("XDG_ACTIVATION_TOKEN"))
+
+        /** [claim] for an app with one [linkScheme]. */
+        public fun claim(
+            directory: Path,
+            link: String?,
+            appName: String,
             linkScheme: String,
             patience: Duration = 20.seconds,
             log: DesktopLog = DesktopLog.SystemLogger,
+        ): SingleInstance? = claim(directory, link, appName, listOf(linkScheme), patience, log)
+
+        /** [claim] of a start the desktop gave [activationToken]. */
+        internal fun claim(
+            directory: Path,
+            link: String?,
+            appName: String,
+            linkSchemes: Collection<String>,
+            patience: Duration,
+            log: DesktopLog,
+            activationToken: String?,
         ): SingleInstance? {
+            // The line's own separators can't be told from the token's: one with white space (none known) isn't sent.
+            val activation = activationToken?.takeIf { it.isNotEmpty() && it.none(Char::isWhitespace) }
             Files.createDirectories(directory)
             val deadline = TimeSource.Monotonic.markNow() + patience
             var failure: IOException? = null
@@ -190,10 +234,10 @@ public class SingleInstance private constructor(
                     channel.close()
                     throw e
                 }
-                if (locked) return listen(directory, channel, linkScheme, log)
+                if (locked) return listen(directory, channel, linkSchemes.toList(), log)
                 channel.close()
                 try {
-                    if (send(running(directory.resolve(PORT_FILE)), link, deadline, log)) return null
+                    if (send(running(directory.resolve(PORT_FILE)), link, activation, deadline, log)) return null
                 } catch (e: IOException) {
                     failure = e
                 }
@@ -206,7 +250,7 @@ public class SingleInstance private constructor(
          * The app on [channel], whose lock this process holds: listening, its port, token and process in the port file.
          * A failure on the way lets go of the socket and the lock.
          */
-        private fun listen(directory: Path, channel: FileChannel, linkScheme: String, log: DesktopLog): SingleInstance {
+        private fun listen(directory: Path, channel: FileChannel, linkSchemes: Collection<String>, log: DesktopLog): SingleInstance {
             var server: ServerSocket? = null
             try {
                 server = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
@@ -219,7 +263,7 @@ public class SingleInstance private constructor(
                 }
                 Files.writeString(temporary, "${server.localPort} $token ${ProcessHandle.current().pid()}\n")
                 Files.move(temporary, directory.resolve(PORT_FILE), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-                return SingleInstance(directory, channel, server, token, linkScheme, log)
+                return SingleInstance(directory, channel, server, token, linkSchemes, log)
             } catch (e: Throwable) {
                 try {
                     server?.close()
@@ -232,13 +276,20 @@ public class SingleInstance private constructor(
 
         /**
          * True once the app [running] has taken [link] (answered `ok`), false when it hung up without taking it;
-         * [Unanswered] when it has the link but hasn't answered by [deadline].
+         * [Unanswered] when it has the link but hasn't answered by [deadline]. An app of an earlier version hangs up on
+         * a line with an activation token, taking nothing: it gets the link alone then.
          */
-        private fun send(running: Running, link: String?, deadline: TimeMark, log: DesktopLog): Boolean {
+        private fun send(running: Running, link: String?, activationToken: String?, deadline: TimeMark, log: DesktopLog): Boolean {
             if (isWindows) WindowsForeground.allow(running.pid, log)
-            return Socket().use { socket ->
-                socket.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), running.port), 1_000)
-                socket.getOutputStream().apply { write("${running.token} ${link.orEmpty()}\n".toByteArray()); flush() }
+            val line = "${running.token} ${link.orEmpty()}"
+            val activating = activationToken?.let { "${running.token} $ACTIVATION$it ${link.orEmpty()}" }
+            return activating != null && send(running.port, activating, deadline) || send(running.port, line, deadline)
+        }
+
+        private fun send(port: Int, line: String, deadline: TimeMark): Boolean =
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), port), 1_000)
+                socket.getOutputStream().apply { write("$line\n".toByteArray()); flush() }
                 socket.soTimeout = (-deadline.elapsedNow()).inWholeMilliseconds.coerceIn(1, Int.MAX_VALUE.toLong()).toInt()
                 try {
                     socket.getInputStream().bufferedReader().readLine() == "ok"
@@ -246,7 +297,6 @@ public class SingleInstance private constructor(
                     throw Unanswered(e)
                 }
             }
-        }
 
         private fun running(file: Path): Running {
             val fields = Files.readString(file).trim().split(' ')

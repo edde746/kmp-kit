@@ -235,7 +235,7 @@ public class FileDialogs(
 public class DialogAlreadyOpenException : IOException("a file dialog is open over this window already")
 
 /**
- * The window a file dialog belongs to, by its native handles (compose-dcomp's `DirectCompositionWindowScope`: `hwnd` on
+ * A window of the app, such as the one a file dialog belongs to, by its native handles (compose-dcomp's `DirectCompositionWindowScope`: `hwnd` on
  * Windows; `nativeDisplayHandle` and `nativeSurfaceHandle` under Wayland).
  */
 public sealed interface DialogParent {

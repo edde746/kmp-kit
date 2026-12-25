@@ -39,7 +39,15 @@ class WindowsMediaControlsTest {
         assertFalse(video.sameTimeline(video.copy(positionSeconds = 16.0)))
         assertFalse(video.sameTimeline(video.copy(durationSeconds = 241.0)))
         assertFalse(video.sameTimeline(video.copy(canSeek = false)))
+        assertFalse(video.sameTimeline(video.copy(positionAdvances = false)))
         assertTrue(video.sameTimeline(video.copy(title = "Departure", canSkipNext = false)))
+    }
+
+    /** SMTC takes a rate of 0, at which its clients leave the position where it is. */
+    @Test
+    fun aPositionThatStandsStillHasARateOfZero() {
+        assertEquals(1.5, video.copy(rate = 1.5).timelineRate)
+        assertEquals(0.0, video.copy(rate = 1.5, positionAdvances = false).timelineRate)
     }
 
     /** Windows only: every call to the system succeeds, on a real window; a failed one would be logged. */

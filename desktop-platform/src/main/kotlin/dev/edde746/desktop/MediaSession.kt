@@ -39,8 +39,8 @@ public interface MediaSession : AutoCloseable {
 
 /**
  * What the OS media controls show. While [status] is [PlaybackStatus.PLAYING] the OS advances the position itself from
- * [positionSeconds] at [rate], counting from when it received this value: show a new one on a seek or a drift, not
- * on every frame.
+ * [positionSeconds] at [rate], counting from when it received this value (unless [positionAdvances] is false): show a
+ * new one on a seek or a drift, not on every frame.
  *
  * A data class on purpose: an app derives each state from the last one (`copy(positionSeconds = …)`) and the controls
  * compare states by value. A field added later is a binary change of its constructor and `copy`, which the library's
@@ -62,6 +62,8 @@ public interface MediaSession : AutoCloseable {
  * @param album the album (a track's), or null: MPRIS's `xesam:album`, and SMTC's album title for a track.
  * @param trackKey what tells one track from another (an item's id): a new key is a new track for the OS (its position
  *   and seek bar start over), the same key the same track however its titles change. Null: the title and subtitle.
+ * @param positionAdvances false while it plays at [rate] and [positionSeconds] stands still all the same: a live channel
+ *   behind its edge, whose rewind window moves on as fast as the playback.
  */
 public data class MediaState(
     val title: String,
@@ -79,6 +81,7 @@ public data class MediaState(
     val kind: MediaKind = MediaKind.VIDEO,
     val album: String? = null,
     val trackKey: String? = null,
+    val positionAdvances: Boolean = true,
 ) {
     /** The playback plays, or plays as soon as it has the data: the OS shows a pause button. */
     val playing: Boolean get() = status == PlaybackStatus.PLAYING || status == PlaybackStatus.BUFFERING

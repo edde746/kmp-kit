@@ -6,6 +6,7 @@ import org.freedesktop.dbus.connections.impl.DBusConnectionBuilder
 import org.freedesktop.dbus.errors.NoReply
 import org.freedesktop.dbus.interfaces.DBus
 import org.freedesktop.dbus.types.UInt32
+import org.junit.Assume.assumeTrue
 import java.nio.file.Files
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -147,6 +148,43 @@ class ScreenSaverInhibitorTest {
         display.keepAwake(true)
         nextCall()
         assertNull(logged.poll())
+    }
+
+    @Test
+    fun aCompositorWithIdleInhibitionHoldsTheDisplayInPlaceOfTheService() {
+        assumeTrue("Linux", System.getProperty("os.name").startsWith("Linux"))
+        provideService()
+        TestCompositor("wl_compositor", "zwp_idle_inhibit_manager_v1").use { compositor ->
+            fun next() = compositor.requests.poll(5, TimeUnit.SECONDS)
+            val display = LinuxDisplayAwake("Example", "Playing a video", compositor.window) { _, _, message, _ -> logged += message }
+            display.keepAwake(true)
+            display.keepAwake(true)
+            assertEquals("inhibit for 1", next())
+            display.keepAwake(false)
+            assertEquals("release", next())
+            display.keepAwake(true)
+            assertEquals("inhibit for 1", next())
+            display.close()
+            assertEquals("release", next())
+            assertNull(compositor.requests.poll())
+        }
+        assertNull(calls.poll(), "the service isn't asked too")
+        assertNull(logged.poll())
+    }
+
+    @Test
+    fun aCompositorWithoutIdleInhibitionLeavesItToTheService() {
+        assumeTrue("Linux", System.getProperty("os.name").startsWith("Linux"))
+        provideService()
+        TestCompositor("wl_compositor").use { compositor ->
+            LinuxDisplayAwake("Example", "Playing a video", compositor.window).use { display ->
+                display.keepAwake(true)
+                assertEquals("Inhibit Example: Playing a video", nextCall().name)
+                display.keepAwake(false)
+                assertEquals("UnInhibit 7", nextCall().name)
+            }
+            assertNull(compositor.requests.poll())
+        }
     }
 
     private companion object {

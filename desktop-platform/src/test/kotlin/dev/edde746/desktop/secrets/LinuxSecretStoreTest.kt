@@ -20,6 +20,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class LinuxSecretStoreTest {
     private val folder: Path = Files.createTempDirectory("secrets")
@@ -108,6 +109,54 @@ class LinuxSecretStoreTest {
     }
 
     @Test
+    fun aCertainReadFailsForASecretOnlyTheMissingServiceKnowsOf() = runBlocking<Unit> {
+        val service = Service(available = true)
+        val store = store(service)
+        store.put("account.session", token)
+        store.put("profile.1.server", token)
+        store.put("profile.2.server", token)
+        assertContentEquals(token, store.getCertain("account.session"))
+        assertNull(store.getCertain("account.other"), "the service has none")
+
+        service.available = false
+        assertNull(store.get("account.session"), "a plain read has no answer")
+        assertFailsWith<SecretServiceUnavailableException> { store.getCertain("account.session") }
+        store.delete("account.session")
+        store.deleteAll("profile.1.")
+        store.put("account.new", newer)
+        assertNull(store.getCertain("account.session"), "deleted here")
+        assertNull(store.getCertain("profile.1.server"), "cleared here")
+        assertContentEquals(newer, store.getCertain("account.new"))
+        assertFailsWith<SecretServiceUnavailableException> { store.getCertain("profile.2.server") }
+    }
+
+    /** The answer says itself whether it is certain: the service coming back for the next call changes nothing in it. */
+    @Test
+    fun aCertainReadStillFailsWhenTheServiceIsBackForACallThatWaitedForIt() = runBlocking {
+        val keyring = Service(available = false)
+        val asked = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        val pausing = object : SecretStore by keyring {
+            override suspend fun getCertain(key: String): ByteArray? {
+                if (asked.complete(Unit)) {
+                    resume.await()
+                    throw SecretServiceUnavailableException("no Secret Service")
+                }
+                return keyring.get(key)
+            }
+        }
+        keyring.entries["account.session"] = token
+        val store = LinuxSecretStore(pausing, path, log = { _, _, _, _ -> })
+        val first = async { runCatching { store.getCertain("account.session") } }
+        asked.await()
+        val second = async(start = CoroutineStart.UNDISPATCHED) { store.getCertain("account.session") }
+        keyring.available = true
+        resume.complete(Unit)
+        assertContentEquals(token, second.await())
+        assertTrue(first.await().exceptionOrNull() is SecretServiceUnavailableException)
+    }
+
+    @Test
     fun aCredentialReplacedWhileTheServiceIsDownKeepsItsNewValueOnceItIsBack() = runBlocking {
         val service = Service(available = true)
         val store = store(service)
@@ -172,11 +221,33 @@ class LinuxSecretStoreTest {
         val store = store(service)
         store.put("account.session", token)
         service.failure = libsecretFailure("store", GLibError("g-dbus-error-quark", 4, "NO_REPLY"))
-        assertFailsWith<IllegalStateException> { store.get("account.session") }
+        assertFailsWith<IllegalStateException> { store.get("profile.1.server") }
         assertEquals(path, store.unprotectedFile, "the secret still lies in the file")
         service.failure = null
         assertContentEquals(token, store.get("account.session"))
         assertNull(store.unprotectedFile)
+    }
+
+    /** A sign-in kept in the file while the keyring stays locked: it lasts, and can be renewed or ended there. */
+    @Test
+    fun aKeyInTheFileStaysUsableWhileTheServiceRefuses() = runBlocking {
+        val service = Service(available = false)
+        service.entries += mapOf("account.session" to token, "profile.1.server" to token)
+        store(service).put("account.session", newer)
+        service.failure = libsecretFailure("store", GLibError("g-io-error-quark", 0, "user interaction failed"), sandboxFile = true)
+        val store = store(service)
+        assertContentEquals(newer, store.get("account.session"))
+        store.delete("account.session")
+        assertNull(store.get("account.session"), "the keyring's old copy doesn't count")
+        store.put("account.session", newer)
+        assertFailsWith<IllegalStateException>("a secret only the keyring holds") { store.get("profile.1.server") }
+        assertFailsWith<IllegalStateException>("no other secret goes into the file") { store.put("profile.1.server", newer) }
+
+        service.failure = null
+        assertContentEquals(newer, store.get("account.session"))
+        assertContentEquals(newer, service.entries["account.session"])
+        assertContentEquals(token, store.get("profile.1.server"))
+        assertFalse(Files.exists(path))
     }
 
     @Test

@@ -32,8 +32,8 @@ class SingleInstanceTest {
     @AfterTest
     fun closeEverything() = opened.asReversed().forEach { it.close() }
 
-    private fun claim(link: String?, patience: Duration = 20.seconds): SingleInstance? =
-        SingleInstance.claim(directory, link, appName = "Example", linkScheme = "example:", patience = patience, log = { _, _, _, _ -> })
+    private fun claim(link: String?, patience: Duration = 20.seconds, activationToken: String? = null): SingleInstance? =
+        SingleInstance.claim(directory, link, appName = "Example", linkSchemes = listOf("example:", "sample:"), patience, { _, _, _, _ -> }, activationToken)
 
     private fun app(link: String? = null): SingleInstance = assertNotNull(claim(link)).also { opened += it }
 
@@ -78,6 +78,48 @@ class SingleInstanceTest {
         assertNull(claim(link = null))
         assertEquals("example://host.example/manifest.json", received.next())
         assertEquals("", received.next(), "a plain start")
+    }
+
+    @Test
+    fun theAppTakesLinksOfEachOfItsSchemes() {
+        val received = app().received()
+        assertNull(claim("example:///board"))
+        assertNull(claim("Sample:///board"))
+        assertEquals("example:///board", received.next())
+        assertEquals("Sample:///board", received.next())
+    }
+
+    @Test
+    fun aLaterStartBringsTheActivationTokenTheDesktopGaveIt() {
+        val starts = LinkedBlockingQueue<SingleInstance.LaterStart>()
+        app().receiveStarts { starts += it }
+        assertNull(claim("example:///board", activationToken = "token-1"))
+        assertNull(claim(link = null, activationToken = "token-2"))
+        assertNull(claim("example:///library"))
+        val received = List(3) { assertNotNull(starts.poll(5, TimeUnit.SECONDS)) }
+        assertEquals(listOf("example:///board" to "token-1", null to "token-2", "example:///library" to null), received.map { it.link to it.activationToken })
+    }
+
+    /** During an update the running app can be an earlier version, which takes a link right after its token alone. */
+    @Test
+    fun anAppOfAnEarlierVersionGetsTheLinkWithoutTheActivationToken() {
+        Files.createDirectories(directory)
+        FileChannel.open(directory.resolve("instance.lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE).also { opened += it }.lock()
+        val server = ServerSocket(0, 50, InetAddress.getLoopbackAddress()).also { opened += it }
+        val token = "0".repeat(32)
+        Files.writeString(directory.resolve("instance.port"), "${server.localPort} $token 1\n")
+        val taken = LinkedBlockingQueue<String>()
+        thread(isDaemon = true) {
+            server.acceptUntilClosed({ _, _, _, _ -> }) { socket ->
+                val line = socket.getInputStream().bufferedReader().readLine()
+                if (!line.startsWith("$token example:")) throw IOException("its link isn't a example: link")
+                taken += line.substringAfter(' ')
+                socket.getOutputStream().write("ok\n".toByteArray())
+            }
+        }
+        assertNull(claim("example:///board", activationToken = "token-1"))
+        assertEquals("example:///board", taken.next())
+        taken.none()
     }
 
     @Test
