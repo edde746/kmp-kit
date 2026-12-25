@@ -69,7 +69,8 @@ public interface EpisodeHistory : Tracker {
      * Records ([watched]) or removes every one of [items] in one request: [markWatched] and [markUnwatched] for many.
      * One item watched at several times is several plays. Items the service can't address are left out, and nothing is
      * sent when none is left. Returns the items the service answered it doesn't know: the write didn't apply to them,
-     * and no retry would.
+     * and no retry would, but for an episode named by [TrackerContext.episodeIds]: the service may know it by its
+     * numbers, which a context without those ids sends.
      */
     public suspend fun writeHistory(items: List<HistoryItem>, watched: Boolean): List<HistoryItem>
 }

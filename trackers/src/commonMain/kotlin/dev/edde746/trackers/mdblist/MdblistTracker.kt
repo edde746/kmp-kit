@@ -17,6 +17,7 @@ import dev.edde746.trackers.client.arr
 import dev.edde746.trackers.client.obj
 import dev.edde746.trackers.client.objects
 import dev.edde746.trackers.client.string
+import dev.edde746.trackers.client.toJson
 import dev.edde746.trackers.rowIdentity
 import io.ktor.http.encodeURLParameter
 import kotlin.time.Duration
@@ -48,6 +49,9 @@ internal class MdblistTracker(api: AccountApi, private val app: TrackerApp, priv
     override val historyPath: String get() = "/sync/watched"
 
     override fun ids(external: ExternalIds, anime: AnimeIds?): JsonObject? = mdblistIds(external)
+
+    /** An episode's TMDB or TVDB id, which skips MDBList's reading of the numbers as TMDB's (`POST /sync/watched`). */
+    override fun episodeIds(external: ExternalIds): JsonObject? = external.copy(imdb = null).toJson().takeIf { it.isNotEmpty() }
 
     /** `null` for a TVDB-only item, which no write could reach. */
     override fun historyRowIdentity(context: TrackerContext): String? = mdblistIds(context.ids)?.let { context.ids.rowIdentity() }

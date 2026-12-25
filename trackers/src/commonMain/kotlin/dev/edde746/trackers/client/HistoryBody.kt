@@ -21,16 +21,19 @@ internal sealed interface ItemAddress {
     /** An episode by its show and [season]; [numbering] is the service's flag for whose numbers these are. */
     class Episode(override val ids: JsonObject, val season: Int, val number: Int, val numbering: String? = null) : ItemAddress
 
+    /** An episode by its own ids. */
+    class EpisodeById(override val ids: JsonObject) : ItemAddress
+
     /** An episode by its anime list entry, which has no seasons (Simkl). */
     class AnimeEpisode(override val ids: JsonObject, val number: Int) : ItemAddress
 }
 
 /**
  * The history body Trakt (`/sync/history`), Simkl (`/sync/history`) and MDBList (`/sync/watched`) share, removals
- * included: `movies` by their ids, episodes under their show's ids as `shows[].seasons[].episodes[]` by number, and an
- * anime list entry's as `anime[].episodes[]`. [address] names an item on the service, `null` when it can't, which leaves
- * the item out. With [dated], items carry their `watched_at` ([undatedAt] for one without), and plays of one item at
- * different times all go; the same play named twice goes once.
+ * included: `movies` by their ids, episodes by their own as `episodes[]` or under their show's as
+ * `shows[].seasons[].episodes[]` by number, and an anime list entry's as `anime[].episodes[]`. [address] names an item
+ * on the service, `null` when it can't, which leaves the item out. With [dated], items carry their `watched_at`
+ * ([undatedAt] for one without), and plays of one item at different times all go; the same play named twice goes once.
  *
  * `null` when no item is left.
  */
@@ -41,6 +44,7 @@ internal fun historyBody(
     address: (TrackerContext) -> ItemAddress?,
 ): JsonObject? {
     val movies = LinkedHashSet<JsonObject>()
+    val episodesById = LinkedHashSet<JsonObject>()
     // The show's ids and numbering → season → its plays.
     val shows = LinkedHashMap<JsonObject, LinkedHashMap<Int, LinkedHashSet<JsonObject>>>()
     val anime = LinkedHashMap<JsonObject, LinkedHashSet<JsonObject>>()
@@ -51,11 +55,13 @@ internal fun historyBody(
             put("number", number)
             putIfNotNull("watched_at", date)
         }
+        fun play(ids: JsonObject) = buildJsonObject {
+            put("ids", ids)
+            putIfNotNull("watched_at", date)
+        }
         when (named) {
-            is ItemAddress.Movie -> movies += buildJsonObject {
-                put("ids", named.ids)
-                putIfNotNull("watched_at", date)
-            }
+            is ItemAddress.Movie -> movies += play(named.ids)
+            is ItemAddress.EpisodeById -> episodesById += play(named.ids)
             is ItemAddress.Episode -> {
                 val show = buildJsonObject {
                     put("ids", named.ids)
@@ -67,9 +73,10 @@ internal fun historyBody(
                 anime.getOrPut(buildJsonObject { put("ids", named.ids) }) { LinkedHashSet() } += play(named.number)
         }
     }
-    if (movies.isEmpty() && shows.isEmpty() && anime.isEmpty()) return null
+    if (movies.isEmpty() && episodesById.isEmpty() && shows.isEmpty() && anime.isEmpty()) return null
     return buildJsonObject {
         if (movies.isNotEmpty()) put("movies", JsonArray(movies.toList()))
+        if (episodesById.isNotEmpty()) put("episodes", JsonArray(episodesById.toList()))
         if (shows.isNotEmpty()) put("shows", buildJsonArray {
             for ((show, seasons) in shows) add(JsonObject(show + ("seasons" to buildJsonArray {
                 for ((number, episodes) in seasons) add(buildJsonObject {
@@ -85,11 +92,12 @@ internal fun historyBody(
 }
 
 /**
- * The [items] a write's answer lists under `not_found`, by any of the ids [address] names them by. `shows` echoes a show
- * the service doesn't know, with the seasons and episodes sent or with none; `seasons` and `episodes` echo a known show
- * with only what it doesn't have. An anime list entry comes back in the same groups, a known one with its episodes under
- * a season although they were sent without one (api.simkl.org/api-reference/simkl/remove-from-history). MDBList
- * documents no shape: an answer that names nothing readable is about the item only when the write had one.
+ * The [items] a write's answer lists under `not_found`, by any of the ids [address] names them by. `shows` echoes a
+ * show the service doesn't know, with the seasons and episodes sent or with none; `seasons` and `episodes` echo a known
+ * show with only what it doesn't have, and an episode named by its own ids comes back with them alone. An anime list
+ * entry comes back in the same groups, a known one with its episodes under a season although they were sent without one
+ * (api.simkl.org/api-reference/simkl/remove-from-history). MDBList documents no shape: an answer that names nothing
+ * readable is about the item only when the write had one.
  */
 internal fun notFound(answer: JsonObject, items: List<HistoryItem>, address: (TrackerContext) -> ItemAddress?): List<HistoryItem> {
     val notFound = answer["not_found"].obj.orEmpty()
@@ -103,6 +111,8 @@ internal fun notFound(answer: JsonObject, items: List<HistoryItem>, address: (Tr
             is ItemAddress.Episode ->
                 shows.any { sharesId(it, named.ids) && (it["seasons"] == null || names(it, named)) } ||
                     parts.any { sharesId(it, named.ids) && names(it, named) }
+            // An echoed show has ids of its own kind, which may be the same number.
+            is ItemAddress.EpisodeById -> parts.any { it["seasons"] == null && it["episodes"] == null && sharesId(it, named.ids) }
             is ItemAddress.AnimeEpisode -> (shows + parts).any { sharesId(it, named.ids) && names(it, named) }
         }
     }

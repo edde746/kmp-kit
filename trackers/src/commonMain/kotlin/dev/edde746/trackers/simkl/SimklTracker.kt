@@ -17,6 +17,7 @@ import dev.edde746.trackers.client.TrackerHttp
 import dev.edde746.trackers.client.obj
 import dev.edde746.trackers.client.objects
 import dev.edde746.trackers.client.string
+import dev.edde746.trackers.client.toJson
 import dev.edde746.trackers.rowIdentity
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -49,6 +50,9 @@ internal class SimklTracker(api: SimklApi) : HistoryTracker(api) {
     )
 
     override fun ids(external: ExternalIds, anime: AnimeIds?): JsonObject? = simklIds(external, anime)
+
+    /** Simkl takes no IMDb id of an episode (api.simkl.org/api-reference/simkl/add-to-history). */
+    override fun episodeIds(external: ExternalIds): JsonObject? = external.copy(imdb = null).toJson().takeIf { it.isNotEmpty() }
 
     /** An entry's rows are its episodes, which only the entry's own number tells apart in a context without both numbers. */
     override fun historyRowIdentity(context: TrackerContext): String? {
