@@ -47,8 +47,14 @@ public class LinuxSecretStore(
     /** Held for a whole call, so no change is handed over on top of a newer one. */
     private val turn = Mutex()
 
-    /** Whether the last call was answered from the file. Under [turn]. */
-    private var fileInUse = false
+    /**
+     * Whether the last call was answered from the file, the service being missing or refusing. A null then doesn't say
+     * that there is no such secret: the service may hold it and answer again later (a keyring app that isn't running, a
+     * session without one), so an app must not drop what depends on it. Written under [turn].
+     */
+    @Volatile
+    public var answersFromFile: Boolean = false
+        private set
 
     override val unprotectedFile: Path? get() = if (file.holdsValues) file.path else null
 
@@ -65,13 +71,13 @@ public class LinuxSecretStore(
         withContext(Dispatchers.IO) {
             try {
                 handOver()
-                inService().also { fileInUse = false }
+                inService().also { answersFromFile = false }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IllegalStateException) {
                 if (e !is SecretServiceUnavailableException && (key == null || !file.holds(key))) throw e
-                if (!fileInUse) log.w(TAG, e) { "The Secret Service can't be used: secrets are kept unencrypted in ${file.path}, readable by this user alone" }
-                fileInUse = true
+                if (!answersFromFile) log.w(TAG, e) { "The Secret Service can't be used: secrets are kept unencrypted in ${file.path}, readable by this user alone" }
+                answersFromFile = true
                 file.inFile()
             }
         }

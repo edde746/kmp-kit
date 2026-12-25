@@ -20,6 +20,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class LinuxSecretStoreTest {
     private val folder: Path = Files.createTempDirectory("secrets")
@@ -105,6 +106,20 @@ class LinuxSecretStoreTest {
         service.available = true
         assertNull(store.get("account.session"), "the keyring's old copy doesn't come back")
         assertNull(service.entries["account.session"])
+    }
+
+    @Test
+    fun aSecretTheMissingServiceHoldsReadsAsMissingWhileTheStoreSaysItAnswersFromTheFile() = runBlocking {
+        val service = Service(available = true)
+        val store = store(service)
+        store.put("account.session", token)
+        assertFalse(store.answersFromFile)
+        service.available = false
+        assertNull(store.get("account.session"))
+        assertTrue(store.answersFromFile)
+        service.available = true
+        assertContentEquals(token, store.get("account.session"))
+        assertFalse(store.answersFromFile)
     }
 
     @Test
