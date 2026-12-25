@@ -273,6 +273,8 @@ public final class dev/edde746/desktop/linux/Flatpak {
 public final class dev/edde746/desktop/linux/LinuxDisplayAwake : dev/edde746/desktop/DisplayAwake {
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ldev/edde746/desktop/DesktopLog;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ldev/edde746/desktop/DesktopLog;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ldev/edde746/desktop/DialogParent$Wayland;Ldev/edde746/desktop/DesktopLog;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ldev/edde746/desktop/DialogParent$Wayland;Ldev/edde746/desktop/DesktopLog;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun close ()V
 	public fun keepAwake (Z)V
 }
