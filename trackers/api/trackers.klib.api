@@ -17,6 +17,18 @@ final enum class dev.edde746.trackers.catalog/CatalogType : kotlin/Enum<dev.edde
     final fun values(): kotlin/Array<dev.edde746.trackers.catalog/CatalogType> // dev.edde746.trackers.catalog/CatalogType.values|values#static(){}[0]
 }
 
+final enum class dev.edde746.trackers.catalog/WatchlistOutcome : kotlin/Enum<dev.edde746.trackers.catalog/WatchlistOutcome> { // dev.edde746.trackers.catalog/WatchlistOutcome|null[0]
+    enum entry DONE // dev.edde746.trackers.catalog/WatchlistOutcome.DONE|null[0]
+    enum entry KEPT_PROGRESS // dev.edde746.trackers.catalog/WatchlistOutcome.KEPT_PROGRESS|null[0]
+    enum entry KEPT_SCORE // dev.edde746.trackers.catalog/WatchlistOutcome.KEPT_SCORE|null[0]
+
+    final val entries // dev.edde746.trackers.catalog/WatchlistOutcome.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<dev.edde746.trackers.catalog/WatchlistOutcome> // dev.edde746.trackers.catalog/WatchlistOutcome.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): dev.edde746.trackers.catalog/WatchlistOutcome // dev.edde746.trackers.catalog/WatchlistOutcome.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<dev.edde746.trackers.catalog/WatchlistOutcome> // dev.edde746.trackers.catalog/WatchlistOutcome.values|values#static(){}[0]
+}
+
 final enum class dev.edde746.trackers.ratings/RatingSource : kotlin/Enum<dev.edde746.trackers.ratings/RatingSource> { // dev.edde746.trackers.ratings/RatingSource|null[0]
     enum entry ANILIST // dev.edde746.trackers.ratings/RatingSource.ANILIST|null[0]
     enum entry IMDB // dev.edde746.trackers.ratings/RatingSource.IMDB|null[0]
@@ -152,8 +164,8 @@ abstract interface dev.edde746.trackers.catalog/TrackerCatalogSource { // dev.ed
 }
 
 abstract interface dev.edde746.trackers.catalog/TrackerWatchlist { // dev.edde746.trackers.catalog/TrackerWatchlist|null[0]
-    abstract suspend fun addToWatchlist(dev.edde746.trackers.catalog/WatchlistTarget) // dev.edde746.trackers.catalog/TrackerWatchlist.addToWatchlist|addToWatchlist(dev.edde746.trackers.catalog.WatchlistTarget){}[0]
-    abstract suspend fun removeFromWatchlist(dev.edde746.trackers.catalog/WatchlistTarget) // dev.edde746.trackers.catalog/TrackerWatchlist.removeFromWatchlist|removeFromWatchlist(dev.edde746.trackers.catalog.WatchlistTarget){}[0]
+    abstract suspend fun addToWatchlist(dev.edde746.trackers.catalog/WatchlistTarget): dev.edde746.trackers.catalog/WatchlistOutcome // dev.edde746.trackers.catalog/TrackerWatchlist.addToWatchlist|addToWatchlist(dev.edde746.trackers.catalog.WatchlistTarget){}[0]
+    abstract suspend fun removeFromWatchlist(dev.edde746.trackers.catalog/WatchlistTarget): dev.edde746.trackers.catalog/WatchlistOutcome // dev.edde746.trackers.catalog/TrackerWatchlist.removeFromWatchlist|removeFromWatchlist(dev.edde746.trackers.catalog.WatchlistTarget){}[0]
 }
 
 abstract interface dev.edde746.trackers.ratings/TrackerRatingsSource { // dev.edde746.trackers.ratings/TrackerRatingsSource|null[0]
@@ -186,8 +198,8 @@ abstract interface dev.edde746.trackers/RealtimeScrobble : dev.edde746.trackers/
     abstract val scrobblePolicy // dev.edde746.trackers/RealtimeScrobble.scrobblePolicy|{}scrobblePolicy[0]
         abstract fun <get-scrobblePolicy>(): dev.edde746.trackers/ScrobblePolicy // dev.edde746.trackers/RealtimeScrobble.scrobblePolicy.<get-scrobblePolicy>|<get-scrobblePolicy>(){}[0]
 
-    abstract suspend fun reconcileWatchedAfterStop(dev.edde746.trackers/TrackerContext, kotlin/Double) // dev.edde746.trackers/RealtimeScrobble.reconcileWatchedAfterStop|reconcileWatchedAfterStop(dev.edde746.trackers.TrackerContext;kotlin.Double){}[0]
-    abstract suspend fun scrobble(dev.edde746.trackers/TrackerContext, dev.edde746.trackers/ScrobbleState, kotlin/Double) // dev.edde746.trackers/RealtimeScrobble.scrobble|scrobble(dev.edde746.trackers.TrackerContext;dev.edde746.trackers.ScrobbleState;kotlin.Double){}[0]
+    abstract suspend fun reconcileWatchedAfterStop(dev.edde746.trackers/TrackerContext, kotlin/Double, kotlin/Int? = ...) // dev.edde746.trackers/RealtimeScrobble.reconcileWatchedAfterStop|reconcileWatchedAfterStop(dev.edde746.trackers.TrackerContext;kotlin.Double;kotlin.Int?){}[0]
+    abstract suspend fun scrobble(dev.edde746.trackers/TrackerContext, dev.edde746.trackers/ScrobbleState, kotlin/Double, kotlin/Int? = ...) // dev.edde746.trackers/RealtimeScrobble.scrobble|scrobble(dev.edde746.trackers.TrackerContext;dev.edde746.trackers.ScrobbleState;kotlin.Double;kotlin.Int?){}[0]
 }
 
 abstract interface dev.edde746.trackers/SeriesProgress : dev.edde746.trackers/Tracker { // dev.edde746.trackers/SeriesProgress|null[0]
@@ -879,16 +891,19 @@ final class dev.edde746.trackers/RelayStart { // dev.edde746.trackers/RelayStart
 }
 
 final class dev.edde746.trackers/ScrobblePolicy { // dev.edde746.trackers/ScrobblePolicy|null[0]
-    constructor <init>(kotlin.time/Duration, kotlin.time/Duration?) // dev.edde746.trackers/ScrobblePolicy.<init>|<init>(kotlin.time.Duration;kotlin.time.Duration?){}[0]
+    constructor <init>(kotlin.time/Duration, kotlin.time/Duration?, kotlin/Double = ...) // dev.edde746.trackers/ScrobblePolicy.<init>|<init>(kotlin.time.Duration;kotlin.time.Duration?;kotlin.Double){}[0]
 
     final val resendThrottle // dev.edde746.trackers/ScrobblePolicy.resendThrottle|{}resendThrottle[0]
         final fun <get-resendThrottle>(): kotlin.time/Duration // dev.edde746.trackers/ScrobblePolicy.resendThrottle.<get-resendThrottle>|<get-resendThrottle>(){}[0]
     final val seekThrottle // dev.edde746.trackers/ScrobblePolicy.seekThrottle|{}seekThrottle[0]
         final fun <get-seekThrottle>(): kotlin.time/Duration? // dev.edde746.trackers/ScrobblePolicy.seekThrottle.<get-seekThrottle>|<get-seekThrottle>(){}[0]
+    final val startPercent // dev.edde746.trackers/ScrobblePolicy.startPercent|{}startPercent[0]
+        final fun <get-startPercent>(): kotlin/Double // dev.edde746.trackers/ScrobblePolicy.startPercent.<get-startPercent>|<get-startPercent>(){}[0]
 
     final fun component1(): kotlin.time/Duration // dev.edde746.trackers/ScrobblePolicy.component1|component1(){}[0]
     final fun component2(): kotlin.time/Duration? // dev.edde746.trackers/ScrobblePolicy.component2|component2(){}[0]
-    final fun copy(kotlin.time/Duration = ..., kotlin.time/Duration? = ...): dev.edde746.trackers/ScrobblePolicy // dev.edde746.trackers/ScrobblePolicy.copy|copy(kotlin.time.Duration;kotlin.time.Duration?){}[0]
+    final fun component3(): kotlin/Double // dev.edde746.trackers/ScrobblePolicy.component3|component3(){}[0]
+    final fun copy(kotlin.time/Duration = ..., kotlin.time/Duration? = ..., kotlin/Double = ...): dev.edde746.trackers/ScrobblePolicy // dev.edde746.trackers/ScrobblePolicy.copy|copy(kotlin.time.Duration;kotlin.time.Duration?;kotlin.Double){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // dev.edde746.trackers/ScrobblePolicy.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // dev.edde746.trackers/ScrobblePolicy.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // dev.edde746.trackers/ScrobblePolicy.toString|toString(){}[0]
@@ -953,7 +968,7 @@ final class dev.edde746.trackers/TrackerApp { // dev.edde746.trackers/TrackerApp
 }
 
 final class dev.edde746.trackers/TrackerContext { // dev.edde746.trackers/TrackerContext|null[0]
-    constructor <init>(kotlin/String, kotlin/String, dev.edde746.trackers/TrackerMediaKind, dev.edde746.trackers/ExternalIds = ..., dev.edde746.trackers/AnimeIds? = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Int? = ...) // dev.edde746.trackers/TrackerContext.<init>|<init>(kotlin.String;kotlin.String;dev.edde746.trackers.TrackerMediaKind;dev.edde746.trackers.ExternalIds;dev.edde746.trackers.AnimeIds?;kotlin.Int?;kotlin.Int?;kotlin.Int?;kotlin.Int?){}[0]
+    constructor <init>(kotlin/String, kotlin/String, dev.edde746.trackers/TrackerMediaKind, dev.edde746.trackers/ExternalIds = ..., dev.edde746.trackers/AnimeIds? = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Boolean = ...) // dev.edde746.trackers/TrackerContext.<init>|<init>(kotlin.String;kotlin.String;dev.edde746.trackers.TrackerMediaKind;dev.edde746.trackers.ExternalIds;dev.edde746.trackers.AnimeIds?;kotlin.Int?;kotlin.Int?;kotlin.Int?;kotlin.Int?;kotlin.Boolean){}[0]
 
     final val anime // dev.edde746.trackers/TrackerContext.anime|{}anime[0]
         final fun <get-anime>(): dev.edde746.trackers/AnimeIds? // dev.edde746.trackers/TrackerContext.anime.<get-anime>|<get-anime>(){}[0]
@@ -973,10 +988,13 @@ final class dev.edde746.trackers/TrackerContext { // dev.edde746.trackers/Tracke
         final fun <get-metaId>(): kotlin/String // dev.edde746.trackers/TrackerContext.metaId.<get-metaId>|<get-metaId>(){}[0]
     final val season // dev.edde746.trackers/TrackerContext.season|{}season[0]
         final fun <get-season>(): kotlin/Int? // dev.edde746.trackers/TrackerContext.season.<get-season>|<get-season>(){}[0]
+    final val tmdbNumbers // dev.edde746.trackers/TrackerContext.tmdbNumbers|{}tmdbNumbers[0]
+        final fun <get-tmdbNumbers>(): kotlin/Boolean // dev.edde746.trackers/TrackerContext.tmdbNumbers.<get-tmdbNumbers>|<get-tmdbNumbers>(){}[0]
     final val videoId // dev.edde746.trackers/TrackerContext.videoId|{}videoId[0]
         final fun <get-videoId>(): kotlin/String // dev.edde746.trackers/TrackerContext.videoId.<get-videoId>|<get-videoId>(){}[0]
 
     final fun component1(): kotlin/String // dev.edde746.trackers/TrackerContext.component1|component1(){}[0]
+    final fun component10(): kotlin/Boolean // dev.edde746.trackers/TrackerContext.component10|component10(){}[0]
     final fun component2(): kotlin/String // dev.edde746.trackers/TrackerContext.component2|component2(){}[0]
     final fun component3(): dev.edde746.trackers/TrackerMediaKind // dev.edde746.trackers/TrackerContext.component3|component3(){}[0]
     final fun component4(): dev.edde746.trackers/ExternalIds // dev.edde746.trackers/TrackerContext.component4|component4(){}[0]
@@ -985,7 +1003,7 @@ final class dev.edde746.trackers/TrackerContext { // dev.edde746.trackers/Tracke
     final fun component7(): kotlin/Int? // dev.edde746.trackers/TrackerContext.component7|component7(){}[0]
     final fun component8(): kotlin/Int? // dev.edde746.trackers/TrackerContext.component8|component8(){}[0]
     final fun component9(): kotlin/Int? // dev.edde746.trackers/TrackerContext.component9|component9(){}[0]
-    final fun copy(kotlin/String = ..., kotlin/String = ..., dev.edde746.trackers/TrackerMediaKind = ..., dev.edde746.trackers/ExternalIds = ..., dev.edde746.trackers/AnimeIds? = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Int? = ...): dev.edde746.trackers/TrackerContext // dev.edde746.trackers/TrackerContext.copy|copy(kotlin.String;kotlin.String;dev.edde746.trackers.TrackerMediaKind;dev.edde746.trackers.ExternalIds;dev.edde746.trackers.AnimeIds?;kotlin.Int?;kotlin.Int?;kotlin.Int?;kotlin.Int?){}[0]
+    final fun copy(kotlin/String = ..., kotlin/String = ..., dev.edde746.trackers/TrackerMediaKind = ..., dev.edde746.trackers/ExternalIds = ..., dev.edde746.trackers/AnimeIds? = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Boolean = ...): dev.edde746.trackers/TrackerContext // dev.edde746.trackers/TrackerContext.copy|copy(kotlin.String;kotlin.String;dev.edde746.trackers.TrackerMediaKind;dev.edde746.trackers.ExternalIds;dev.edde746.trackers.AnimeIds?;kotlin.Int?;kotlin.Int?;kotlin.Int?;kotlin.Int?;kotlin.Boolean){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // dev.edde746.trackers/TrackerContext.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // dev.edde746.trackers/TrackerContext.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // dev.edde746.trackers/TrackerContext.toString|toString(){}[0]
