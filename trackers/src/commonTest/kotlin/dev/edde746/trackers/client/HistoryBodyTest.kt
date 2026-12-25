@@ -81,5 +81,6 @@ class HistoryBodyTest {
         assertEquals(2, rejected("""{"not_found":{"episodes":[{"ids":{"tvdb":1}}]}}"""))
         assertEquals(0, rejected("""{"not_found":{"episodes":[{"ids":{"tvdb":1},"seasons":[{"number":1,"episodes":[{"number":1}]}]}]}}"""))
         assertEquals(0, rejected("""{"not_found":{"shows":[{"ids":{"tvdb":1}}]}}"""))
+        assertEquals(0, rejected("""{"not_found":{"seasons":[{"ids":{"tvdb":1}}]}}"""))
     }
 }

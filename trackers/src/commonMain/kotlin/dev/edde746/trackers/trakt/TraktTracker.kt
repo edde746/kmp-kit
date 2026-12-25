@@ -14,7 +14,6 @@ import dev.edde746.trackers.client.TrackerHttp
 import dev.edde746.trackers.client.obj
 import dev.edde746.trackers.client.objects
 import dev.edde746.trackers.client.toJson
-import dev.edde746.trackers.rowIdentity
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
@@ -39,9 +38,7 @@ internal class TraktTracker(api: AccountApi) : HistoryTracker(api) {
 
     override fun ids(external: ExternalIds, anime: AnimeIds?): JsonObject? = external.toJson().takeIf { it.isNotEmpty() }
 
-    override fun episodeIds(external: ExternalIds): JsonObject? = external.toJson().takeIf { it.isNotEmpty() }
-
-    override fun historyRowIdentity(context: TrackerContext): String? = context.ids.rowIdentity()
+    override fun episodeIds(external: ExternalIds): ExternalIds = external
 
     override suspend fun scrobble(context: TrackerContext, state: ScrobbleState, progressPercent: Double, watchedPercent: Int?) {
         val body = scrobbleBody(context, progressPercent) ?: return

@@ -11,6 +11,7 @@ import dev.edde746.trackers.RealtimeScrobble
 import dev.edde746.trackers.TrackerContext
 import dev.edde746.trackers.TrackerException
 import dev.edde746.trackers.TrackerService
+import dev.edde746.trackers.rowIdentity
 import kotlin.math.floor
 import kotlin.time.Instant
 import kotlinx.coroutines.delay
@@ -41,8 +42,8 @@ internal abstract class HistoryTracker(protected val api: AccountApi) : Realtime
     /** The date of a watch sent without one, `null` to leave it to the service. */
     protected open fun undatedAt(): Instant? = null
 
-    /** The service's id block for an episode by its own ids, `null` when it takes none of them. */
-    protected abstract fun episodeIds(external: ExternalIds): JsonObject?
+    /** Those of an episode's own ids the service takes. */
+    protected open fun episodeIds(external: ExternalIds): ExternalIds = external.copy(imdb = null)
 
     /** How a write or scrobble names [context]'s item; `null` when it can't, and nothing goes out for it. */
     protected open fun address(context: TrackerContext): ItemAddress? {
@@ -54,9 +55,17 @@ internal abstract class HistoryTracker(protected val api: AccountApi) : Realtime
 
     /** How a history write names [context]'s item: an episode by its own ids where the service takes one of them. */
     private fun historyAddress(context: TrackerContext): ItemAddress? {
-        val named = address(context)
-        if (named == null || context.isMovie) return named
-        return context.episodeIds?.let(::episodeIds)?.let(ItemAddress::EpisodeById) ?: named
+        val own = if (context.isMovie) null else context.episodeIds?.let(::episodeIds)?.toJson()
+        return if (own.isNullOrEmpty()) address(context) else ItemAddress.EpisodeById(own)
+    }
+
+    /** [historyRowIdentity] of an item [address] names. */
+    protected open fun titleIdentity(context: TrackerContext): String? = context.ids.rowIdentity()
+
+    /** An episode only its own ids name goes by them: its numbers, which tell a show's rows apart, are missing or useless. */
+    final override fun historyRowIdentity(context: TrackerContext): String? {
+        if (historyAddress(context) !is ItemAddress.EpisodeById || address(context) != null) return titleIdentity(context)
+        return context.episodeIds?.let(::episodeIds)?.rowIdentity()?.let { "episode:$it" }
     }
 
     override suspend fun markWatched(context: TrackerContext, watchedAt: Instant?) = mark(HistoryItem(context, watchedAt), watched = true)
@@ -65,7 +74,8 @@ internal abstract class HistoryTracker(protected val api: AccountApi) : Realtime
 
     /** One item's write. An episode the service doesn't know by its own ids, as a new one may be, goes by its numbers then. */
     private suspend fun mark(item: HistoryItem, watched: Boolean) {
-        if (writeHistory(listOf(item), watched).isEmpty() || historyAddress(item.context) !is ItemAddress.EpisodeById) return
+        if (writeHistory(listOf(item), watched).isEmpty()) return
+        if (historyAddress(item.context) !is ItemAddress.EpisodeById || address(item.context) == null) return
         // Two writes: the limit applies between them too.
         delay(writeSpacing)
         writeHistory(listOf(item.copy(context = item.context.copy(episodeIds = null))), watched)
@@ -76,14 +86,22 @@ internal abstract class HistoryTracker(protected val api: AccountApi) : Realtime
         val body = historyBody(items, dated = watched, undatedAt(), ::historyAddress) ?: return emptyList()
         val answer = api.post(if (watched) historyPath else "$historyPath/remove", body).fields()
         api.log.d { "${service.id}: marked ${if (watched) "watched" else "unwatched"} ${items.joinToString { it.context.videoId }}" }
-        val rejected = notFound(answer, items, ::historyAddress)
+        val rejected = unknown(answer, items, watched, ::historyAddress)
         if (rejected.isNotEmpty()) api.log.w { "${service.id}: not found ${rejected.joinToString { it.context.videoId }}" }
         return rejected
     }
 
+    /** The [items] the [answer] to a history write says the service doesn't know. */
+    protected open fun unknown(
+        answer: JsonObject,
+        items: List<HistoryItem>,
+        watched: Boolean,
+        address: (TrackerContext) -> ItemAddress?,
+    ): List<HistoryItem> = notFound(answer, items, address)
+
     override suspend fun reconcileWatchedAfterStop(context: TrackerContext, progressPercent: Double, watchedPercent: Int?) {
-        // From there up the stop already recorded the watch; a history write would record a second.
-        if (progressPercent >= recordsStopFrom(watchedPercent)) return
+        // From there up the stop already recorded the watch, if it could name the item; a history write would record a second.
+        if (progressPercent >= recordsStopFrom(watchedPercent) && address(context) != null) return
         markWatched(context)
     }
 

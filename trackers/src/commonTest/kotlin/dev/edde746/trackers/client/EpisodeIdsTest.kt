@@ -78,6 +78,48 @@ class EpisodeIdsTest {
         )
     }
 
+    /** A show MDBList can't name (TVDB only) and an episode without numbers: the episode's own ids are enough. */
+    @Test
+    fun anEpisodeOnlyItsOwnIdsNameIsWritten() = runTest {
+        for (service in listOf(TrackerService.TRAKT, TrackerService.SIMKL, TrackerService.MDBLIST)) {
+            val scripted = ScriptedService(this) { json("{}", 201) }
+            val tracker = tracker(service, scripted)
+            val bare = episode.copy(ids = ExternalIds(), season = null, episode = null, episodeIds = ExternalIds(tvdb = 7))
+            tracker.markUnwatched(bare)
+            assertEquals(parse("""{"episodes":[{"ids":{"tvdb":7}}]}"""), parse(scripted.requests.single().body), service.id)
+            assertEquals("episode:tvdb=7", (tracker as EpisodeHistory).historyRowIdentity(bare), service.id)
+            assertEquals("episode:tvdb=7", tracker.historyRowIdentity(bare.copy(ids = episode.ids)), "${service.id}: its show alone names no row")
+            assertEquals("imdb=tt0944947", tracker.historyRowIdentity(episode), "${service.id}: a stored write's name stays")
+        }
+        val scripted = ScriptedService(this) { json("{}", 201) }
+        val mdblist = tracker(TrackerService.MDBLIST, scripted)
+        val tvdbOnly = episode.copy(ids = ExternalIds(tvdb = 121361))
+        mdblist.scrobble(tvdbOnly, ScrobbleState.STOP, 95.0)
+        mdblist.reconcileWatchedAfterStop(tvdbOnly, 95.0)
+        assertEquals(listOf("/sync/watched"), scripted.requests.map { it.path }, "no stop could record it")
+    }
+
+    /** api.mdblist.com/schema: "Unmatched ids are listed in the response (`not_found` when adding, `errors` when removing)". */
+    @Test
+    fun aRemovalsErrorsNameTheEpisodesMdblistDoesntKnow() = runTest {
+        var answer = """{"deleted":{},"errors":[{"ids":{"tmdb":63056},"error":"not found"}]}"""
+        val scripted = ScriptedService(this) { json(answer) }
+        val tracker = tracker(TrackerService.MDBLIST, scripted)
+        val other = episode.copy(episode = 2, episodeIds = ExternalIds(tmdb = 63057))
+        fun film(tmdb: Int) = TrackerContext("f", "f", TrackerMediaKind.MOVIE, ExternalIds(tmdb = tmdb))
+        suspend fun removed(vararg contexts: TrackerContext) =
+            (tracker as EpisodeHistory).writeHistory(contexts.map { HistoryItem(it) }, watched = false).map { it.context }
+        assertEquals(listOf(episode), removed(episode, other, film(1)))
+        assertEquals(emptyList(), removed(episode, other, film(63056)), "the error may be about the film")
+        answer = """{"deleted":{},"errors":["an episode was not found"]}"""
+        assertEquals(emptyList(), removed(episode, other))
+        assertEquals(emptyList(), removed(film(1)))
+
+        scripted.requests.clear()
+        tracker.markUnwatched(episode)
+        assertEquals(listOf("episodes", "shows"), scripted.requests.map { it.json().keys.single() }, "by its numbers then")
+    }
+
     /** What an app stored before the field was there, and what it stores for an item without them. */
     @Test
     fun aStoredContextWithoutThemStillReadsAndWritesAsBefore() {

@@ -111,13 +111,30 @@ internal fun notFound(answer: JsonObject, items: List<HistoryItem>, address: (Tr
             is ItemAddress.Episode ->
                 shows.any { sharesId(it, named.ids) && (it["seasons"] == null || names(it, named)) } ||
                     parts.any { sharesId(it, named.ids) && names(it, named) }
-            // An echoed show has ids of its own kind, which may be the same number.
-            is ItemAddress.EpisodeById -> parts.any { it["seasons"] == null && it["episodes"] == null && sharesId(it, named.ids) }
+            // A show's or season's id may be the same number.
+            is ItemAddress.EpisodeById -> notFound["episodes"].objects.any { isBare(it) && sharesId(it, named.ids) }
             is ItemAddress.AnimeEpisode -> (shows + parts).any { sharesId(it, named.ids) && names(it, named) }
         }
     }
     return if (listed.isEmpty() && items.size == 1 && anyNotFound(answer)) items else listed
 }
+
+/**
+ * The episodes among [items] that a removal's [errors] name by their own ids (MDBList, which documents no more of an
+ * error than that). An error whose id another kind of item was sent with too is about either, so it counts for none;
+ * one that names nothing readable is about the item only when the write had one.
+ */
+internal fun unknownEpisodes(errors: JsonArray, items: List<HistoryItem>, address: (TrackerContext) -> ItemAddress?): List<HistoryItem> {
+    val (episodes, others) = items.partition { address(it.context) is ItemAddress.EpisodeById }
+    val otherIds = others.mapNotNull { address(it.context)?.ids }
+    val named = errors.objects.mapNotNull { error -> error.takeIf { it["ids"].obj != null } ?: error["episode"].obj }
+        .filter { error -> isBare(error) && otherIds.none { sharesId(error, it) } }
+    val listed = episodes.filter { item -> named.any { sharesId(it, address(item.context)!!.ids) } }
+    return if (listed.isEmpty() && items.size == 1 && errors.isNotEmpty()) episodes else listed
+}
+
+/** Whether an echoed [entry] is the item its ids name, rather than a show around what is meant. */
+private fun isBare(entry: JsonObject): Boolean = entry["seasons"] == null && entry["episodes"] == null
 
 /** Whether [show]'s `seasons` hold [episode], or its season without naming episodes. */
 private fun names(show: JsonObject, episode: ItemAddress.Episode): Boolean = show["seasons"].objects.any { season ->
