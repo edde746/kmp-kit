@@ -59,9 +59,9 @@ public interface EpisodeHistory : Tracker {
      * (then no write could apply either). It is built from the ids [context] carries, by a fixed preference (IMDb,
      * TMDB, TVDB, then the service's own), so two contexts with the same ids always get the same name, and a context
      * that gains a more preferred id gets a new one. It names the title; [context]'s season and episode tell its episodes
-     * apart. An episode only [TrackerContext.episodeIds] name goes by those. Only an episode that lacks one of them and goes by its anime list entry has its number there in the name. A
-     * caller that coalesces stored writes on it keeps the name it stored with each write rather than recomputing it from
-     * enriched ids.
+     * apart. An episode only its own ids ([TrackerContext.episodeIds]) can name goes by one of those. An episode that
+     * lacks a season or number and goes by its anime list entry has its number there in the name. A caller that coalesces
+     * stored writes on it keeps the name it stored with each write rather than recomputing it from enriched ids.
      */
     public fun historyRowIdentity(context: TrackerContext): String?
 
