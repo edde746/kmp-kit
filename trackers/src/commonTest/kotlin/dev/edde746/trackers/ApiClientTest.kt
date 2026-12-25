@@ -71,7 +71,7 @@ class ApiClientTest {
         val service = ScriptedService(this) { json("{}") }
         val mal = MalProvider(service.http(TrackerService.MYANIMELIST), "client-id") { now }.client(FakeCredentials(TrackerService.MYANIMELIST))
         mal.put("/anime/21/my_list_status", ApiBody.form(listOf("status" to "plan_to_watch")))
-        val mdblist = MdblistProvider(service.http(TrackerService.MDBLIST), "client-id") { now }.client(FakeCredentials(TrackerService.MDBLIST))
+        val mdblist = MdblistProvider(service.http(TrackerService.MDBLIST), "client-id", TrackerApp("test-app", "1")) { now }.client(FakeCredentials(TrackerService.MDBLIST))
         mdblist.post("/watchlist/items/add", ApiBody.json(buildJsonObject { put("movies", parse("""[{"imdb":"tt0111161"}]""")) }))
 
         val (put, post) = service.requests

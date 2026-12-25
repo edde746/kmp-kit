@@ -12,6 +12,7 @@ import dev.edde746.trackers.RatingTarget
 import dev.edde746.trackers.RealtimeScrobble
 import dev.edde746.trackers.ScrobbleState
 import dev.edde746.trackers.catalog.CatalogType
+import dev.edde746.trackers.TrackerApp
 import dev.edde746.trackers.TrackerContext
 import dev.edde746.trackers.TrackerException
 import dev.edde746.trackers.TrackerMediaKind
@@ -44,7 +45,7 @@ import kotlinx.coroutines.test.runTest
 class MdblistTest {
     private val now = 1_790_000_000L
 
-    private fun provider(service: ScriptedService) = MdblistProvider(service.http(TrackerService.MDBLIST), "client-id") { now }
+    private fun provider(service: ScriptedService) = MdblistProvider(service.http(TrackerService.MDBLIST), "client-id", TrackerApp("test-app", "1")) { now }
 
     private val grant = DeviceCodeGrant("device-code-1", "ABCD-EFGH", "https://mdblist.com/oauth/device/", null, 300, 5)
 
@@ -141,10 +142,28 @@ class MdblistTest {
         tracker.scrobble(movie, ScrobbleState.SEEK, 50.0)
         tracker.scrobble(movie, ScrobbleState.STOP, 100.4)
 
-        assertEquals(listOf("/scrobble/start", "/scrobble/start", "/scrobble/stop"), service.requests.map { it.path })
-        assertEquals(parse("""{"show":{"ids":{"tmdb":1396},"season":{"number":1,"episode":{"number":2}}},"progress":10.12}"""), parse(service.requests[0].body))
+        assertEquals(listOf("/v2/scrobble/start", "/v2/scrobble/start", "/v2/scrobble/stop"), service.requests.map { it.path })
+        assertEquals(parse("""{"show":{"ids":{"tmdb":1396},"season":{"number":1,"episode":{"number":2}}},"progress":10.12,"app_name":"test-app","app_version":"1"}"""), parse(service.requests[0].body))
         // No TVDB id in MDBList's id block.
-        assertEquals(parse("""{"movie":{"ids":{"imdb":"tt0111161","tmdb":278}},"progress":100.0}"""), parse(service.requests[2].body))
+        assertEquals(parse("""{"movie":{"ids":{"imdb":"tt0111161","tmdb":278}},"progress":100.0,"app_name":"test-app","app_version":"1"}"""), parse(service.requests[2].body))
+    }
+
+    /** MDBList records a stop from `min_progress` (50 to 100, else 80), and answers 409 within a day of the last watch. */
+    @Test
+    fun aStopIsJudgedByTheCallersThreshold() = runTest {
+        val service = ScriptedService(this) { request ->
+            if (request.path == "/v2/scrobble/stop") json("""{"watched_at":"2026-12-24T20:00:00Z","expires_at":"2026-12-25T20:00:00Z"}""", 409) else json("{}")
+        }
+        val tracker = provider(service).tracker(FakeCredentials(TrackerService.MDBLIST)) as RealtimeScrobble
+        for (watchedPercent in listOf(95, 30, null)) tracker.scrobble(movie, ScrobbleState.STOP, 96.0, watchedPercent)
+        assertEquals(listOf<String?>("95", "50", "80"), service.requests.map { it.url.parameters["min_progress"] })
+        // A history write only where the stop recorded nothing: watched by its credits before the threshold, or a
+        // threshold lower than MDBList takes.
+        tracker.reconcileWatchedAfterStop(movie, 60.0, watchedPercent = 60)
+        assertEquals(0, service.to("/sync/watched").size)
+        tracker.reconcileWatchedAfterStop(movie, 90.0, watchedPercent = 95)
+        tracker.reconcileWatchedAfterStop(movie, 40.0, watchedPercent = 30)
+        assertEquals(2, service.to("/sync/watched").size)
     }
 
     @Test

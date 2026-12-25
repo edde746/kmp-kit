@@ -46,7 +46,7 @@ public interface TrackerProvider {
     public fun isLegacy(session: TrackerSession): Boolean = false
 }
 
-/** How the app names itself to the services: Simkl's `app-name` and `app-version`, and the default user agent. */
+/** How the app names itself to the services: Simkl's and MDBList's app name and version, and the default user agent. */
 public data class TrackerApp(public val name: String, public val version: String)
 
 /**

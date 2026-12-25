@@ -73,7 +73,9 @@ internal class SimklTracker(api: SimklApi) : HistoryTracker(api) {
         return context.anime?.let(::simklAnimeIds)?.let { ItemAddress.AnimeEpisode(it, number) }
     }
 
-    override suspend fun scrobble(context: TrackerContext, state: ScrobbleState, progressPercent: Double) {
+    override fun recordsStopFrom(watchedPercent: Int?): Int = minProgress(watchedPercent)
+
+    override suspend fun scrobble(context: TrackerContext, state: ScrobbleState, progressPercent: Double, watchedPercent: Int?) {
         val action = when (state) {
             ScrobbleState.START -> "start"
             ScrobbleState.PAUSE -> "pause"
@@ -83,7 +85,7 @@ internal class SimklTracker(api: SimklApi) : HistoryTracker(api) {
         // Simkl takes at most two decimals.
         val body = scrobbleBody(context, round(progressPercent * 100) / 100) ?: return
         // Only stop documents a 409: the item was already marked watched within the last hour.
-        api.post("/scrobble/$action", body) { TrackerHttp.isOk(it) || state == ScrobbleState.STOP && it == 409 }
+        api.post("/scrobble/$action", body, "min_progress=${minProgress(watchedPercent)}") { TrackerHttp.isOk(it) || state == ScrobbleState.STOP && it == 409 }
         api.log.d { "simkl: scrobble $action ${context.videoId}" }
     }
 

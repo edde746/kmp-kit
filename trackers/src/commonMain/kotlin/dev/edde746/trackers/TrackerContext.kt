@@ -38,8 +38,8 @@ public enum class TrackerMediaKind { MOVIE, EPISODE }
  * external ids it resolved for them. It is serializable, so a write stored for a later replay writes exactly this item.
  *
  * Numbers are in the numbering each kind of service uses: [season]/[episode] are the external ids' (IMDb/TVDB, or
- * TMDB with [tmdbNumbers]), which can differ from the app's own (an anime catalog's season 1 episode 1 can be `tt5626028` S2E1); [animeEpisode] and
- * [animeProgress] are the anime list entry's.
+ * TMDB with [tmdbNumbers]), which can differ from the app's own (an anime catalog's season 1 episode 1 can be
+ * `tt5626028` S2E1); [animeEpisode] and [animeProgress] are the anime list entry's.
  *
  * @param metaId the app's id of the title. Logged, never sent.
  * @param videoId the app's id of what was played: the title's for a movie, the episode's otherwise. Logged, never sent.

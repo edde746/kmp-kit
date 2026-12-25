@@ -45,8 +45,8 @@ internal open class AccountApi(
     /** [get], `null` for a 404: something the service doesn't know. */
     suspend fun getOrNull(path: String, query: String = ""): TrackerHttp.Response? = orNullIfUnknown { get(path, query) }
 
-    suspend fun post(path: String, body: JsonObject, accept: (Int) -> Boolean = { TrackerHttp.isOk(it) }): TrackerHttp.Response =
-        request(HttpMethod.Post, path, body = ApiBody.json(body), accept = accept)
+    suspend fun post(path: String, body: JsonObject, query: String = "", accept: (Int) -> Boolean = { TrackerHttp.isOk(it) }): TrackerHttp.Response =
+        request(HttpMethod.Post, path, query, ApiBody.json(body), accept)
 
     /** A form: fields left out stay as they are (MyAnimeList's list status). */
     suspend fun put(path: String, fields: List<Pair<String, String>>): TrackerHttp.Response =

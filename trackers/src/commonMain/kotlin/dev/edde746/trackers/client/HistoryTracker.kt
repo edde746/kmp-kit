@@ -20,9 +20,10 @@ import kotlinx.serialization.json.put
 
 /**
  * The write side Trakt, Simkl and MDBList share. Playback goes out live through `/scrobble/start`, `/pause` and
- * `/stop`; each service then decides watched state by the same rule: a stop at 80% or more records the watch, below
- * that it keeps a resume point. The history endpoint carries the marks that never pass through the player: manual,
- * replays of failed writes, and a stop below 80% that the caller's lower threshold counts as watched.
+ * `/stop`; each service then decides watched state by the same rule: a stop at 80%, or at the caller's threshold where
+ * it takes one ([recordsStopFrom]), records the watch, below that it keeps a resume point. The history endpoint carries
+ * the marks that never pass through the player: manual, replays of failed writes, and a stop below that percentage which
+ * the caller counts as watched.
  */
 internal abstract class HistoryTracker(protected val api: AccountApi) : RealtimeScrobble, EpisodeHistory, Rating {
     override val service: TrackerService get() = api.service
@@ -64,11 +65,14 @@ internal abstract class HistoryTracker(protected val api: AccountApi) : Realtime
         return rejected
     }
 
-    override suspend fun reconcileWatchedAfterStop(context: TrackerContext, progressPercent: Double) {
+    override suspend fun reconcileWatchedAfterStop(context: TrackerContext, progressPercent: Double, watchedPercent: Int?) {
         // From there up the stop already recorded the watch; a history write would record a second.
-        if (progressPercent >= SCROBBLE_WATCHED_PERCENT) return
+        if (progressPercent >= recordsStopFrom(watchedPercent)) return
         markWatched(context)
     }
+
+    /** The percentage from which the service records a stop for a caller that counts a watch from [watchedPercent]. */
+    protected open fun recordsStopFrom(watchedPercent: Int?): Int = SCROBBLE_WATCHED_PERCENT
 
     private val ratings = KeptRatings(api.clock, { ratingsChangedAt(it) }, { readRatings(it) })
 
@@ -137,6 +141,9 @@ internal abstract class HistoryTracker(protected val api: AccountApi) : Realtime
         /** An activity time as a mark to compare: an activity that never happened (`null` in the answer) is one too. */
         fun activity(time: JsonElement?): String? = time?.toString()
 
-        private const val SCROBBLE_WATCHED_PERCENT = 80.0
+        private const val SCROBBLE_WATCHED_PERCENT = 80
+
+        /** [recordsStopFrom] of a service whose scrobbles take the threshold as `min_progress`: 50 to 100 (Simkl, MDBList). */
+        fun minProgress(watchedPercent: Int?): Int = watchedPercent?.coerceIn(50, 100) ?: SCROBBLE_WATCHED_PERCENT
     }
 }

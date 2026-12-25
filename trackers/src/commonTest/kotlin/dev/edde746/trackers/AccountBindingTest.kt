@@ -29,7 +29,7 @@ class AccountBindingTest {
         val now = { 1_790_000_000L }
         val trakt = TraktProvider(service.http(TrackerService.TRAKT), "client-id", null, now)
         val simkl = SimklProvider(service.http(TrackerService.SIMKL), "client-id", null, TrackerApp("app", "1"), Duration.ZERO, now)
-        val mdblist = MdblistProvider(service.http(TrackerService.MDBLIST), "client-id", now)
+        val mdblist = MdblistProvider(service.http(TrackerService.MDBLIST), "client-id", TrackerApp("test-app", "1"), now)
         val mal = MalProvider(service.http(TrackerService.MYANIMELIST), "client-id", now)
         val anilist = AnilistProvider(service.http(TrackerService.ANILIST), now)
         val clients: Map<TrackerProvider, (TrackerCredentials) -> Any> = mapOf(

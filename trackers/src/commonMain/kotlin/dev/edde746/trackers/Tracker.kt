@@ -109,15 +109,19 @@ public data class ScrobblePolicy(public val resendThrottle: Duration, public val
 public interface RealtimeScrobble : Tracker {
     public val scrobblePolicy: ScrobblePolicy
 
-    /** Reports [state] with the playback position as a percentage of the duration (0–100, never inflated). */
-    public suspend fun scrobble(context: TrackerContext, state: ScrobbleState, progressPercent: Double)
+    /**
+     * Reports [state] with the playback position as a percentage of the duration (0–100, never inflated).
+     * [watchedPercent] is where the caller's own watched threshold lies, the same in every report of a playback: Simkl
+     * and MDBList record a stop from there on (from 50 to 100), Trakt always from 80, as they do without one.
+     */
+    public suspend fun scrobble(context: TrackerContext, state: ScrobbleState, progressPercent: Double, watchedPercent: Int? = null)
 
     /**
-     * Called after an accepted [ScrobbleState.STOP] when the caller's threshold counts the playback as watched.
-     * The service's own completion rule may be stricter than that threshold; only the tracker knows whether
-     * its stop already recorded the watch, so it records it here or does nothing.
+     * Called after an accepted [ScrobbleState.STOP] when the caller counts the playback as watched, with that stop's
+     * [progressPercent] and [watchedPercent]. The service's own completion rule may be stricter; only the tracker knows
+     * whether its stop already recorded the watch, so it records it here or does nothing.
      */
-    public suspend fun reconcileWatchedAfterStop(context: TrackerContext, progressPercent: Double)
+    public suspend fun reconcileWatchedAfterStop(context: TrackerContext, progressPercent: Double, watchedPercent: Int? = null)
 }
 
 /**

@@ -5,11 +5,13 @@ import dev.edde746.trackers.ExternalIds
 import dev.edde746.trackers.RatingKind
 import dev.edde746.trackers.ScrobblePolicy
 import dev.edde746.trackers.ScrobbleState
+import dev.edde746.trackers.TrackerApp
 import dev.edde746.trackers.TrackerContext
 import dev.edde746.trackers.client.AccountApi
 import dev.edde746.trackers.client.HistoryTracker
 import dev.edde746.trackers.client.RatedTitle
 import dev.edde746.trackers.client.RatingMatch
+import dev.edde746.trackers.client.TrackerHttp
 import dev.edde746.trackers.client.anyNotFound
 import dev.edde746.trackers.client.arr
 import dev.edde746.trackers.client.obj
@@ -23,6 +25,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -30,7 +33,7 @@ import kotlinx.serialization.json.put
  * The MDBList account's write side (api.mdblist.com/docs/, "scrobble" and "sync"), by IMDb and TMDB ids ([mdblistIds]):
  * an item known only by its TVDB id is skipped.
  */
-internal class MdblistTracker(api: AccountApi, private val nowEpochSeconds: () -> Long) : HistoryTracker(api) {
+internal class MdblistTracker(api: AccountApi, private val app: TrackerApp, private val nowEpochSeconds: () -> Long) : HistoryTracker(api) {
     /**
      * MDBList takes 300 writes in each 5-minute window, and 1,000 requests a day on its free tier
      * (api.mdblist.com/docs/, "Rate limits").
@@ -53,7 +56,13 @@ internal class MdblistTracker(api: AccountApi, private val nowEpochSeconds: () -
     /** MDBList skips a watch without a date when the item was watched before (`POST /sync/watched`). */
     override fun undatedAt(): Instant = Instant.fromEpochSeconds(nowEpochSeconds())
 
-    override suspend fun scrobble(context: TrackerContext, state: ScrobbleState, progressPercent: Double) {
+    override fun recordsStopFrom(watchedPercent: Int?): Int = minProgress(watchedPercent)
+
+    /**
+     * The second version, whose starts and pauses never record a watch. The app's name lets a start keep the position of
+     * the title the same app left playing.
+     */
+    override suspend fun scrobble(context: TrackerContext, state: ScrobbleState, progressPercent: Double, watchedPercent: Int?) {
         val action = when (state) {
             // No seek event, but start upserts the session's progress, so one re-start checkpoints the position.
             ScrobbleState.START, ScrobbleState.SEEK -> "start"
@@ -62,7 +71,11 @@ internal class MdblistTracker(api: AccountApi, private val nowEpochSeconds: () -
         }
         // MDBList refuses a progress outside 0–100: clamp rather than lose the report to a rounding overshoot.
         val body = scrobbleBody(context, round(progressPercent.coerceIn(0.0, 100.0) * 100) / 100) ?: return
-        api.post("/scrobble/$action", body)
+        val named = JsonObject(body + mapOf("app_name" to JsonPrimitive(app.name), "app_version" to JsonPrimitive(app.version)))
+        api.post("/v2/scrobble/$action", named, "min_progress=${minProgress(watchedPercent)}") {
+            // A stop within a day of the item's last watch: already recorded.
+            TrackerHttp.isOk(it) || state == ScrobbleState.STOP && it == 409
+        }
         api.log.d { "mdblist: scrobble ${state.name.lowercase()} ${context.videoId}" }
     }
 

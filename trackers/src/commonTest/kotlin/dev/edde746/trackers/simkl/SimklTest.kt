@@ -185,6 +185,20 @@ class SimklTest {
         )
     }
 
+    /** guides/scrobble, "Changing the 80% threshold": the same value on every call. */
+    @Test
+    fun aStopIsJudgedByTheCallersThreshold() = runTest {
+        val service = ScriptedService(this) { json("{}", 201) }
+        val tracker = provider(service).tracker(FakeCredentials(TrackerService.SIMKL)) as RealtimeScrobble
+        tracker.scrobble(movie, ScrobbleState.START, 1.0, watchedPercent = 95)
+        tracker.scrobble(movie, ScrobbleState.STOP, 85.0, watchedPercent = 95)
+        assertEquals(listOf<String?>("95", "95"), service.requests.map { it.url.parameters["min_progress"] })
+        tracker.reconcileWatchedAfterStop(movie, 70.0, watchedPercent = 70)
+        assertEquals(0, service.to("/sync/history").size, "the stop recorded it")
+        tracker.reconcileWatchedAfterStop(movie, 85.0, watchedPercent = 95)
+        assertEquals(1, service.to("/sync/history").size)
+    }
+
     @Test
     fun historyWritesTheEpisodeUnderItsShow() = runTest {
         val service = ScriptedService(this) { json("""{"added":{"movies":0,"shows":1,"episodes":1}}""", 201) }

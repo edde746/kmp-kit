@@ -39,7 +39,7 @@ internal class TraktTracker(api: AccountApi) : HistoryTracker(api) {
 
     override fun historyRowIdentity(context: TrackerContext): String? = context.ids.rowIdentity()
 
-    override suspend fun scrobble(context: TrackerContext, state: ScrobbleState, progressPercent: Double) {
+    override suspend fun scrobble(context: TrackerContext, state: ScrobbleState, progressPercent: Double, watchedPercent: Int?) {
         val body = scrobbleBody(context, progressPercent) ?: return
         when (state) {
             ScrobbleState.START -> scrobble("start", body)
