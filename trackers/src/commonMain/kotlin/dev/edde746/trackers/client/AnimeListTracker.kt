@@ -14,6 +14,8 @@ import kotlin.time.Instant
 internal data class AnimeListSnapshot(
     /** The entry's episode total, `null` when unknown (still airing). */
     val episodeCount: Int?,
+    /** The user has the title on their list. */
+    val listed: Boolean,
     /** A rewatch is in progress (MyAnimeList `is_rewatching`, AniList `REPEATING`). */
     val rewatching: Boolean,
     val completed: Boolean,
@@ -21,7 +23,15 @@ internal data class AnimeListSnapshot(
     val rewatchCount: Int,
     /** Episodes watched on the entry. */
     val progress: Int,
-)
+    /** When the entry last changed, `null` when the service doesn't say. */
+    val updatedAt: Instant?,
+) {
+    /** Watched to its end, with no rewatch in progress. */
+    val finished: Boolean get() = completed && !rewatching
+}
+
+/** What a progress write makes of an entry. */
+internal enum class AnimeListStatus { PLANNED, WATCHING, REWATCHING, COMPLETED }
 
 /**
  * The write side MyAnimeList and AniList share: one progress counter per
@@ -29,7 +39,8 @@ internal data class AnimeListSnapshot(
  *
  * Progress only moves forward: an earlier episode replayed or marked leaves an entry that is further along as it is,
  * a rewatch in progress included. A completed entry is the exception: new progress on it starts a rewatch, as both
- * services model one (MyAnimeList: `completed` with `is_rewatching`; AniList: `REPEATING`). Rewatch state is kept,
+ * services model one (MyAnimeList: `completed` with `is_rewatching`; AniList: `REPEATING`), unless the watch is a late
+ * one from before the entry's last change: another device finished the title since. Rewatch state is kept,
  * never stomped back to watching: an entry the user set to rewatching stays a rewatch until it completes. Completing
  * a rewatch writes the bumped count as an absolute value from the snapshot, so a replayed completion writes the same
  * count instead of adding another.
@@ -52,13 +63,16 @@ internal abstract class AnimeListTracker : SeriesProgress, Rating {
     protected abstract suspend fun loadSnapshot(animeId: Int): AnimeListSnapshot?
 
     /**
-     * Writes [progress] to the entry. [rewatching]: the write is an in-progress rewatch, not a first watch.
-     * [rewatchCount]: the absolute finished-rewatch count, set only when this write completes a rewatch.
+     * Writes [progress] and [status] to the entry, its score and dates left alone. [rewatchCount]: the absolute
+     * finished-rewatch count, set only when this write completes a rewatch.
      */
-    protected abstract suspend fun saveProgress(animeId: Int, progress: Int, completed: Boolean, rewatching: Boolean, rewatchCount: Int?)
+    protected abstract suspend fun saveProgress(animeId: Int, progress: Int, status: AnimeListStatus, rewatchCount: Int? = null)
 
-    /** Sets the entry's score on the app's 1–10 scale; 0 clears it. */
-    protected abstract suspend fun saveScore(animeId: Int, score: Int)
+    /**
+     * Sets the entry's score on the app's 1–10 scale; 0 clears it. [plan]: the title has no entry yet, and gets a
+     * planned one with the score.
+     */
+    protected abstract suspend fun saveScore(animeId: Int, score: Int, plan: Boolean)
 
     /** The entry's score on the app's 1–10 scale, `null` for none. */
     protected abstract suspend fun loadScore(animeId: Int): Int?
@@ -70,8 +84,8 @@ internal abstract class AnimeListTracker : SeriesProgress, Rating {
         if (context.isMovie) 1 else context.animeProgress ?: context.animeEpisode
 
     /**
-     * [watchedAt] is dropped: an entry keeps a counter, not dated plays. Every claim here is in the entry's numbering,
-     * so the entry's total always caps it.
+     * An entry keeps a counter, not dated plays: [watchedAt] only tells a late write whether a finished entry was
+     * finished after it. Every claim here is in the entry's numbering, so the entry's total always caps it.
      */
     override suspend fun markWatched(context: TrackerContext, watchedAt: Instant?) {
         val id = animeId(context.anime) ?: return
@@ -79,14 +93,24 @@ internal abstract class AnimeListTracker : SeriesProgress, Rating {
         val snapshot = loadSnapshot(id)
         val total = if (context.isMovie) null else snapshot?.episodeCount
         val watched = if (total != null && progress > total) total else progress
-        if (snapshot != null && (!snapshot.completed || snapshot.rewatching) && watched < snapshot.progress) {
-            log.d { "${service.id}: list entry $id stays at ${snapshot.progress}, ahead of $watched" }
-            return
+        if (snapshot != null) {
+            val covered = if (snapshot.finished) {
+                watchedAt != null && snapshot.updatedAt != null && snapshot.updatedAt > watchedAt
+            } else {
+                watched < snapshot.progress
+            }
+            if (covered) {
+                log.d { "${service.id}: list entry $id stays at ${snapshot.progress}, ahead of $watched" }
+                return
+            }
         }
         val completed = context.isMovie || (total != null && progress >= total)
-        val rewatching = !completed && snapshot != null && (snapshot.rewatching || snapshot.completed)
-        val rewatchCount = if (completed && snapshot?.rewatching == true) snapshot.rewatchCount + 1 else null
-        saveProgress(id, watched, completed, rewatching, rewatchCount)
+        val status = when {
+            completed -> AnimeListStatus.COMPLETED
+            snapshot != null && (snapshot.rewatching || snapshot.completed) -> AnimeListStatus.REWATCHING
+            else -> AnimeListStatus.WATCHING
+        }
+        saveProgress(id, watched, status, if (completed && snapshot?.rewatching == true) snapshot.rewatchCount + 1 else null)
     }
 
     /**
@@ -94,23 +118,39 @@ internal abstract class AnimeListTracker : SeriesProgress, Rating {
      * restored. The entry goes back to just before the first episode unmarked ([TrackerContext.animeEpisode]; a movie
      * entry to zero), keeping the progress before it and its rewatch flag: an entry spanning several seasons keeps the
      * seasons before the one unmarked. An entry not that far along stays as it is, and so does a completed one (new
-     * progress on it becomes a rewatch). Without that episode, or with no entry on the service, nothing is written: a
-     * blind write is the one that could destroy state.
+     * progress on it becomes a rewatch), but for a movie never rewatched: its one mark made it completed, so without
+     * the mark it is planned. Without that episode, or with no entry on the service, nothing is written: a blind write
+     * is the one that could destroy state.
      */
     override suspend fun markUnwatched(context: TrackerContext) {
         val id = animeId(context.anime) ?: return
         val from = if (context.isMovie) 1 else context.animeEpisode?.takeIf { it > 0 } ?: return
         val snapshot = loadSnapshot(id) ?: return
+        if (snapshot.finished) {
+            if (context.isMovie && snapshot.rewatchCount == 0) saveProgress(id, 0, AnimeListStatus.PLANNED)
+            return
+        }
         if (snapshot.progress < from) return
-        if (snapshot.completed && !snapshot.rewatching) return
-        saveProgress(id, from - 1, completed = false, rewatching = snapshot.rewatching, rewatchCount = null)
+        saveProgress(id, from - 1, if (snapshot.rewatching) AnimeListStatus.REWATCHING else AnimeListStatus.WATCHING)
     }
 
     override suspend fun rating(target: RatingTarget): Int? = loadScore(ratingId(target))
 
-    override suspend fun rate(target: RatingTarget, score: Int) = saveScore(ratingId(target), score.coerceIn(1, 10))
+    /**
+     * The services create the entry a score has none of, AniList as being watched since today: a title rated without
+     * one is planned, which claims nothing.
+     */
+    override suspend fun rate(target: RatingTarget, score: Int) {
+        val id = ratingId(target)
+        val snapshot = loadSnapshot(id) ?: throw TrackerException.Unsupported(service, "rating of a title the service doesn't know")
+        saveScore(id, score.coerceIn(1, 10), plan = !snapshot.listed)
+    }
 
-    override suspend fun clearRating(target: RatingTarget) = saveScore(ratingId(target), 0)
+    /** Clearing would create the missing entry too: without one there is no rating to clear. */
+    override suspend fun clearRating(target: RatingTarget) {
+        val id = ratingId(target)
+        if (loadSnapshot(id)?.listed == true) saveScore(id, 0, plan = false)
+    }
 
     /** A list entry is a whole movie, show or season; an episode has no score of its own. */
     private fun ratingId(target: RatingTarget): Int {

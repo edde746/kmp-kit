@@ -29,6 +29,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Instant
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
@@ -119,6 +120,19 @@ class AnilistTest {
         assertEquals(false, refusal("""{"errors":[{"message":"Private media list","status":403}]}""").transient)
     }
 
+    /** A watch sent late from one device, after another finished the title, is no rewatch. */
+    @Test
+    fun aLateWatchLeavesAnEntryFinishedSinceAsItIs() = runTest {
+        val service = ScriptedService(this) { request ->
+            if ("SaveMediaListEntry" in request.query) json("""{"data":{"SaveMediaListEntry":{"id":1}}}""") else json("""{"data":{"Media":{"episodes":12,"mediaListEntry":{"status":"COMPLETED","repeat":0,"progress":12,"updatedAt":$now}}}}""")
+        }
+        val tracker = provider(service).tracker(FakeCredentials(TrackerService.ANILIST))
+        tracker.markWatched(episode, Instant.fromEpochSeconds(now - 60))
+        assertTrue(service.requests.none { "SaveMediaListEntry" in it.query })
+        tracker.markWatched(episode, Instant.fromEpochSeconds(now + 60))
+        assertEquals(parse("""{"mediaId":21,"progress":5,"status":"REPEATING"}"""), service.requests.last().variables)
+    }
+
     @Test
     fun progressKeepsARepeatingEntryAndCountsACompletedRewatch() = runTest {
         fun service(entry: String) = ScriptedService(this) { request ->
@@ -198,6 +212,21 @@ class AnilistTest {
         tracker.clearRating(target)
         assertEquals(parse("""{"mediaId":21,"scoreRaw":0}"""), service.requests.last().variables)
         assertFailsWith<TrackerException.Unsupported> { tracker.rate(target.copy(kind = RatingKind.EPISODE), 7) }
+    }
+
+    /** AniList files an entry created by a score alone as being watched since today. */
+    @Test
+    fun ratingATitleOffTheListPlansItAndClearingLeavesItOff() = runTest {
+        val service = ScriptedService(this) { request ->
+            if ("SaveMediaListEntry" in request.query) json("""{"data":{"SaveMediaListEntry":{"id":1}}}""") else json("""{"data":{"Media":{"episodes":12,"mediaListEntry":null}}}""")
+        }
+        val tracker = provider(service).tracker(FakeCredentials(TrackerService.ANILIST)) as Rating
+        val target = RatingTarget(RatingKind.SHOW, anime = AnimeIds(anilist = 21))
+        tracker.clearRating(target)
+        assertTrue(service.requests.none { "SaveMediaListEntry" in it.query })
+        tracker.rate(target, 7)
+        assertTrue("status: PLANNING" in service.requests.last().query)
+        assertEquals(parse("""{"mediaId":21,"scoreRaw":70}"""), service.requests.last().variables)
     }
 
     @Test

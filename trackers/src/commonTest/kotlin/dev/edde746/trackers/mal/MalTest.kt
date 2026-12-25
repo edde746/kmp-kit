@@ -26,6 +26,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Instant
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.IOException
@@ -61,8 +62,8 @@ class MalTest {
         }
     }
 
-    private suspend fun ScriptedService.watch(context: TrackerContext): Map<String, String>? {
-        (provider(this).tracker(FakeCredentials(TrackerService.MYANIMELIST))).markWatched(context)
+    private suspend fun ScriptedService.watch(context: TrackerContext, watchedAt: Instant? = null): Map<String, String>? {
+        (provider(this).tracker(FakeCredentials(TrackerService.MYANIMELIST))).markWatched(context, watchedAt)
         return requests.lastOrNull { it.method == "PUT" }?.form()
     }
 
@@ -147,6 +148,18 @@ class MalTest {
         )
     }
 
+    /** A watch sent late from one device, after another finished the title, is no rewatch. */
+    @Test
+    fun aLateWatchLeavesAnEntryFinishedSinceAsItIs() = runTest {
+        val finished = """{"status":"completed","num_episodes_watched":12,"is_rewatching":false,"updated_at":"2026-09-29T12:00:00+00:00"}"""
+        assertNull(entry(finished).watch(episode(11), Instant.parse("2026-09-29T11:00:00Z")))
+        assertEquals(
+            mapOf("num_watched_episodes" to "3", "is_rewatching" to "true"),
+            entry(finished).watch(episode(3), Instant.parse("2026-09-29T13:00:00Z")),
+            "watched after it was finished",
+        )
+    }
+
     @Test
     fun anEarlierEpisodeNeverTakesAnEntryInProgressBackwards() = runTest {
         // Watching, at 8: episode 3 replayed or marked leaves it there; episode 8 again is written.
@@ -201,6 +214,17 @@ class MalTest {
         assertEquals(listOf("GET"), unknown.requests.map { it.method })
     }
 
+    /** A film's one mark completes its entry, so taking the mark back plans it again. */
+    @Test
+    fun unwatchingAFilmPlansItsCompletedEntryUnlessItWasRewatched() = runTest {
+        val film = episode(1).copy(kind = TrackerMediaKind.MOVIE, animeEpisode = null)
+        assertEquals(
+            mapOf("num_watched_episodes" to "0", "status" to "plan_to_watch"),
+            entry("""{"status":"completed","score":8,"num_episodes_watched":1,"is_rewatching":false,"num_times_rewatched":0}""").unwatch(film),
+        )
+        assertNull(entry("""{"status":"completed","num_episodes_watched":1,"is_rewatching":false,"num_times_rewatched":1}""").unwatch(film))
+    }
+
     @Test
     fun aWriteWhoseEntryCanNotBeReadFailsWithTheRead() = runTest {
         // Written blind, the unwatch would be lost and the rewatch of a completed entry written as watching: the read's
@@ -241,6 +265,17 @@ class MalTest {
         assertFailsWith<TrackerException.Unsupported> { tracker.rate(target.copy(anime = AnimeIds(anilist = 30276)), 5) }
         // Not on the list: no score.
         assertNull((provider(entry(null)).tracker(FakeCredentials(TrackerService.MYANIMELIST)) as Rating).rating(target))
+    }
+
+    @Test
+    fun ratingATitleOffTheListPlansItAndClearingLeavesItOff() = runTest {
+        val service = entry(null)
+        val tracker = provider(service).tracker(FakeCredentials(TrackerService.MYANIMELIST)) as Rating
+        val target = RatingTarget(RatingKind.SHOW, anime = AnimeIds(mal = 21))
+        tracker.clearRating(target)
+        assertEquals(listOf("GET"), service.requests.map { it.method })
+        tracker.rate(target, 8)
+        assertEquals(mapOf("score" to "8", "status" to "plan_to_watch"), service.requests.last().form())
     }
 
     @Test

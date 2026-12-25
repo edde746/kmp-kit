@@ -32,7 +32,7 @@ public interface Tracker {
 
     /**
      * Records [context] as watched. [watchedAt] is when the watch happened, set when a queued write is replayed late;
-     * services that can't take a date record "now".
+     * services that can't take a date record "now", and MyAnimeList and AniList skip it on an entry finished since.
      */
     public suspend fun markWatched(context: TrackerContext, watchedAt: Instant? = null)
 
@@ -74,7 +74,8 @@ public data class HistoryItem(public val context: TrackerContext, public val wat
 /**
  * One progress counter per series entry instead of per-episode rows (MyAnimeList, AniList). Unwatching
  * ([markUnwatched]) takes the entry back to before the first episode unmarked ([TrackerContext.animeEpisode]; a movie
- * entry to nothing), so it never touches the progress before it; a context without that episode changes nothing.
+ * entry to nothing, planned again when it was completed), so it never touches the progress before it; a context without
+ * that episode changes nothing, and neither does one of a completed series.
  */
 public interface SeriesProgress : Tracker {
     /** The list entry a write for [context] changes, or `null` when the tracker can't map the item. */
