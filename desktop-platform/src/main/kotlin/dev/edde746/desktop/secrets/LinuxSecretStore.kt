@@ -54,12 +54,8 @@ public class LinuxSecretStore(
 
     override suspend fun get(key: String): ByteArray? = call(key, { service.get(key) }) { get(key) }
 
-    /**
-     * [get] for a caller that drops something when the secret is gone: null only when there is none for certain. Where
-     * the service can't be asked and the file knows nothing of [key], the service may hold it and answer again later (a
-     * keyring app that isn't running, a session without one): throws [SecretServiceUnavailableException].
-     */
-    public suspend fun getCertain(key: String): ByteArray? = call(key, { service.get(key) }) {
+    /** Fails with a [SecretServiceUnavailableException] without the service, unless the file knows of [key]. */
+    override suspend fun getCertain(key: String): ByteArray? = call(key, { service.getCertain(key) }) {
         if (!knows(key)) throw SecretServiceUnavailableException("There is no Secret Service to ask for the secret")
         get(key)
     }

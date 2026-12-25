@@ -14,6 +14,7 @@ import org.junit.Assume.assumeTrue
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
@@ -22,6 +23,7 @@ class LibsecretStoreTest {
     private val prefix = "test.${System.nanoTime()}."
     private val store = LibsecretStore("org.example.DesktopPlatformTest") { key -> "desktop-platform test: $key" }
     private val token = "session-token".encodeToByteArray()
+    private val onCi = System.getenv("CI") == "true"
 
     @BeforeTest
     fun linuxWithASecretService() = runBlocking<Unit> {
@@ -29,6 +31,8 @@ class LibsecretStoreTest {
         try {
             store.get("${prefix}probe")
         } catch (e: SecretServiceUnavailableException) {
+            // CI has one: without it nothing here would run, and nobody would hear of it.
+            if (onCi) throw e
             assumeNoException("a Secret Service on the session bus", e)
         }
     }
@@ -64,26 +68,71 @@ class LibsecretStoreTest {
      */
     @Test
     fun aLockedKeyringFailsTheCallInsteadOfHidingWhatItHolds() = runBlocking {
-        assumeTrue("CI's keyring", System.getenv("CI") == "true")
+        assumeTrue("CI's keyring", onCi)
         store.put("${prefix}session", token)
-        DBusConnectionBuilder.forSessionBus().withShared(false).build().use { bus ->
-            val service = bus.getRemoteObject("org.freedesktop.secrets", "/org/freedesktop/secrets", SecretService::class.java)
-            val login = DBusPath("/org/freedesktop/secrets/collection/login")
-            service.Lock(listOf(login))
-            try {
-                assertFailsWith<IllegalStateException> { store.get("${prefix}session") }
-                assertFailsWith<IllegalStateException> { store.delete("${prefix}session") }
-                assertFailsWith<IllegalStateException> { store.deleteAll(prefix) }
-                assertNull(store.get("${prefix}other"), "a key it doesn't hold is still missing")
-            } finally {
-                val session = service.OpenSession("plain", Variant("")).session
-                bus.getRemoteObject("org.freedesktop.secrets", "/org/freedesktop/secrets", GnomeKeyring::class.java)
-                    .UnlockWithMasterPassword(login, Secret(session, ByteArray(0), "ci".toByteArray(), "text/plain"))
-            }
+        keyring { service -> service.Lock(listOf(login)) }
+        assertHeldBehindTheLock()
+    }
+
+    /**
+     * A login without a password starts the keyring locked, and gnome-keyring then finds its items under another schema
+     * name. This process keeps the session it had with the keyring before, which the new one doesn't know.
+     */
+    @Test
+    fun aKeyringStartedAgainAndLockedFailsTheCallInsteadOfHidingWhatItHolds() = runBlocking {
+        assumeTrue("CI's keyring", onCi)
+        store.put("${prefix}session", token)
+        startKeyringAgain()
+        assertHeldBehindTheLock()
+    }
+
+    @Test
+    fun aKeyringStartedAgainIsAskedOverANewSession() = runBlocking {
+        assumeTrue("CI's keyring", onCi)
+        store.put("${prefix}session", token)
+        startKeyringAgain()
+        unlock()
+        assertContentEquals(token, store.getCertain("${prefix}session"))
+        startKeyringAgain()
+        unlock()
+        store.put("${prefix}session", ByteArray(3))
+        assertContentEquals(ByteArray(3), store.get("${prefix}session"))
+        store.deleteAll(prefix)
+    }
+
+    /** The locked keyring holds the session's secret; ends with it unlocked and empty again. */
+    private suspend fun assertHeldBehindTheLock() {
+        try {
+            assertFailsWith<IllegalStateException> { store.get("${prefix}session") }
+            assertFailsWith<IllegalStateException> { store.getCertain("${prefix}session") }
+            assertFailsWith<IllegalStateException> { store.delete("${prefix}session") }
+            assertFailsWith<IllegalStateException> { store.deleteAll(prefix) }
+            assertNull(store.get("${prefix}other"), "a key it doesn't hold is still missing")
+            assertFailsWith<IllegalStateException>("not every keyring tells what it holds locked") { store.getCertain("${prefix}other") }
+        } finally {
+            unlock()
         }
         assertContentEquals(token, store.get("${prefix}session"), "it is still there")
+        assertNull(store.getCertain("${prefix}other"))
         store.deleteAll(prefix)
         assertNull(store.get("${prefix}session"))
+    }
+
+    private val login = DBusPath("/org/freedesktop/secrets/collection/login")
+
+    private fun <T> keyring(use: (SecretService) -> T): T = DBusConnectionBuilder.forSessionBus().withShared(false).build().use { bus ->
+        use(bus.getRemoteObject("org.freedesktop.secrets", "/org/freedesktop/secrets", SecretService::class.java))
+    }
+
+    private fun startKeyringAgain() {
+        val start = ProcessBuilder("gnome-keyring-daemon", "--replace", "--components=secrets").redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
+        assertEquals(0, start.waitFor(), "gnome-keyring-daemon --replace")
+    }
+
+    private fun unlock() = DBusConnectionBuilder.forSessionBus().withShared(false).build().use { bus ->
+        val session = bus.getRemoteObject("org.freedesktop.secrets", "/org/freedesktop/secrets", SecretService::class.java).OpenSession("plain", Variant("")).session
+        bus.getRemoteObject("org.freedesktop.secrets", "/org/freedesktop/secrets", GnomeKeyring::class.java)
+            .UnlockWithMasterPassword(login, Secret(session, ByteArray(0), "ci".toByteArray(), "text/plain"))
     }
 }
 

@@ -137,7 +137,7 @@ class LinuxSecretStoreTest {
         val asked = CompletableDeferred<Unit>()
         val resume = CompletableDeferred<Unit>()
         val pausing = object : SecretStore by keyring {
-            override suspend fun get(key: String): ByteArray? {
+            override suspend fun getCertain(key: String): ByteArray? {
                 if (asked.complete(Unit)) {
                     resume.await()
                     throw SecretServiceUnavailableException("no Secret Service")
