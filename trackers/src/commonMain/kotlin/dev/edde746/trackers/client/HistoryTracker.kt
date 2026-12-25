@@ -78,7 +78,8 @@ internal abstract class HistoryTracker(protected val api: AccountApi) : Realtime
      */
     private suspend fun mark(item: HistoryItem, watched: Boolean) {
         if (writeHistory(listOf(item), watched).isEmpty()) return
-        if (historyAddress(item.context) !is ItemAddress.EpisodeById || !item.context.tmdbNumbers || address(item.context) == null) return
+        if (historyAddress(item.context) !is ItemAddress.EpisodeById) return
+        if (!item.context.tmdbNumbers || address(item.context) !is ItemAddress.Episode) return
         // Two writes: the limit applies between them too.
         delay(writeSpacing)
         writeHistory(listOf(item.copy(context = item.context.copy(episodeIds = null))), watched)

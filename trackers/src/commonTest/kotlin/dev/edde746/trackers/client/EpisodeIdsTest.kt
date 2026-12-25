@@ -1,5 +1,6 @@
 package dev.edde746.trackers.client
 
+import dev.edde746.trackers.AnimeIds
 import dev.edde746.trackers.EpisodeHistory
 import dev.edde746.trackers.ExternalIds
 import dev.edde746.trackers.HistoryItem
@@ -125,6 +126,20 @@ class EpisodeIdsTest {
         scripted.requests.clear()
         tracker.markUnwatched(episode.copy(tmdbNumbers = true))
         assertEquals(listOf("episodes", "shows"), scripted.requests.map { it.json().keys.single() }, "by its numbers then")
+    }
+
+    /** The anime list entry's number is not one of TMDB's either. */
+    @Test
+    fun anUnknownEpisodeIsNotSentAgainByItsAnimeListEntry() = runTest {
+        val scripted = ScriptedService(this) { json("""{"not_found":{"episodes":[{"ids":{"tvdb":7}}]}}""", 201) }
+        val anime = episode.copy(
+            ids = ExternalIds(), anime = AnimeIds(mal = 123), season = 2, animeEpisode = 13, tmdbNumbers = true, episodeIds = ExternalIds(tvdb = 7),
+        )
+        val tracker = tracker(TrackerService.SIMKL, scripted)
+        tracker.markWatched(anime)
+        assertEquals(1, scripted.requests.size)
+        tracker.markWatched(anime.copy(episodeIds = null))
+        assertEquals(listOf("anime"), scripted.requests.last().json().keys.toList(), "without ids it goes by the entry as before")
     }
 
     /** What an app stored before the field was there, and what it stores for an item without them. */
