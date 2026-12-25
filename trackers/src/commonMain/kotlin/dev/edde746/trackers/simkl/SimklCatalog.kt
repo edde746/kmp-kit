@@ -2,6 +2,7 @@ package dev.edde746.trackers.simkl
 
 import dev.edde746.trackers.AnimeIds
 import dev.edde746.trackers.ApiBody
+import dev.edde746.trackers.ApiFailureCategory
 import dev.edde746.trackers.ExternalIds
 import dev.edde746.trackers.TrackerException
 import dev.edde746.trackers.TrackerService
@@ -12,6 +13,7 @@ import dev.edde746.trackers.catalog.TrackerCatalog
 import dev.edde746.trackers.catalog.TrackerCatalogPage
 import dev.edde746.trackers.catalog.TrackerCatalogSource
 import dev.edde746.trackers.catalog.TrackerWatchlist
+import dev.edde746.trackers.catalog.WatchlistOutcome
 import dev.edde746.trackers.catalog.WatchlistTarget
 import dev.edde746.trackers.client.RatingMatch
 import dev.edde746.trackers.client.anyNotFound
@@ -41,9 +43,9 @@ internal class SimklCatalog(private val api: SimklApi) : TrackerCatalogSource, T
      * api.simkl.org/api-reference/simkl/add-to-list. Simkl answers 201 whatever it resolved, listing under `not_found`
      * what it couldn't: then the title isn't on the list.
      */
-    override suspend fun addToWatchlist(target: WatchlistTarget) {
+    override suspend fun addToWatchlist(target: WatchlistTarget): WatchlistOutcome {
         val ids = ids(target)
-        if (planned(target, ids)) return
+        filed(target, ids)?.let { return it }
         val answer = api.post(
             "/sync/add-to-list",
             write(target) {
@@ -52,13 +54,15 @@ internal class SimklCatalog(private val api: SimklApi) : TrackerCatalogSource, T
             },
         ).fields()
         if (anyNotFound(answer)) throw unknown()
+        return WatchlistOutcome.DONE
     }
 
     /**
-     * Whether adding [target] has nothing to do: it is on plan-to-watch, or on another list with something watched.
-     * `/sync/watched` answers both for one title (api.simkl.org/api-reference/simkl/get-watched).
+     * What an add of [target] comes to without a write: it is on plan-to-watch already, or on another list with
+     * something watched; `null` when it is to be added. `/sync/watched` answers both for one title
+     * (api.simkl.org/api-reference/simkl/get-watched).
      */
-    private suspend fun planned(target: WatchlistTarget, ids: JsonObject): Boolean {
+    private suspend fun filed(target: WatchlistTarget, ids: JsonObject): WatchlistOutcome? {
         val lookup = buildJsonArray {
             addJsonObject {
                 put("type", if (target.isMovie) "movie" else "show")
@@ -68,9 +72,10 @@ internal class SimklCatalog(private val api: SimklApi) : TrackerCatalogSource, T
         val item = api.request(HttpMethod.Post, "/sync/watched", "extended=counters", ApiBody.json(lookup)).json().objects.firstOrNull()
         if (item?.get("result").string == "not_found") throw unknown()
         return when (item?.get("list").string) {
-            null -> false
-            "plantowatch", "completed" -> true
-            else -> watched(item?.get("last_watched_at").string, item?.get("episodes_watched").flexibleInt)
+            null -> null
+            "plantowatch" -> WatchlistOutcome.DONE
+            "completed" -> WatchlistOutcome.KEPT_PROGRESS
+            else -> WatchlistOutcome.KEPT_PROGRESS.takeIf { watched(item?.get("last_watched_at").string, item?.get("episodes_watched").flexibleInt) }
         }
     }
 
@@ -78,14 +83,16 @@ internal class SimklCatalog(private val api: SimklApi) : TrackerCatalogSource, T
 
     /**
      * Simkl has no remove-from-list call: removing the item from history drops it from the library, history and score
-     * included. The item goes by the Simkl id of the entry that was checked.
+     * included. The item goes by the Simkl id of the entry that was checked: the seasons of an anime share the rest.
      */
-    override suspend fun removeFromWatchlist(target: WatchlistTarget) {
+    override suspend fun removeFromWatchlist(target: WatchlistTarget): WatchlistOutcome {
         val ids = ids(target)
-        val entry = planned(target.isMovie).firstOrNull { RatingMatch.idsMatch(media(it)?.get("ids").obj, ids) } ?: return
-        if (watched(entry["last_watched_at"].string, entry["watched_episodes_count"].flexibleInt) || entry["user_rating"].flexibleInt != null) return
-        val simkl = media(entry)?.get("ids").obj?.get("simkl").flexibleLong
-        api.post("/sync/history/remove", write(target) { put("ids", if (simkl != null) buildJsonObject { put("simkl", simkl) } else ids) })
+        val entry = planned(target.isMovie).firstOrNull { RatingMatch.idsMatch(media(it)?.get("ids").obj, ids) } ?: return WatchlistOutcome.DONE
+        if (watched(entry["last_watched_at"].string, entry["watched_episodes_count"].flexibleInt)) return WatchlistOutcome.KEPT_PROGRESS
+        if (entry["user_rating"].flexibleInt != null) return WatchlistOutcome.KEPT_SCORE
+        val simkl = media(entry)?.get("ids").obj?.get("simkl").flexibleLong ?: throw TrackerException.Api(service, 200, ApiFailureCategory.UNREADABLE)
+        api.post("/sync/history/remove", write(target) { put("ids", buildJsonObject { put("simkl", simkl) }) })
+        return WatchlistOutcome.DONE
     }
 
     private fun watched(lastWatchedAt: String?, episodes: Int?): Boolean = lastWatchedAt != null || (episodes ?: 0) > 0

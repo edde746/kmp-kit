@@ -15,6 +15,7 @@ import dev.edde746.trackers.TrackerMediaKind
 import dev.edde746.trackers.TrackerService
 import dev.edde746.trackers.TrackerSession
 import dev.edde746.trackers.catalog.TrackerWatchlist
+import dev.edde746.trackers.catalog.WatchlistOutcome
 import dev.edde746.trackers.catalog.WatchlistTarget
 import dev.edde746.trackers.client.Answer
 import dev.edde746.trackers.client.FakeCredentials
@@ -260,7 +261,7 @@ class AnilistTest {
     }
 
     /** The watchlist calls on one entry, `null` for none: the mutations sent. */
-    private suspend fun TestScope.watchlistWrites(entry: String?, call: suspend TrackerWatchlist.(WatchlistTarget) -> Unit): List<Recorded> {
+    private suspend fun TestScope.watchlistWrites(entry: String?, outcome: WatchlistOutcome? = null, call: suspend TrackerWatchlist.(WatchlistTarget) -> WatchlistOutcome): List<Recorded> {
         val service = ScriptedService(this) { request ->
             when {
                 "DeleteMediaListEntry" in request.query -> json("""{"data":{"DeleteMediaListEntry":{"deleted":true}}}""")
@@ -269,7 +270,8 @@ class AnilistTest {
             }
         }
         val watchlist = provider(service).catalog(FakeCredentials(TrackerService.ANILIST)) as TrackerWatchlist
-        watchlist.call(WatchlistTarget(isMovie = false, anime = AnimeIds(anilist = 21)))
+        val answered = watchlist.call(WatchlistTarget(isMovie = false, anime = AnimeIds(anilist = 21)))
+        if (outcome != null) assertEquals(outcome, answered, "$entry")
         return service.requests.filter { "mutation" in it.query }
     }
 
@@ -287,7 +289,8 @@ class AnilistTest {
             """{"id":9,"status":"PAUSED","progress":0,"repeat":1,"score":0}""",
         )
         for (entry in kept) {
-            assertEquals(0, watchlistWrites(entry) { addToWatchlist(it) }.size, entry)
+            val outcome = if ("PLANNING" in entry) WatchlistOutcome.DONE else WatchlistOutcome.KEPT_PROGRESS
+            assertEquals(0, watchlistWrites(entry, outcome) { addToWatchlist(it) }.size, entry)
             // Added to the watchlist and taken off again, it is as it was.
             if ("PLANNING" !in entry) assertEquals(0, watchlistWrites(entry) { addToWatchlist(it); removeFromWatchlist(it) }.size, entry)
         }
@@ -298,13 +301,13 @@ class AnilistTest {
         val delete = watchlistWrites("""{"id":9,"status":"PLANNING","progress":0,"repeat":0,"score":0}""") { removeFromWatchlist(it) }.single()
         assertEquals(parse("""{"id":9}"""), delete.variables)
         val kept = listOf(
-            null,
-            """{"id":9,"status":"CURRENT","progress":0,"repeat":0,"score":0}""",
-            """{"id":9,"status":"PLANNING","progress":3,"repeat":0,"score":0}""",
-            """{"id":9,"status":"PLANNING","progress":0,"repeat":2,"score":0}""",
-            """{"id":9,"status":"PLANNING","progress":0,"repeat":0,"score":7.5}""",
+            null to WatchlistOutcome.DONE,
+            """{"id":9,"status":"CURRENT","progress":0,"repeat":0,"score":0}""" to WatchlistOutcome.DONE,
+            """{"id":9,"status":"PLANNING","progress":3,"repeat":0,"score":0}""" to WatchlistOutcome.KEPT_PROGRESS,
+            """{"id":9,"status":"PLANNING","progress":0,"repeat":2,"score":0}""" to WatchlistOutcome.KEPT_PROGRESS,
+            """{"id":9,"status":"PLANNING","progress":0,"repeat":0,"score":7.5}""" to WatchlistOutcome.KEPT_SCORE,
         )
-        for (entry in kept) assertEquals(0, watchlistWrites(entry) { removeFromWatchlist(it) }.size, "$entry")
+        for ((entry, outcome) in kept) assertEquals(0, watchlistWrites(entry, outcome) { removeFromWatchlist(it) }.size, "$entry")
     }
 
     @Test

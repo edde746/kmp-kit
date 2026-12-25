@@ -75,7 +75,7 @@ internal fun historyBody(
  * the write had one.
  */
 internal fun notFound(answer: JsonObject, items: List<HistoryItem>, ids: (TrackerContext) -> JsonObject?): List<HistoryItem> {
-    val notFound = answer["not_found"].obj ?: return emptyList()
+    val notFound = answer["not_found"].obj.orEmpty()
     val movies = notFound["movies"].objects
     val shows = notFound["shows"].objects
     val parts = notFound["seasons"].objects + notFound["episodes"].objects
@@ -99,11 +99,12 @@ private fun names(show: JsonObject, context: TrackerContext): Boolean = show["se
 }
 
 /**
- * Whether a list write's answer says the service didn't know something it was sent: a `not_found` group holding an
- * entry (Trakt and Simkl list the items) or a count above zero (MDBList's watchlist counts them).
+ * Whether a list write's answer says the service didn't know something it was sent: a `not_found` that is a count above
+ * zero (MDBList's watchlist), or whose groups hold an entry (Trakt and Simkl list the items) or such a count.
  */
-internal fun anyNotFound(answer: JsonObject): Boolean = answer["not_found"].obj?.values.orEmpty().any { group ->
-    group.arr?.isNotEmpty() == true || (group.flexibleLong ?: 0) > 0
+internal fun anyNotFound(answer: JsonObject): Boolean {
+    val notFound = answer["not_found"]
+    return (notFound.obj?.values ?: listOf(notFound)).any { it.arr?.isNotEmpty() == true || (it.flexibleLong ?: 0) > 0 }
 }
 
 /** The [listed] entry's `ids` and [sent] carry one id scheme with the same value (a number or a string): one title. */

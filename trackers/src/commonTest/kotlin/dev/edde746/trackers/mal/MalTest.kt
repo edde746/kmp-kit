@@ -13,6 +13,7 @@ import dev.edde746.trackers.TrackerMediaKind
 import dev.edde746.trackers.TrackerService
 import dev.edde746.trackers.TrackerSession
 import dev.edde746.trackers.catalog.TrackerWatchlist
+import dev.edde746.trackers.catalog.WatchlistOutcome
 import dev.edde746.trackers.catalog.WatchlistTarget
 import dev.edde746.trackers.client.Answer
 import dev.edde746.trackers.client.FakeCredentials
@@ -318,12 +319,13 @@ class MalTest {
     }
 
     /** The watchlist calls on one entry, `null` for none: the writes sent. */
-    private suspend fun TestScope.watchlistWrites(entry: String?, call: suspend TrackerWatchlist.(WatchlistTarget) -> Unit): List<Recorded> {
+    private suspend fun TestScope.watchlistWrites(entry: String?, outcome: WatchlistOutcome? = null, call: suspend TrackerWatchlist.(WatchlistTarget) -> WatchlistOutcome): List<Recorded> {
         val service = ScriptedService(this) { request ->
             if (request.method == "GET") json("""{"id":21${entry?.let { ""","my_list_status":$it""" }.orEmpty()}}""") else json("{}")
         }
         val watchlist = provider(service).catalog(FakeCredentials(TrackerService.MYANIMELIST)) as TrackerWatchlist
-        watchlist.call(WatchlistTarget(isMovie = false, anime = AnimeIds(mal = 21)))
+        val answered = watchlist.call(WatchlistTarget(isMovie = false, anime = AnimeIds(mal = 21)))
+        if (outcome != null) assertEquals(outcome, answered, "$entry")
         return service.requests.filter { it.method != "GET" }
     }
 
@@ -338,8 +340,11 @@ class MalTest {
             """{"status":"on_hold","score":0,"num_episodes_watched":0,"is_rewatching":false,"num_times_rewatched":1}""",
         )
         // Added to the watchlist and taken off again, it is as it was.
-        for (entry in kept) assertEquals(0, watchlistWrites(entry) { addToWatchlist(it); removeFromWatchlist(it) }.size, entry)
-        assertEquals(0, watchlistWrites("""{"status":"plan_to_watch","num_episodes_watched":0}""") { addToWatchlist(it) }.size)
+        for (entry in kept) {
+            assertEquals(0, watchlistWrites(entry, WatchlistOutcome.KEPT_PROGRESS) { addToWatchlist(it) }.size, entry)
+            assertEquals(0, watchlistWrites(entry, WatchlistOutcome.DONE) { addToWatchlist(it); removeFromWatchlist(it) }.size, entry)
+        }
+        assertEquals(0, watchlistWrites("""{"status":"plan_to_watch","num_episodes_watched":0}""", WatchlistOutcome.DONE) { addToWatchlist(it) }.size)
     }
 
     @Test
@@ -347,13 +352,13 @@ class MalTest {
         val delete = watchlistWrites("""{"status":"plan_to_watch","score":0,"num_episodes_watched":0,"is_rewatching":false}""") { removeFromWatchlist(it) }.single()
         assertEquals("DELETE /v2/anime/21/my_list_status", "${delete.method} ${delete.path}")
         val kept = listOf(
-            null,
-            """{"status":"watching","score":0,"num_episodes_watched":0}""",
-            """{"status":"plan_to_watch","score":0,"num_episodes_watched":3}""",
-            """{"status":"plan_to_watch","score":7,"num_episodes_watched":0}""",
-            """{"status":"plan_to_watch","score":0,"num_episodes_watched":0,"num_times_rewatched":1}""",
+            null to WatchlistOutcome.DONE,
+            """{"status":"watching","score":0,"num_episodes_watched":0}""" to WatchlistOutcome.DONE,
+            """{"status":"plan_to_watch","score":0,"num_episodes_watched":3}""" to WatchlistOutcome.KEPT_PROGRESS,
+            """{"status":"plan_to_watch","score":7,"num_episodes_watched":0}""" to WatchlistOutcome.KEPT_SCORE,
+            """{"status":"plan_to_watch","score":0,"num_episodes_watched":0,"num_times_rewatched":1}""" to WatchlistOutcome.KEPT_PROGRESS,
         )
-        for (entry in kept) assertEquals(0, watchlistWrites(entry) { removeFromWatchlist(it) }.size, "$entry")
+        for ((entry, outcome) in kept) assertEquals(0, watchlistWrites(entry, outcome) { removeFromWatchlist(it) }.size, "$entry")
     }
 
     @Test

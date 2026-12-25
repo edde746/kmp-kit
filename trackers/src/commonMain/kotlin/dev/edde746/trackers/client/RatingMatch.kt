@@ -78,9 +78,15 @@ internal object RatingMatch {
     /** The `ids` object of a rating entry's media node (`movie`, `show`). */
     fun nestedIds(value: JsonElement?): JsonObject? = value.obj?.get("ids").obj
 
-    /** Whether any local id equals the remote one of the same name, as a string or as a number. */
+    /**
+     * Whether any local id equals the remote one of the same name, as a string or as a number. Simkl's own id decides
+     * alone where both have it: Simkl files an anime's seasons apart, all with their show's other ids.
+     */
     fun idsMatch(remote: JsonObject?, local: JsonObject): Boolean {
         if (remote == null) return false
+        val simkl = remote["simkl"].flexibleLong
+        val localSimkl = local["simkl"].flexibleLong
+        if (simkl != null && localSimkl != null) return simkl == localSimkl
         for ((key, localValue) in local) {
             val remoteValue = remote[key] ?: continue
             val localString = localValue.string
