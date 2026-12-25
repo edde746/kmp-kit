@@ -63,16 +63,18 @@ public class LibsecretStore(private val schemaName: String, private val label: (
     private fun find(arena: Arena, key: String): ByteArray? {
         lookup(arena, key)?.let { return it }
         // A dismissed unlock prompt ends the lookup like a missing item, without an error.
-        val held = "libsecret lookup: the keyring holds $key but didn't unlock it"
-        check(search(arena, key, flags = 0).isEmpty()) { held }
-        if (!unlock(arena, key)) return null
-        return lookup(arena, key).also { check(it != null || !anyLocked(arena, key)) { held } }
+        check(search(arena, key, flags = 0).isEmpty()) { "libsecret lookup: the keyring holds $key but didn't unlock it" }
+        return if (unlock(arena, key)) lookup(arena, key) else null
     }
 
-    /** Has the user unlock the locked items [anySchema] finds for [key]; false without any. */
+    /**
+     * Has the user unlock the locked items [anySchema] finds for [key], asking once; false without any. Fails when the
+     * user declines.
+     */
     private fun unlock(arena: Arena, key: String): Boolean {
         if (!anyLocked(arena, key)) return false
         api.free(items(arena, anySchema, key, SEARCH_ALL or SEARCH_UNLOCK))
+        check(!anyLocked(arena, key)) { "libsecret unlock: the keyring holds $key but didn't unlock it" }
         return true
     }
 
@@ -143,23 +145,21 @@ public class LibsecretStore(private val schemaName: String, private val label: (
     }
 
     override suspend fun delete(key: String): Unit = call { arena ->
-        unlock(arena, key)
+        if (!unlock(arena, key)) check(!defaultCollection(arena, unlock = false)) { "libsecret clear: the keyring is locked: it may hold $key" }
         remove(arena, key) { true }
-        check(!anyLocked(arena, key)) { "libsecret clear: the keyring still holds $key: it wasn't unlocked" }
     }
 
     override suspend fun deleteAll(prefix: String): Unit = call { arena ->
-        val locked = defaultCollection(arena, unlock = true)
+        check(!defaultCollection(arena, unlock = true)) { "libsecret clear: the keyring is locked: it may hold $prefix…" }
         remove(arena, null) { it.startsWith(prefix) }
-        check(!locked) { "libsecret clear: the keyring is locked: it may still hold $prefix…" }
     }
 
     /**
-     * Removes the items [search] finds for [key] whose key is [doomed], unlocking them first: libsecret's clear skips
-     * locked items and reports nothing.
+     * Removes the items [search] finds for [key] whose key is [doomed]. libsecret's clear skips locked items and
+     * reports nothing, so one that is left fails the call.
      */
     private fun remove(arena: Arena, key: String?, doomed: (String) -> Boolean) {
-        val found = search(arena, key, SEARCH_ALL or SEARCH_UNLOCK).filterTo(mutableSetOf(), doomed)
+        val found = search(arena, key, SEARCH_ALL).filterTo(mutableSetOf(), doomed)
         if (found.isEmpty()) return
         for (item in found) {
             val error = arena.allocate(ADDRESS)
@@ -197,7 +197,7 @@ public class LibsecretStore(private val schemaName: String, private val label: (
                 try {
                     Arena.ofConfined().use(block)
                 } catch (e: Refused) {
-                    if (!sessionMayBeGone(e.operation, e.error)) throw e
+                    if (!sessionGone(e.error)) throw e
                     api.disconnect.invokeWithArguments()
                     Arena.ofConfined().use(block)
                 }
@@ -405,14 +405,13 @@ private fun isNoCollection(operation: String, error: GLibError): Boolean = opera
 }
 
 /**
- * Whether [error] may come from a service that restarted and doesn't know libsecret's session. gnome-keyring's words
- * for that ("The session does not exist") are an error of its own, which GLib gives as DBUS_ERROR. Not a call without
- * an answer, which would take its time again, nor a declined collection, which would be offered again.
+ * Whether [error] says that the service libsecret had its session with is gone: its connection's name is no longer on
+ * the bus, or one that started again doesn't know the session (gnome-keyring: "The session does not exist", an error of
+ * its own, which GLib gives as DBUS_ERROR). A missing service answers alike, and refuses the second call as fast.
  */
-internal fun sessionMayBeGone(operation: String, error: GLibError): Boolean = !isNoCollection(operation, error) && when (error.domain) {
-    "g-io-error-quark" -> error.code == G_IO_ERROR_DBUS_ERROR
-    "g-dbus-error-quark" -> error.code !in NO_ANSWER
-    "secret-error" -> error.code == SECRET_ERROR_NO_SUCH_OBJECT
+internal fun sessionGone(error: GLibError): Boolean = when (error.domain) {
+    "g-dbus-error-quark" -> error.code == G_DBUS_ERROR_SERVICE_UNKNOWN || error.code == G_DBUS_ERROR_NAME_HAS_NO_OWNER
+    "g-io-error-quark" -> error.code == G_IO_ERROR_DBUS_ERROR && "session" in error.message
     else -> false
 }
 
@@ -429,6 +428,8 @@ private const val STORE = "store"
 private const val SECRET_ERROR_NO_SUCH_OBJECT = 3
 
 /** GDBusError (gioenums.h). */
+private const val G_DBUS_ERROR_SERVICE_UNKNOWN = 2
+private const val G_DBUS_ERROR_NAME_HAS_NO_OWNER = 3
 private const val G_DBUS_ERROR_UNKNOWN_METHOD = 19
 private const val G_DBUS_ERROR_UNKNOWN_OBJECT = 41
 
@@ -442,10 +443,7 @@ private const val G_FILE_ERROR_NOENT = 4
  * GDBusError (gioenums.h): SERVICE_UNKNOWN, NAME_HAS_NO_OWNER, and the service's activation failing (SPAWN_EXEC_FAILED
  * through SPAWN_FILE_INVALID, without SPAWN_FORK_FAILED: that is a system short of resources).
  */
-private val NO_SERVICE: Set<Int> = setOf(2, 3, 23) + (25..33)
-
-/** GDBusError: NO_REPLY, TIMEOUT, TIMED_OUT. */
-private val NO_ANSWER: Set<Int> = setOf(4, 12, 20)
+private val NO_SERVICE: Set<Int> = setOf(G_DBUS_ERROR_SERVICE_UNKNOWN, G_DBUS_ERROR_NAME_HAS_NO_OWNER, 23) + (25..33)
 
 private const val G_IO_ERROR_FAILED = 0
 private const val G_IO_ERROR_DBUS_ERROR = 36

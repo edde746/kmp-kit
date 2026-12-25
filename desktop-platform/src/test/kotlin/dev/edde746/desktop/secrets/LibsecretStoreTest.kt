@@ -108,6 +108,7 @@ class LibsecretStoreTest {
             assertFailsWith<IllegalStateException> { store.delete("${prefix}session") }
             assertFailsWith<IllegalStateException> { store.deleteAll(prefix) }
             assertNull(store.get("${prefix}other"), "a key it doesn't hold is still missing")
+            assertFailsWith<IllegalStateException>("not every keyring tells what it holds locked") { store.delete("${prefix}other") }
             assertFailsWith<IllegalStateException>("not every keyring tells what it holds locked") { store.getCertain("${prefix}other") }
         } finally {
             unlock()

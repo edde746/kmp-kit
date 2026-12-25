@@ -64,4 +64,18 @@ class LibsecretFailureTest {
         assertFails("secret-error", 3)
         assertFails("g-dbus-error-quark", 19, 41)
     }
+
+    /** Only a lost session is asked again: a refusal, or a prompt the user declined, stands. */
+    @Test
+    fun onlyAServiceThatIsGoneIsAskedAgainOverANewSession() {
+        assertTrue(sessionGone(GLibError("g-dbus-error-quark", 2, "The name :1.5 was not provided by any .service files")))
+        assertTrue(sessionGone(GLibError("g-io-error-quark", 36, "The session does not exist")))
+        for (error in listOf(
+            GLibError("g-dbus-error-quark", 4, "NO_REPLY"),
+            GLibError("g-dbus-error-quark", 9, "ACCESS_DENIED"),
+            GLibError("g-dbus-error-quark", 10, "AUTH_FAILED"),
+            GLibError("g-io-error-quark", 36, "The user declined"),
+            GLibError("secret-error", 2, "Cannot create an item in a locked collection"),
+        )) assertFalse(sessionGone(error), error.message)
+    }
 }
