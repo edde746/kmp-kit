@@ -178,7 +178,7 @@ public class TraktProvider internal constructor(
  * `Retry-After` (else [HOLD]), failing as [TrackerException.RateLimited] meanwhile. Safe from any thread.
  */
 internal class TraktPublicApi(http: TrackerHttp, private val headers: Map<String, String>) {
-    private val holds = Holds(TrackerService.TRAKT, http.timeSource)
+    private val holds = Holds(TrackerService.TRAKT, http.clock)
 
     private val http = http.gated(object : TrackerHttp.Gate {
         override fun before(request: TrackerHttp.Request, bearer: String?) = holds.check(listOf(EVERY_CALL))

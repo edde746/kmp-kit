@@ -71,7 +71,7 @@ public class SimklProvider internal constructor(
     )
 
     /** Simkl's refusals and write pacing, shared by every account's calls through this provider. */
-    private val gate = SimklGate(ungated.timeSource, ungated.log, clientId, writeSpacing)
+    private val gate = SimklGate(ungated.timeSource, ungated.clock, ungated.log, clientId, writeSpacing)
     private val http = ungated.gated(gate)
 
     override val service: TrackerService get() = TrackerService.SIMKL

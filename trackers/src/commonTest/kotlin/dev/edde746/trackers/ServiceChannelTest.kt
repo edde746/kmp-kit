@@ -16,9 +16,13 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Clock
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 class ServiceChannelTest {
     private val service = TrackerService.TRAKT
@@ -67,6 +71,27 @@ class ServiceChannelTest {
         channel.submit(null, 1.seconds) { at += testScheduler.currentTime; SendResult.NOT_SENT }
         channel.submit(null, 1.seconds) { at += testScheduler.currentTime; SendResult.SENT }.await()
         assertEquals(listOf(0L, 1_000L, 31_000L, 31_000L), at)
+    }
+
+    /** Most of a daily quota's wait passes while the device sleeps and its monotonic clock stands still. */
+    @Test
+    fun aServicesWaitEndsByTheTimeOfDay() = runTest {
+        suspend fun waited(shift: Duration): Duration {
+            var asleep = Duration.ZERO
+            val clock = object : Clock {
+                override fun now(): Instant = Instant.fromEpochSeconds(1_790_000_000) + testScheduler.currentTime.milliseconds + asleep
+            }
+            val channel = ServiceChannel(backgroundScope, service, TrackerLogger.NONE, clock)
+            val start = testScheduler.currentTime
+            channel.submit(null, 1.seconds) { SendResult.retryAfter(10.hours) }.await()
+            asleep = shift
+            channel.submit(null, 1.seconds) { SendResult.NOT_SENT }.await()
+            return (testScheduler.currentTime - start).milliseconds
+        }
+        assertEquals(10.hours, waited(Duration.ZERO))
+        assertEquals(1.hours, waited(9.hours))
+        assertTrue(waited(12.hours) <= 1.minutes)
+        assertEquals(10.hours, waited(-(3.hours)), "a clock set back can't hold for longer than the service asked")
     }
 
     @Test

@@ -17,6 +17,7 @@ import dev.edde746.trackers.client.TokenAnswers
 import dev.edde746.trackers.client.TrackerHttp
 import dev.edde746.trackers.client.AccountApi
 import dev.edde746.trackers.client.AccountApiClient
+import dev.edde746.trackers.client.BlockedByForbidden
 import dev.edde746.trackers.client.obj
 import dev.edde746.trackers.client.string
 import dev.edde746.trackers.ratings.TrackerRatingsSource
@@ -42,6 +43,9 @@ public class MalProvider internal constructor(
         this(setup.http(TrackerService.MYANIMELIST), clientId, { Clock.System.now().epochSeconds })
 
     override val service: TrackerService get() = TrackerService.MYANIMELIST
+
+    /** The API's 403 is a block of the caller ("DoS detected etc.", myanimelist.net/apiconfig/references/api/v2). */
+    private val apiHttp = http.gated(BlockedByForbidden { true })
 
     override val signIn: TrackerSignIn.Relay = object : TrackerSignIn.Relay {
         override suspend fun session(result: RelayResult): TrackerSession {
@@ -85,19 +89,7 @@ public class MalProvider internal constructor(
         http.log.d { "mal: no revocation endpoint, the tokens are only forgotten" }
     }
 
-    private fun api(credentials: TrackerCredentials) = AccountApi(http.gated(ForbiddenIsBlocked), credentials, API)
-
-    /**
-     * The API's 403 is a block of the caller ("DoS detected etc.", myanimelist.net/apiconfig/references/api/v2), not an
-     * answer about the request.
-     */
-    private object ForbiddenIsBlocked : TrackerHttp.Gate {
-        override fun after(request: TrackerHttp.Request, bearer: String?, response: TrackerHttp.Response) {
-            if (response.status == 403) {
-                throw TrackerException.RateLimited(TrackerService.MYANIMELIST, TrackerHttp.retryAfterSeconds(response.headers))
-            }
-        }
-    }
+    private fun api(credentials: TrackerCredentials) = AccountApi(apiHttp, credentials, API)
 
     internal companion object {
         const val API = "https://api.myanimelist.net/v2"

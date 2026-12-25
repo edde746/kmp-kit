@@ -15,7 +15,9 @@ import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Clock
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 
 /**
  * What one write sent through a [ServiceChannel] did, which sets the wait before the channel's next write.
@@ -53,11 +55,15 @@ public class SendResult private constructor(internal val requested: Boolean, int
  * Safe to use from any thread, on any dispatcher. [scope] runs the sends; cancelling it stops the channel: what waits
  * then completes `false`, and so does whatever is submitted afterwards, without being sent.
  */
-public class ServiceChannel(
+public class ServiceChannel internal constructor(
     private val scope: CoroutineScope,
     private val service: TrackerService,
-    logger: TrackerLogger = TrackerLogger.NONE,
+    logger: TrackerLogger,
+    private val clock: Clock,
 ) {
+    public constructor(scope: CoroutineScope, service: TrackerService, logger: TrackerLogger = TrackerLogger.NONE) :
+        this(scope, service, logger, Clock.System)
+
     /** [report] is the playback report an entry carries, `null` for a watched write or replay. */
     private class Entry(val report: ScrobbleState?, val spacing: Duration, val send: suspend () -> SendResult) {
         val done = CompletableDeferred<Boolean>()
@@ -145,7 +151,7 @@ public class ServiceChannel(
                     SendResult.SENT
                 }
                 entry.done.complete(true)
-                if (result.requested) delay(maxOf(entry.spacing, result.wait))
+                if (result.requested) waitOut(maxOf(entry.spacing, result.wait))
             }
         } finally {
             // Only a stopped channel (its scope cancelled) ends with this drain still published and entries left.
@@ -158,7 +164,23 @@ public class ServiceChannel(
         }
     }
 
+    /**
+     * Waits [wait] by the time of day, looked at every [CLOCK_CHECK]: a service may ask for hours, and [delay] stands
+     * still while an Android or Linux device sleeps. Never longer than [wait] awake, wherever the clock is set.
+     */
+    private suspend fun waitOut(wait: Duration) {
+        val until = clock.now() + wait
+        var left = wait
+        while (left.isPositive()) {
+            val step = minOf(left, CLOCK_CHECK)
+            delay(step)
+            left = minOf(left - step, until - clock.now())
+        }
+    }
+
     public companion object {
         public const val MAX_QUEUED_REPORTS: Int = 4
+
+        private val CLOCK_CHECK: Duration = 1.minutes
     }
 }

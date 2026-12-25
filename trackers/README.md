@@ -52,11 +52,12 @@ AUTH V1 have no revocation.
 ### What an account offers
 
 `provider.tracker(credentials)` writes and rates, `provider.catalog(credentials)` reads the account's lists, and
-`provider.ratings(credentials)` the public scores of a title. A tracker implements the interfaces its service supports:
+`provider.ratings(credentials)` the public scores of a title. Keep one tracker per connection: it holds the account's own
+ratings in memory, which Trakt, Simkl and MDBList answer only as whole lists. A tracker implements the interfaces its service supports:
 `RealtimeScrobble`, `EpisodeHistory` and `Rating` for Trakt, Simkl and MDBList, `SeriesProgress` and `Rating` for
 MyAnimeList and AniList. Every catalog is also a `TrackerWatchlist`: where the list is a status of the title's one
 entry (Simkl, MyAnimeList, AniList), adding or removing a title leaves an entry alone that holds progress or history
-the call would cost.
+the call would cost, and answers so (`WatchlistOutcome`).
 
 ### Sign-in
 
@@ -80,7 +81,7 @@ Send every write for one account and service through one `ServiceChannel`:
 val channel = ServiceChannel(appScope, TrackerService.TRAKT, logger)
 channel.submit(ScrobbleState.STOP, tracker.writeSpacing) {
     try {
-        (tracker as RealtimeScrobble).scrobble(context, ScrobbleState.STOP, progress)
+        (tracker as RealtimeScrobble).scrobble(context, ScrobbleState.STOP, progress, watchedPercent = 90)
         SendResult.SENT
     } catch (e: TrackerException.RateLimited) {
         SendResult.retryAfter(e.retryAfterSeconds?.seconds ?: 60.seconds)

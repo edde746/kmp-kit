@@ -2,6 +2,7 @@ package dev.edde746.trackers.anilist
 
 import dev.edde746.trackers.AnilistApiClient
 import dev.edde746.trackers.AnimeIds
+import dev.edde746.trackers.ApiFailureCategory
 import dev.edde746.trackers.TrackerException
 import dev.edde746.trackers.TrackerService
 import dev.edde746.trackers.catalog.CatalogItem
@@ -11,6 +12,7 @@ import dev.edde746.trackers.catalog.TrackerCatalog
 import dev.edde746.trackers.catalog.TrackerCatalogPage
 import dev.edde746.trackers.catalog.TrackerCatalogSource
 import dev.edde746.trackers.catalog.TrackerWatchlist
+import dev.edde746.trackers.catalog.WatchlistOutcome
 import dev.edde746.trackers.catalog.WatchlistTarget
 import dev.edde746.trackers.client.flexibleBool
 import dev.edde746.trackers.client.flexibleDouble
@@ -33,23 +35,28 @@ internal class AnilistCatalog(private val api: AnilistApiClient) : TrackerCatalo
     override val service: TrackerService get() = TrackerService.ANILIST
 
     /** Sets the status only: saving with a progress would reset the entry's. */
-    override suspend fun addToWatchlist(target: WatchlistTarget) {
+    override suspend fun addToWatchlist(target: WatchlistTarget): WatchlistOutcome {
         val mediaId = buildJsonObject { put("mediaId", anilistId(target)) }
         val media = api.queryOrNull(LIST_ENTRY, mediaId)?.get("Media").obj
             ?: throw TrackerException.Unsupported(service, "watchlist add of a title AniList doesn't know")
         val entry = media["mediaListEntry"].obj
         val status = entry?.get("status").string
-        if (entry != null && (status == PLANNING_STATUS || status == "COMPLETED" || watched(entry))) return
+        if (status == PLANNING_STATUS) return WatchlistOutcome.DONE
+        if (entry != null && (status == "COMPLETED" || watched(entry))) return WatchlistOutcome.KEPT_PROGRESS
         api.query(SET_PLANNING, mediaId)
+        return WatchlistOutcome.DONE
     }
 
     /** `DeleteMediaListEntry` removes the whole entry: progress, score, dates and rewatches. */
-    override suspend fun removeFromWatchlist(target: WatchlistTarget) {
+    override suspend fun removeFromWatchlist(target: WatchlistTarget): WatchlistOutcome {
         val media = api.queryOrNull(LIST_ENTRY, buildJsonObject { put("mediaId", anilistId(target)) })?.get("Media").obj
-        val entry = media?.get("mediaListEntry").obj ?: return
-        if (entry["status"].string != PLANNING_STATUS || watched(entry) || (entry["score"].flexibleDouble ?: 0.0) > 0) return
-        val entryId = entry["id"].flexibleLong ?: return
+        val entry = media?.get("mediaListEntry").obj
+        if (entry == null || entry["status"].string != PLANNING_STATUS) return WatchlistOutcome.DONE
+        if (watched(entry)) return WatchlistOutcome.KEPT_PROGRESS
+        if ((entry["score"].flexibleDouble ?: 0.0) > 0) return WatchlistOutcome.KEPT_SCORE
+        val entryId = entry["id"].flexibleLong ?: throw TrackerException.Api(service, 200, ApiFailureCategory.UNREADABLE)
         api.query(DELETE_ENTRY, buildJsonObject { put("id", entryId) })
+        return WatchlistOutcome.DONE
     }
 
     private fun watched(entry: JsonObject): Boolean = (entry["progress"].flexibleInt ?: 0) > 0 || (entry["repeat"].flexibleInt ?: 0) > 0

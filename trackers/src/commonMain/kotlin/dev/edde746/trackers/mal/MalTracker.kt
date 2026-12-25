@@ -5,11 +5,13 @@ import dev.edde746.trackers.AnimeIds
 import dev.edde746.trackers.TrackerService
 import dev.edde746.trackers.client.AccountApi
 import dev.edde746.trackers.client.AnimeListSnapshot
+import dev.edde746.trackers.client.AnimeListStatus
 import dev.edde746.trackers.client.AnimeListTracker
 import dev.edde746.trackers.client.flexibleBool
 import dev.edde746.trackers.client.flexibleInt
 import dev.edde746.trackers.client.obj
 import dev.edde746.trackers.client.string
+import kotlin.time.Instant
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -31,21 +33,27 @@ internal class MalTracker(private val api: AccountApi) : AnimeListTracker() {
         val list = anime["my_list_status"].obj
         return AnimeListSnapshot(
             episodeCount = anime["num_episodes"].flexibleInt?.takeIf { it > 0 },
+            listed = list != null,
             rewatching = list?.get("is_rewatching").flexibleBool,
             completed = list?.get("status").string == "completed",
             rewatchCount = list?.get("num_times_rewatched").flexibleInt ?: 0,
             progress = list?.let(::malProgress) ?: 0,
+            updatedAt = list?.get("updated_at").string?.let(Instant::parseOrNull),
         )
     }
 
-    override suspend fun saveProgress(animeId: Int, progress: Int, completed: Boolean, rewatching: Boolean, rewatchCount: Int?) {
+    override suspend fun saveProgress(animeId: Int, progress: Int, status: AnimeListStatus, rewatchCount: Int?) {
         val fields = mutableListOf("num_watched_episodes" to progress.toString())
-        if (rewatching) {
+        if (status == AnimeListStatus.REWATCHING) {
             // MyAnimeList models a rewatch as the existing status (normally completed) plus is_rewatching: writing
             // status=watching would take the show off the completed list. Fields left out stay as they are.
             fields += "is_rewatching" to "true"
         } else {
-            fields += "status" to if (completed) "completed" else "watching"
+            fields += "status" to when (status) {
+                AnimeListStatus.PLANNED -> "plan_to_watch"
+                AnimeListStatus.COMPLETED -> "completed"
+                else -> "watching"
+            }
             if (rewatchCount != null) {
                 // Finishing a rewatch: back on completed with the count raised.
                 fields += "is_rewatching" to "false"
@@ -53,11 +61,13 @@ internal class MalTracker(private val api: AccountApi) : AnimeListTracker() {
             }
         }
         api.put("/anime/$animeId/my_list_status", fields)
-        log.d { "mal: list entry $animeId at $progress" + if (completed) ", completed" else "" }
+        log.d { "mal: list entry $animeId at $progress, ${status.name.lowercase()}" }
     }
 
-    override suspend fun saveScore(animeId: Int, score: Int) {
-        api.put("/anime/$animeId/my_list_status", listOf("score" to score.toString()))
+    override suspend fun saveScore(animeId: Int, score: Int, plan: Boolean) {
+        val fields = mutableListOf("score" to score.toString())
+        if (plan) fields += "status" to "plan_to_watch"
+        api.put("/anime/$animeId/my_list_status", fields)
     }
 
     override suspend fun loadScore(animeId: Int): Int? {
@@ -70,7 +80,7 @@ internal class MalTracker(private val api: AccountApi) : AnimeListTracker() {
  * The user's entry with the fields read of it, named (`my_list_status{…}`, encoded): the reference's sample answer to
  * the bare field has no `num_times_rewatched`.
  */
-internal const val MAL_LIST_STATUS = "my_list_status%7Bstatus,score,num_episodes_watched,is_rewatching,num_times_rewatched%7D"
+internal const val MAL_LIST_STATUS = "my_list_status%7Bstatus,score,num_episodes_watched,is_rewatching,num_times_rewatched,updated_at%7D"
 
 /**
  * The episodes watched on a list [status]: MyAnimeList documents `num_episodes_watched` on the answer and

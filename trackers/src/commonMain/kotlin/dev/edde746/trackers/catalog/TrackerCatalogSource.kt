@@ -47,7 +47,8 @@ public data class TrackerCatalog(
 
         /**
          * A public list by its URL, readable by anyone: Trakt's numeric list id
-         * ([dev.edde746.trackers.trakt.TraktLists]), MDBList's `user/slug` or numeric id.
+         * ([dev.edde746.trackers.trakt.TraktLists]), MDBList's numeric id or its page's path (`user/slug`,
+         * `official/movies/slug`, `user/external/<number>`).
          */
         PUBLIC_LIST;
 

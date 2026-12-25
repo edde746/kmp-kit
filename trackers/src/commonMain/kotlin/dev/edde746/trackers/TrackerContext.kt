@@ -37,9 +37,9 @@ public enum class TrackerMediaKind { MOVIE, EPISODE }
  * The item a tracker write is about, built by the caller once per playback or mark from its own item ids and the
  * external ids it resolved for them. It is serializable, so a write stored for a later replay writes exactly this item.
  *
- * Numbers are in the numbering each kind of service uses: [season]/[episode] are the external ids' (IMDb/TVDB), which
- * can differ from the app's own (an anime catalog's season 1 episode 1 can be `tt5626028` S2E1); [animeEpisode] and
- * [animeProgress] are the anime list entry's.
+ * Numbers are in the numbering each kind of service uses: [season]/[episode] are the external ids' (IMDb/TVDB, or
+ * TMDB with [tmdbNumbers]), which can differ from the app's own (an anime catalog's season 1 episode 1 can be
+ * `tt5626028` S2E1); [animeEpisode] and [animeProgress] are the anime list entry's.
  *
  * @param metaId the app's id of the title. Logged, never sent.
  * @param videoId the app's id of what was played: the title's for a movie, the episode's otherwise. Logged, never sent.
@@ -47,6 +47,10 @@ public enum class TrackerMediaKind { MOVIE, EPISODE }
  * @param animeEpisode the episode's number on the anime list entry.
  * @param animeProgress the absolute progress a watched write claims on the anime list entry (episodes watched, this one
  *   included); falls back to [animeEpisode]. Series-progress trackers write it; claims only move forward.
+ * @param tmdbNumbers [season] and [episode] are TMDB's, whatever ids the item has: TMDB splits some shows into other
+ *   seasons than TVDB and IMDb. Simkl is told.
+ * @param episodeIds the episode's own ids, not its show's ([ids]), where the caller has them. History marks and removals
+ *   go by them instead of the numbers, which only mean the same episode where both sides split the show alike.
  */
 @Serializable
 public data class TrackerContext(
@@ -59,6 +63,8 @@ public data class TrackerContext(
     public val episode: Int? = null,
     public val animeEpisode: Int? = null,
     public val animeProgress: Int? = null,
+    public val tmdbNumbers: Boolean = false,
+    public val episodeIds: ExternalIds? = null,
 ) {
     public val isMovie: Boolean get() = kind == TrackerMediaKind.MOVIE
 }

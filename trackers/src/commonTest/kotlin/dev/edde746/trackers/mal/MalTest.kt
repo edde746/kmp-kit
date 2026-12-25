@@ -13,6 +13,7 @@ import dev.edde746.trackers.TrackerMediaKind
 import dev.edde746.trackers.TrackerService
 import dev.edde746.trackers.TrackerSession
 import dev.edde746.trackers.catalog.TrackerWatchlist
+import dev.edde746.trackers.catalog.WatchlistOutcome
 import dev.edde746.trackers.catalog.WatchlistTarget
 import dev.edde746.trackers.client.Answer
 import dev.edde746.trackers.client.FakeCredentials
@@ -26,6 +27,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Instant
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.IOException
@@ -61,13 +63,13 @@ class MalTest {
         }
     }
 
-    private suspend fun ScriptedService.watch(context: TrackerContext): Map<String, String>? {
-        (provider(this).tracker(FakeCredentials(TrackerService.MYANIMELIST))).markWatched(context)
+    private suspend fun ScriptedService.watch(context: TrackerContext, watchedAt: Instant? = null): Map<String, String>? {
+        (provider(this).tracker(FakeCredentials(TrackerService.MYANIMELIST))).markWatched(context, watchedAt)
         return requests.lastOrNull { it.method == "PUT" }?.form()
     }
 
-    private suspend fun ScriptedService.unwatch(context: TrackerContext): Map<String, String>? {
-        provider(this).tracker(FakeCredentials(TrackerService.MYANIMELIST)).markUnwatched(context)
+    private suspend fun ScriptedService.unwatch(context: TrackerContext, unwatchedAt: Instant? = null): Map<String, String>? {
+        provider(this).tracker(FakeCredentials(TrackerService.MYANIMELIST)).markUnwatched(context, unwatchedAt)
         return requests.lastOrNull { it.method == "PUT" }?.form()
     }
 
@@ -147,6 +149,18 @@ class MalTest {
         )
     }
 
+    /** A watch sent late from one device, after another finished the title, is no rewatch. */
+    @Test
+    fun aLateWatchLeavesAnEntryFinishedSinceAsItIs() = runTest {
+        val finished = """{"status":"completed","num_episodes_watched":12,"is_rewatching":false,"updated_at":"2026-09-29T12:00:00+00:00"}"""
+        assertNull(entry(finished).watch(episode(11), Instant.parse("2026-09-29T11:00:00Z")))
+        assertEquals(
+            mapOf("num_watched_episodes" to "3", "is_rewatching" to "true"),
+            entry(finished).watch(episode(3), Instant.parse("2026-09-29T13:00:00Z")),
+            "watched after it was finished",
+        )
+    }
+
     @Test
     fun anEarlierEpisodeNeverTakesAnEntryInProgressBackwards() = runTest {
         // Watching, at 8: episode 3 replayed or marked leaves it there; episode 8 again is written.
@@ -201,6 +215,29 @@ class MalTest {
         assertEquals(listOf("GET"), unknown.requests.map { it.method })
     }
 
+    /** A film's one mark completes its entry, so taking the mark back plans it again. */
+    @Test
+    fun unwatchingAFilmPlansItsCompletedEntryUnlessItWasRewatched() = runTest {
+        val film = episode(1).copy(kind = TrackerMediaKind.MOVIE, animeEpisode = null)
+        assertEquals(
+            mapOf("num_watched_episodes" to "0", "status" to "plan_to_watch"),
+            entry("""{"status":"completed","score":8,"num_episodes_watched":1,"is_rewatching":false,"num_times_rewatched":0}""").unwatch(film),
+        )
+        assertNull(entry("""{"status":"completed","num_episodes_watched":1,"is_rewatching":false,"num_times_rewatched":1}""").unwatch(film))
+    }
+
+    /** An unmark sent late from one device, after another finished the film, takes nothing back. */
+    @Test
+    fun aLateUnmarkLeavesAFilmFinishedSinceAsItIs() = runTest {
+        val film = episode(1).copy(kind = TrackerMediaKind.MOVIE, animeEpisode = null)
+        val finished = """{"status":"completed","num_episodes_watched":1,"is_rewatching":false,"updated_at":"2026-09-29T12:00:00+00:00"}"""
+        assertNull(entry(finished).unwatch(film, Instant.parse("2026-09-29T11:00:00Z")))
+        assertEquals(
+            mapOf("num_watched_episodes" to "0", "status" to "plan_to_watch"),
+            entry(finished).unwatch(film, Instant.parse("2026-09-29T13:00:00Z")),
+        )
+    }
+
     @Test
     fun aWriteWhoseEntryCanNotBeReadFailsWithTheRead() = runTest {
         // Written blind, the unwatch would be lost and the rewatch of a completed entry written as watching: the read's
@@ -244,6 +281,17 @@ class MalTest {
     }
 
     @Test
+    fun ratingATitleOffTheListPlansItAndClearingLeavesItOff() = runTest {
+        val service = entry(null)
+        val tracker = provider(service).tracker(FakeCredentials(TrackerService.MYANIMELIST)) as Rating
+        val target = RatingTarget(RatingKind.SHOW, anime = AnimeIds(mal = 21))
+        tracker.clearRating(target)
+        assertEquals(listOf("GET"), service.requests.map { it.method })
+        tracker.rate(target, 8)
+        assertEquals(mapOf("score" to "8", "status" to "plan_to_watch"), service.requests.last().form())
+    }
+
+    @Test
     fun aRejectedTokenRefreshesAndALimitIsRateLimited() = runTest {
         val service = ScriptedService(this) { request ->
             when {
@@ -283,12 +331,13 @@ class MalTest {
     }
 
     /** The watchlist calls on one entry, `null` for none: the writes sent. */
-    private suspend fun TestScope.watchlistWrites(entry: String?, call: suspend TrackerWatchlist.(WatchlistTarget) -> Unit): List<Recorded> {
+    private suspend fun TestScope.watchlistWrites(entry: String?, outcome: WatchlistOutcome? = null, call: suspend TrackerWatchlist.(WatchlistTarget) -> WatchlistOutcome): List<Recorded> {
         val service = ScriptedService(this) { request ->
             if (request.method == "GET") json("""{"id":21${entry?.let { ""","my_list_status":$it""" }.orEmpty()}}""") else json("{}")
         }
         val watchlist = provider(service).catalog(FakeCredentials(TrackerService.MYANIMELIST)) as TrackerWatchlist
-        watchlist.call(WatchlistTarget(isMovie = false, anime = AnimeIds(mal = 21)))
+        val answered = watchlist.call(WatchlistTarget(isMovie = false, anime = AnimeIds(mal = 21)))
+        if (outcome != null) assertEquals(outcome, answered, "$entry")
         return service.requests.filter { it.method != "GET" }
     }
 
@@ -303,8 +352,11 @@ class MalTest {
             """{"status":"on_hold","score":0,"num_episodes_watched":0,"is_rewatching":false,"num_times_rewatched":1}""",
         )
         // Added to the watchlist and taken off again, it is as it was.
-        for (entry in kept) assertEquals(0, watchlistWrites(entry) { addToWatchlist(it); removeFromWatchlist(it) }.size, entry)
-        assertEquals(0, watchlistWrites("""{"status":"plan_to_watch","num_episodes_watched":0}""") { addToWatchlist(it) }.size)
+        for (entry in kept) {
+            assertEquals(0, watchlistWrites(entry, WatchlistOutcome.KEPT_PROGRESS) { addToWatchlist(it) }.size, entry)
+            assertEquals(0, watchlistWrites(entry, WatchlistOutcome.DONE) { addToWatchlist(it); removeFromWatchlist(it) }.size, entry)
+        }
+        assertEquals(0, watchlistWrites("""{"status":"plan_to_watch","num_episodes_watched":0}""", WatchlistOutcome.DONE) { addToWatchlist(it) }.size)
     }
 
     @Test
@@ -312,13 +364,13 @@ class MalTest {
         val delete = watchlistWrites("""{"status":"plan_to_watch","score":0,"num_episodes_watched":0,"is_rewatching":false}""") { removeFromWatchlist(it) }.single()
         assertEquals("DELETE /v2/anime/21/my_list_status", "${delete.method} ${delete.path}")
         val kept = listOf(
-            null,
-            """{"status":"watching","score":0,"num_episodes_watched":0}""",
-            """{"status":"plan_to_watch","score":0,"num_episodes_watched":3}""",
-            """{"status":"plan_to_watch","score":7,"num_episodes_watched":0}""",
-            """{"status":"plan_to_watch","score":0,"num_episodes_watched":0,"num_times_rewatched":1}""",
+            null to WatchlistOutcome.DONE,
+            """{"status":"watching","score":0,"num_episodes_watched":0}""" to WatchlistOutcome.DONE,
+            """{"status":"plan_to_watch","score":0,"num_episodes_watched":3}""" to WatchlistOutcome.KEPT_PROGRESS,
+            """{"status":"plan_to_watch","score":7,"num_episodes_watched":0}""" to WatchlistOutcome.KEPT_SCORE,
+            """{"status":"plan_to_watch","score":0,"num_episodes_watched":0,"num_times_rewatched":1}""" to WatchlistOutcome.KEPT_PROGRESS,
         )
-        for (entry in kept) assertEquals(0, watchlistWrites(entry) { removeFromWatchlist(it) }.size, "$entry")
+        for ((entry, outcome) in kept) assertEquals(0, watchlistWrites(entry, outcome) { removeFromWatchlist(it) }.size, "$entry")
     }
 
     @Test

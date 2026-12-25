@@ -34,7 +34,11 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.IOException
 import kotlinx.serialization.json.jsonObject
@@ -152,6 +156,17 @@ class TraktTest {
         tracker.scrobble(movie, ScrobbleState.STOP, 0.4)
         assertEquals(422, assertFailsWith<TrackerException.Api> { tracker.scrobble(movie, ScrobbleState.STOP, 50.0) }.status)
         assertEquals(422, assertFailsWith<TrackerException.Api> { tracker.scrobble(movie, ScrobbleState.START, 0.0) }.status)
+    }
+
+    /** Trakt refuses a pause below 1% and from 80% on with a 422; a seek there still starts at its new position. */
+    @Test
+    fun aRefusedPauseIsDoneAndASeekStillStarts() = runTest {
+        val service = ScriptedService(this) { if (it.path == "/scrobble/pause") Answer(422) else json("{}", 201) }
+        val tracker = provider(service).tracker(FakeCredentials(TrackerService.TRAKT)) as RealtimeScrobble
+        tracker.scrobble(movie, ScrobbleState.SEEK, 85.0)
+        assertEquals(listOf("/scrobble/pause", "/scrobble/start"), service.requests.map { it.path })
+        tracker.scrobble(movie, ScrobbleState.PAUSE, 0.5)
+        assertEquals(422, assertFailsWith<TrackerException.Api> { tracker.scrobble(movie, ScrobbleState.PAUSE, 50.0) }.status)
     }
 
     @Test
@@ -336,6 +351,7 @@ class TraktTest {
     fun ratingsReadTheMatchingEntryAndWriteTheScore() = runTest {
         val service = ScriptedService(this) { request ->
             when (request.path) {
+                "/sync/last_activities" -> json("""{"episodes":{"rated_at":"2026-01-02T00:00:00.000Z"}}""")
                 "/sync/ratings/episodes" -> json(
                     """[
                       {"rated_at":"2026-01-01T00:00:00.000Z","rating":7,"type":"episode","episode":{"season":1,"number":1,"ids":{"trakt":1}},"show":{"title":"Breaking Bad","ids":{"trakt":1388,"imdb":"tt0903747","tvdb":81189}}},
@@ -371,6 +387,7 @@ class TraktTest {
     @Test
     fun aRatingOnALaterPageIsFound() = runTest {
         val service = ScriptedService(this) { request ->
+            if (request.path == "/sync/last_activities") return@ScriptedService json("""{"movies":{"rated_at":"2026-01-02T00:00:00.000Z"}}""")
             assertEquals("/sync/ratings/movies", request.path)
             assertEquals("250", request.url.parameters["limit"])
             val page = request.url.parameters["page"]!!.toInt()
@@ -378,9 +395,86 @@ class TraktTest {
         }
         val tracker = provider(service).tracker(FakeCredentials(TrackerService.TRAKT)) as Rating
         assertEquals(2, tracker.rating(RatingTarget(RatingKind.MOVIE, ExternalIds(tmdb = 2))))
-        assertEquals(listOf("1", "2"), service.requests.map { it.url.parameters["page"] })
         assertNull(tracker.rating(RatingTarget(RatingKind.MOVIE, ExternalIds(tmdb = 9))))
-        assertEquals(5, service.requests.size)
+        assertEquals(listOf<String?>("1", "2", "3"), service.to("/sync/ratings/movies").map { it.url.parameters["page"] })
+    }
+
+    /** The whole list is read once: the account's own ratings change it, and others' only once Trakt says so. */
+    @Test
+    fun aKeptRatingListIsReadAgainOnlyWhenRatingsChanged() = runTest {
+        var ratedAt = "2026-01-01T00:00:00.000Z"
+        var rating = 6
+        val service = ScriptedService(this) { request ->
+            when (request.path) {
+                "/sync/last_activities" -> json("""{"movies":{"rated_at":"$ratedAt"}}""")
+                "/sync/ratings/movies" -> json("""[{"rating":$rating,"type":"movie","movie":{"ids":{"tmdb":278}}}]""")
+                else -> json("""{"added":{"movies":1}}""", 201)
+            }
+        }
+        val tracker = provider(service).tracker(FakeCredentials(TrackerService.TRAKT)) as Rating
+        val target = RatingTarget(RatingKind.MOVIE, ExternalIds(tmdb = 278))
+        fun reads() = service.to("/sync/last_activities").size to service.to("/sync/ratings/movies").size
+
+        assertEquals(6, tracker.rating(target))
+        tracker.rate(target, 9)
+        assertEquals(9, tracker.rating(target))
+        tracker.clearRating(target)
+        assertNull(tracker.rating(target))
+        assertEquals(1 to 1, reads())
+
+        // Hours later nothing changed: the list stays.
+        service.clockShift = 3.hours
+        assertNull(tracker.rating(target))
+        assertEquals(2 to 1, reads())
+
+        service.clockShift = 6.hours
+        ratedAt = "2026-01-02T00:00:00.000Z"
+        rating = 4
+        assertEquals(4, tracker.rating(target), "rated on Trakt's site")
+        assertEquals(3 to 2, reads())
+    }
+
+    /** A rating given while the list is being read may be missing from it. */
+    @Test
+    fun aRatingGivenDuringTheReadIsKept() = runTest {
+        val service = ScriptedService(this) { request ->
+            when (request.path) {
+                "/sync/last_activities" -> json("""{"movies":{"rated_at":null}}""")
+                "/sync/ratings/movies" -> {
+                    delay(1_000)
+                    json("[]")
+                }
+                else -> json("""{"added":{"movies":1}}""", 201)
+            }
+        }
+        val tracker = provider(service).tracker(FakeCredentials(TrackerService.TRAKT)) as Rating
+        val target = RatingTarget(RatingKind.MOVIE, ExternalIds(tmdb = 278))
+        val read = async { tracker.rating(target) }
+        delay(500)
+        tracker.rate(target, 8)
+        assertEquals(8, read.await())
+        assertEquals(8, tracker.rating(target))
+    }
+
+    /** Whoever leaves a title during the read of a long list doesn't make the next title start it over. */
+    @Test
+    fun aRatingListsReadOutlivesItsCaller() = runTest {
+        val service = ScriptedService(this) { request ->
+            if (request.path == "/sync/last_activities") return@ScriptedService json("""{"movies":{"rated_at":null}}""")
+            delay(1_000)
+            val page = request.url.parameters["page"] ?: "1"
+            json(
+                """[{"rating":$page,"type":"movie","movie":{"ids":{"tmdb":$page}}}]""",
+                headers = mapOf("X-Pagination-Page" to page, "X-Pagination-Page-Count" to "2"),
+            )
+        }
+        val tracker = provider(service).tracker(FakeCredentials(TrackerService.TRAKT)) as Rating
+        val left = launch { tracker.rating(RatingTarget(RatingKind.MOVIE, ExternalIds(tmdb = 1))) }
+        delay(500)
+        left.cancel()
+
+        assertEquals(2, tracker.rating(RatingTarget(RatingKind.MOVIE, ExternalIds(tmdb = 2))))
+        assertEquals(2, service.to("/sync/ratings/movies").size, "each page once")
     }
 
     @Test

@@ -32,11 +32,15 @@ public interface Tracker {
 
     /**
      * Records [context] as watched. [watchedAt] is when the watch happened, set when a queued write is replayed late;
-     * services that can't take a date record "now".
+     * services that can't take a date record "now", and MyAnimeList and AniList skip it on an entry finished since.
      */
     public suspend fun markWatched(context: TrackerContext, watchedAt: Instant? = null)
 
-    public suspend fun markUnwatched(context: TrackerContext)
+    /**
+     * Takes back that [context] was watched. [unwatchedAt] is when the user did, set when a queued write is replayed
+     * late: MyAnimeList and AniList skip it on a movie finished since, the others remove every watch they have.
+     */
+    public suspend fun markUnwatched(context: TrackerContext, unwatchedAt: Instant? = null)
 
     public companion object {
         /** The drain spacing for a service that documents no write limit (MyAnimeList). */
@@ -54,8 +58,10 @@ public interface EpisodeHistory : Tracker {
      * The name of the remote row a history write for [context] changes, or `null` when the tracker can't name one
      * (then no write could apply either). It is built from the ids [context] carries, by a fixed preference (IMDb,
      * TMDB, TVDB, then the service's own), so two contexts with the same ids always get the same name, and a context
-     * that gains a more preferred id gets a new one. A caller that coalesces stored writes on it keeps the name it
-     * stored with each write rather than recomputing it from enriched ids.
+     * that gains a more preferred id gets a new one. It names the title; [context]'s season and episode tell its episodes
+     * apart. An episode only its own ids ([TrackerContext.episodeIds]) can name goes by one of those. An episode that
+     * lacks a season or number and goes by its anime list entry has its number there in the name. A caller that coalesces
+     * stored writes on it keeps the name it stored with each write rather than recomputing it from enriched ids.
      */
     public fun historyRowIdentity(context: TrackerContext): String?
 
@@ -63,7 +69,8 @@ public interface EpisodeHistory : Tracker {
      * Records ([watched]) or removes every one of [items] in one request: [markWatched] and [markUnwatched] for many.
      * One item watched at several times is several plays. Items the service can't address are left out, and nothing is
      * sent when none is left. Returns the items the service answered it doesn't know: the write didn't apply to them,
-     * and no retry would.
+     * and no retry would, but for an episode named by [TrackerContext.episodeIds]: the service may know it by its
+     * numbers, which a context without those ids sends. Only [TrackerContext.tmdbNumbers] are sure to mean the same one.
      */
     public suspend fun writeHistory(items: List<HistoryItem>, watched: Boolean): List<HistoryItem>
 }
@@ -74,7 +81,8 @@ public data class HistoryItem(public val context: TrackerContext, public val wat
 /**
  * One progress counter per series entry instead of per-episode rows (MyAnimeList, AniList). Unwatching
  * ([markUnwatched]) takes the entry back to before the first episode unmarked ([TrackerContext.animeEpisode]; a movie
- * entry to nothing), so it never touches the progress before it; a context without that episode changes nothing.
+ * entry to nothing, planned again when it was completed), so it never touches the progress before it; a context without
+ * that episode changes nothing, and neither does one of a completed series.
  */
 public interface SeriesProgress : Tracker {
     /** The list entry a write for [context] changes, or `null` when the tracker can't map the item. */
@@ -96,8 +104,14 @@ public enum class ScrobbleState { START, PAUSE, SEEK, STOP }
  *
  * @param resendThrottle minimum gap before the same state (a re-`start`) may be reported again.
  * @param seekThrottle minimum gap between two seek checkpoints, or `null` when the service wants none.
+ * @param startPercent the position (0–100) before which a playback isn't to be reported: the service ignores a stop
+ *   there, so a start would go on showing a title that was left at once as being watched.
  */
-public data class ScrobblePolicy(public val resendThrottle: Duration, public val seekThrottle: Duration?)
+public data class ScrobblePolicy(
+    public val resendThrottle: Duration,
+    public val seekThrottle: Duration?,
+    public val startPercent: Double = 0.0,
+)
 
 /**
  * Takes live playback reports (Trakt, Simkl, MDBList) and decides watched state from them. A caller leaves such a
@@ -107,15 +121,19 @@ public data class ScrobblePolicy(public val resendThrottle: Duration, public val
 public interface RealtimeScrobble : Tracker {
     public val scrobblePolicy: ScrobblePolicy
 
-    /** Reports [state] with the playback position as a percentage of the duration (0–100, never inflated). */
-    public suspend fun scrobble(context: TrackerContext, state: ScrobbleState, progressPercent: Double)
+    /**
+     * Reports [state] with the playback position as a percentage of the duration (0–100, never inflated).
+     * [watchedPercent] is where the caller's own watched threshold lies, the same in every report of a playback: Simkl
+     * and MDBList record a stop from there on (from 50 to 100), Trakt always from 80, as they do without one.
+     */
+    public suspend fun scrobble(context: TrackerContext, state: ScrobbleState, progressPercent: Double, watchedPercent: Int? = null)
 
     /**
-     * Called after an accepted [ScrobbleState.STOP] when the caller's threshold counts the playback as watched.
-     * The service's own completion rule may be stricter than that threshold; only the tracker knows whether
-     * its stop already recorded the watch, so it records it here or does nothing.
+     * Called after an accepted [ScrobbleState.STOP] when the caller counts the playback as watched, with that stop's
+     * [progressPercent] and [watchedPercent]. The service's own completion rule may be stricter; only the tracker knows
+     * whether its stop already recorded the watch, so it records it here or does nothing.
      */
-    public suspend fun reconcileWatchedAfterStop(context: TrackerContext, progressPercent: Double)
+    public suspend fun reconcileWatchedAfterStop(context: TrackerContext, progressPercent: Double, watchedPercent: Int? = null)
 }
 
 /**
@@ -123,7 +141,11 @@ public interface RealtimeScrobble : Tracker {
  * rate (its kind, its ids, a season or episode without its number) fails as [TrackerException.Unsupported].
  */
 public interface Rating : Tracker {
-    /** The account's rating of [target], or `null` when there is none. */
+    /**
+     * The account's rating of [target], or `null` when there is none. Trakt, Simkl and MDBList answer only the whole
+     * list of the account's ratings: the tracker reads it once and keeps it in memory, with the ratings given through
+     * it, and shows one given or removed elsewhere up to a quarter of an hour late.
+     */
     public suspend fun rating(target: RatingTarget): Int?
 
     public suspend fun rate(target: RatingTarget, score: Int)

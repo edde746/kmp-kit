@@ -10,6 +10,7 @@ import dev.edde746.trackers.catalog.TrackerCatalog
 import dev.edde746.trackers.catalog.TrackerCatalogPage
 import dev.edde746.trackers.catalog.TrackerCatalogSource
 import dev.edde746.trackers.catalog.TrackerWatchlist
+import dev.edde746.trackers.catalog.WatchlistOutcome
 import dev.edde746.trackers.catalog.WatchlistTarget
 import dev.edde746.trackers.client.AccountApi
 import dev.edde746.trackers.client.TrackerHttp
@@ -56,13 +57,15 @@ internal class TraktCatalog(private val api: AccountApi) : TrackerCatalogSource,
      * Trakt answers an add with 201 whatever it resolved, listing under `not_found` what it couldn't: then the title
      * isn't on the list.
      */
-    override suspend fun addToWatchlist(target: WatchlistTarget) {
+    override suspend fun addToWatchlist(target: WatchlistTarget): WatchlistOutcome {
         val answer = api.post("/sync/watchlist", watchlistBody(target)).fields()
         if (anyNotFound(answer)) throw TrackerException.Unsupported(service, "watchlist add of a title Trakt doesn't know")
+        return WatchlistOutcome.DONE
     }
 
-    override suspend fun removeFromWatchlist(target: WatchlistTarget) {
+    override suspend fun removeFromWatchlist(target: WatchlistTarget): WatchlistOutcome {
         api.post("/sync/watchlist/remove", watchlistBody(target))
+        return WatchlistOutcome.DONE
     }
 
     private fun watchlistBody(target: WatchlistTarget): JsonObject {

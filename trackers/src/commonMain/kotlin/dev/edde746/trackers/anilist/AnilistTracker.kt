@@ -5,13 +5,16 @@ import dev.edde746.trackers.Log
 import dev.edde746.trackers.AnimeIds
 import dev.edde746.trackers.TrackerService
 import dev.edde746.trackers.client.AnimeListSnapshot
+import dev.edde746.trackers.client.AnimeListStatus
 import dev.edde746.trackers.client.AnimeListTracker
 import dev.edde746.trackers.client.flexibleInt
+import dev.edde746.trackers.client.flexibleLong
 import dev.edde746.trackers.client.obj
 import dev.edde746.trackers.client.string
 import kotlin.math.roundToInt
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -42,34 +45,37 @@ internal class AnilistTracker(private val api: AnilistApiClient) : AnimeListTrac
         val status = entry?.get("status").string
         return AnimeListSnapshot(
             episodeCount = media["episodes"].flexibleInt?.takeIf { it > 0 },
+            listed = entry != null,
             rewatching = status == "REPEATING",
             completed = status == "COMPLETED",
             rewatchCount = entry?.get("repeat").flexibleInt ?: 0,
             progress = entry?.get("progress").flexibleInt ?: 0,
+            updatedAt = entry?.get("updatedAt").flexibleLong?.takeIf { it > 0 }?.let(Instant::fromEpochSeconds),
         )
     }
 
-    override suspend fun saveProgress(animeId: Int, progress: Int, completed: Boolean, rewatching: Boolean, rewatchCount: Int?) {
-        val status = when {
-            completed -> "COMPLETED"
-            rewatching -> "REPEATING"
-            else -> "CURRENT"
+    override suspend fun saveProgress(animeId: Int, progress: Int, status: AnimeListStatus, rewatchCount: Int?) {
+        val name = when (status) {
+            AnimeListStatus.PLANNED -> "PLANNING"
+            AnimeListStatus.WATCHING -> "CURRENT"
+            AnimeListStatus.REWATCHING -> "REPEATING"
+            AnimeListStatus.COMPLETED -> "COMPLETED"
         }
         // `repeat` is sent only when a rewatch completes: an explicit null's effect is undocumented and must not
         // clear the stored count.
         val variables = buildJsonObject {
             put("mediaId", animeId)
             put("progress", progress)
-            put("status", status)
+            put("status", name)
             if (rewatchCount != null) put("repeat", rewatchCount)
         }
         api.query(if (rewatchCount == null) SAVE_PROGRESS else SAVE_PROGRESS_AND_REPEAT, variables)
-        log.d { "anilist: list entry $animeId at $progress, $status" }
+        log.d { "anilist: list entry $animeId at $progress, $name" }
     }
 
-    override suspend fun saveScore(animeId: Int, score: Int) {
+    override suspend fun saveScore(animeId: Int, score: Int, plan: Boolean) {
         api.query(
-            SAVE_SCORE,
+            if (plan) PLAN_WITH_SCORE else SAVE_SCORE,
             buildJsonObject {
                 put("mediaId", animeId)
                 put("scoreRaw", score.coerceIn(0, 10) * 10)
@@ -88,7 +94,7 @@ internal class AnilistTracker(private val api: AnilistApiClient) : AnimeListTrac
             query(${'$'}mediaId: Int) {
               Media(id: ${'$'}mediaId, type: ANIME) {
                 episodes
-                mediaListEntry { status repeat progress }
+                mediaListEntry { status repeat progress updatedAt }
               }
             }
         """.trimIndent()
@@ -108,6 +114,12 @@ internal class AnilistTracker(private val api: AnilistApiClient) : AnimeListTrac
         val SAVE_SCORE = """
             mutation(${'$'}mediaId: Int, ${'$'}scoreRaw: Int) {
               SaveMediaListEntry(mediaId: ${'$'}mediaId, scoreRaw: ${'$'}scoreRaw) { id }
+            }
+        """.trimIndent()
+
+        val PLAN_WITH_SCORE = """
+            mutation(${'$'}mediaId: Int, ${'$'}scoreRaw: Int) {
+              SaveMediaListEntry(mediaId: ${'$'}mediaId, scoreRaw: ${'$'}scoreRaw, status: PLANNING) { id }
             }
         """.trimIndent()
 

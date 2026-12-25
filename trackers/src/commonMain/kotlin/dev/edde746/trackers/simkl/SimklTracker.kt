@@ -2,6 +2,7 @@ package dev.edde746.trackers.simkl
 
 import dev.edde746.trackers.AnimeIds
 import dev.edde746.trackers.ExternalIds
+import dev.edde746.trackers.HistoryItem
 import dev.edde746.trackers.RatingKind
 import dev.edde746.trackers.RatingTarget
 import dev.edde746.trackers.ScrobblePolicy
@@ -9,19 +10,18 @@ import dev.edde746.trackers.ScrobbleState
 import dev.edde746.trackers.TrackerContext
 import dev.edde746.trackers.TrackerException
 import dev.edde746.trackers.client.HistoryTracker
+import dev.edde746.trackers.client.ItemAddress
+import dev.edde746.trackers.client.RatedTitle
 import dev.edde746.trackers.client.RatingMatch
 import dev.edde746.trackers.client.TrackerHttp
 import dev.edde746.trackers.client.obj
 import dev.edde746.trackers.client.objects
 import dev.edde746.trackers.client.string
 import dev.edde746.trackers.rowIdentity
-import kotlin.math.round
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonObjectBuilder
-import kotlinx.serialization.json.put
 
 /**
  * The Simkl account's write side (api.simkl.org/guides/scrobble, …/api-reference/simkl/add-to-history).
@@ -29,8 +29,10 @@ import kotlinx.serialization.json.put
  * Simkl takes any external id and prefers its own, which the anime mapping may add to movies and whole titles. An
  * episode goes by its show's external ids alone, numbered as they number it (TVDB-style seasons): Simkl maps that onto
  * its anime entries itself (api.simkl.org/guides/anime, path A, which it recommends to media players), whereas the
- * mapping's Simkl id, which it would resolve first, names one AniDB-style entry those numbers don't count in. The row
- * identity stays on the external ids, which don't depend on whether a mapping was downloaded.
+ * mapping's Simkl id, which it would resolve first, names one AniDB-style entry those numbers don't count in. Only an
+ * episode without external ids or a season, as of newer and smaller anime, goes by its list entry and its number there
+ * (path B). The row identity stays on the external ids where there are any, which don't depend on whether a mapping was
+ * downloaded.
  */
 internal class SimklTracker(api: SimklApi) : HistoryTracker(api) {
     /**
@@ -48,46 +50,74 @@ internal class SimklTracker(api: SimklApi) : HistoryTracker(api) {
 
     override fun ids(external: ExternalIds, anime: AnimeIds?): JsonObject? = simklIds(external, anime)
 
-    override fun historyRowIdentity(context: TrackerContext): String? =
-        context.ids.rowIdentity() ?: context.anime?.simkl?.let { "simkl=$it" }
-
-    /** Has Simkl read an anime's season as TVDB's; other shows ignore it. */
-    override fun JsonObjectBuilder.showFields() {
-        put("use_tvdb_anime_seasons", true)
+    /** An entry's rows are its episodes, which only the entry's own number tells apart in a context without both numbers. */
+    override fun titleIdentity(context: TrackerContext): String? {
+        val entry = context.anime?.let(::simklAnimeIds)?.entries?.first()?.let { (scheme, id) -> "$scheme=$id" }
+        val named = address(context)
+        if (named is ItemAddress.AnimeEpisode && (context.season == null || context.episode == null)) return "$entry/${named.number}"
+        return context.ids.rowIdentity() ?: entry
     }
 
-    override suspend fun scrobble(context: TrackerContext, state: ScrobbleState, progressPercent: Double) {
+    /**
+     * Has Simkl read a season as TVDB's, which only an anime's needs, or as TMDB's, which may split any show otherwise
+     * (api.simkl.org/api-reference/simkl/add-to-history). A scrobble takes neither flag.
+     */
+    override fun address(context: TrackerContext): ItemAddress? {
+        val named = super.address(context)
+        if (context.isMovie) return named
+        if (named is ItemAddress.Episode) {
+            return ItemAddress.Episode(named.ids, named.season, named.number, if (context.tmdbNumbers) "use_tmdb_seasons" else "use_tvdb_anime_seasons")
+        }
+        val number = context.animeEpisode?.takeIf { it > 0 } ?: return null
+        return context.anime?.let(::simklAnimeIds)?.let { ItemAddress.AnimeEpisode(it, number) }
+    }
+
+    /**
+     * A removal may take the title out of the library, and Simkl then removes its rating too
+     * (api.simkl.org/api-reference/simkl/get-activities, "Removal cascade").
+     */
+    override suspend fun writeHistory(items: List<HistoryItem>, watched: Boolean): List<HistoryItem> =
+        super.writeHistory(items, watched).also { if (!watched) ratings.mayHaveChanged() }
+
+    override fun recordsStopFrom(watchedPercent: Int?): Int = minProgress(watchedPercent)
+
+    override suspend fun scrobble(context: TrackerContext, state: ScrobbleState, progressPercent: Double, watchedPercent: Int?) {
         val action = when (state) {
             ScrobbleState.START -> "start"
             ScrobbleState.PAUSE -> "pause"
             ScrobbleState.STOP -> "stop"
             ScrobbleState.SEEK -> return
         }
-        // Simkl takes at most two decimals.
-        val body = scrobbleBody(context, round(progressPercent * 100) / 100) ?: return
+        val body = scrobbleBody(context, sentPercent(progressPercent)) ?: return
         // Only stop documents a 409: the item was already marked watched within the last hour.
-        api.post("/scrobble/$action", body) { TrackerHttp.isOk(it) || state == ScrobbleState.STOP && it == 409 }
+        api.post("/scrobble/$action", body, "min_progress=${minProgress(watchedPercent)}") { TrackerHttp.isOk(it) || state == ScrobbleState.STOP && it == 409 }
         api.log.d { "simkl: scrobble $action ${context.videoId}" }
     }
 
+    /** Of both lists a title may be in ([readRatings]), as one mark. */
+    override suspend fun ratingsChangedAt(kind: RatingKind): String? {
+        val activities = api.get("/sync/activities").jsonObject()
+        val listed = activities[if (kind == RatingKind.MOVIE) "movies" else "tv_shows"].obj
+        return activity(listed?.get("rated_at"), activities["anime"].obj?.get("rated_at"))
+    }
+
     /**
-     * The user's own score (`user_rating`) from `/sync/ratings/<type>/1,…,10`, which lists rated items only
+     * The user's own scores (`user_rating`) from `/sync/ratings/<type>/1,…,10`, which lists rated items only
      * (api.simkl.org/api-reference/simkl/get-user-ratings). A show may be filed under `shows` or `anime`, a film under
      * `movies` or, as an anime one, under `anime`.
      */
-    override suspend fun rating(target: RatingTarget): Int? {
-        val ids = ratingIds(target)
-        val movie = target.kind == RatingKind.MOVIE
-        for (type in listOf(if (movie) "movies" else "shows", "anime")) {
+    override suspend fun readRatings(kind: RatingKind): Map<RatingKind, List<RatedTitle>> {
+        val movie = kind == RatingKind.MOVIE
+        val rated = listOf(if (movie) "movies" else "shows", "anime").flatMap { type ->
             val answer = api.get("/sync/ratings/$type/$ALL_SCORES").json()
             val entries = (answer as? JsonArray)?.objects ?: answer.obj?.get(type).objects
-            for (entry in entries) {
-                if (type == "anime" && isAnimeFilm(entry) != movie) continue
-                val remoteIds = RatingMatch.nestedIds(entry["movie"] ?: entry["show"]) ?: RatingMatch.nestedIds(entry)
-                if (RatingMatch.idsMatch(remoteIds, ids)) return RatingMatch.score(entry["user_rating"] ?: entry["rating"])
+            entries.filter { type != "anime" || isAnimeFilm(it) == movie }.mapNotNull { entry ->
+                val ids = RatingMatch.nestedIds(entry["movie"] ?: entry["show"]) ?: RatingMatch.nestedIds(entry)
+                val score = RatingMatch.score(entry["user_rating"] ?: entry["rating"])
+                if (ids == null || score == null) null else RatedTitle(ids, score)
             }
         }
-        return null
+        return mapOf(kind to rated)
     }
 
     /** Simkl rates whole movies, shows and anime (api.simkl.org/api-reference/simkl/add-ratings). */

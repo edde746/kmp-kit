@@ -9,6 +9,7 @@ import dev.edde746.trackers.TokenRefresher
 import dev.edde746.trackers.Tracker
 import dev.edde746.trackers.TrackerCredentials
 import dev.edde746.trackers.TrackerApiClient
+import dev.edde746.trackers.TrackerApp
 import dev.edde746.trackers.TrackerException
 import dev.edde746.trackers.TrackerProvider
 import dev.edde746.trackers.TrackerService
@@ -44,10 +45,11 @@ import kotlinx.serialization.json.put
 public class MdblistProvider internal constructor(
     private val http: TrackerHttp,
     private val clientId: String,
+    private val app: TrackerApp,
     private val nowEpochSeconds: () -> Long,
 ) : TrackerProvider {
     public constructor(setup: TrackerSetup, clientId: String) :
-        this(setup.http(TrackerService.MDBLIST), clientId, { Clock.System.now().epochSeconds })
+        this(setup.http(TrackerService.MDBLIST), clientId, setup.app, { Clock.System.now().epochSeconds })
 
     override val service: TrackerService get() = TrackerService.MDBLIST
 
@@ -97,7 +99,7 @@ public class MdblistProvider internal constructor(
         oauth("token", TrackerHttp.REFRESH_TIMEOUT, "grant_type" to "refresh_token", "refresh_token" to refreshToken, "client_id" to clientId)
     }
 
-    override fun tracker(credentials: TrackerCredentials): Tracker = MdblistTracker(api(credentials), nowEpochSeconds)
+    override fun tracker(credentials: TrackerCredentials): Tracker = MdblistTracker(api(credentials), app, nowEpochSeconds)
 
     override fun catalog(credentials: TrackerCredentials): TrackerCatalogSource = MdblistCatalog(api(credentials))
 

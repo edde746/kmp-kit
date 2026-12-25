@@ -15,6 +15,7 @@ import dev.edde746.trackers.TrackerMediaKind
 import dev.edde746.trackers.TrackerService
 import dev.edde746.trackers.TrackerSession
 import dev.edde746.trackers.catalog.TrackerWatchlist
+import dev.edde746.trackers.catalog.WatchlistOutcome
 import dev.edde746.trackers.catalog.WatchlistTarget
 import dev.edde746.trackers.client.Answer
 import dev.edde746.trackers.client.FakeCredentials
@@ -26,8 +27,10 @@ import dev.edde746.trackers.client.parse
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Instant
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
@@ -104,6 +107,31 @@ class AnilistTest {
         }
         assertEquals(ApiFailureCategory.GRAPHQL_ERRORS, api.category)
         assertEquals(false, api.transient)
+    }
+
+    /** docs.anilist.co/guide/considerations: a suspended API answers 403 with an error that says so. */
+    @Test
+    fun aSuspendedApiOrABlockIsWaitedOutAndAnyOther403IsAnAnswer() = runTest {
+        suspend fun refusal(body: String): TrackerException =
+            assertFailsWith<TrackerException>(body) { provider(ScriptedService(this) { Answer(403, body) }).tracker(FakeCredentials(TrackerService.ANILIST)).markWatched(episode) }
+        val suspended = """{"errors":[{"message":"The AniList API has been temporarily disabled due to severe stability issues.","status":403}]}"""
+        for (body in listOf(suspended, "<html>Attention Required! | Cloudflare</html>", "")) {
+            assertTrue(assertIs<TrackerException.RateLimited>(refusal(body), body).retryAfterSeconds!! >= 600, body)
+        }
+        assertEquals(false, refusal("""{"errors":[{"message":"Private media list","status":403}]}""").transient)
+    }
+
+    /** A watch sent late from one device, after another finished the title, is no rewatch. */
+    @Test
+    fun aLateWatchLeavesAnEntryFinishedSinceAsItIs() = runTest {
+        val service = ScriptedService(this) { request ->
+            if ("SaveMediaListEntry" in request.query) json("""{"data":{"SaveMediaListEntry":{"id":1}}}""") else json("""{"data":{"Media":{"episodes":12,"mediaListEntry":{"status":"COMPLETED","repeat":0,"progress":12,"updatedAt":$now}}}}""")
+        }
+        val tracker = provider(service).tracker(FakeCredentials(TrackerService.ANILIST))
+        tracker.markWatched(episode, Instant.fromEpochSeconds(now - 60))
+        assertTrue(service.requests.none { "SaveMediaListEntry" in it.query })
+        tracker.markWatched(episode, Instant.fromEpochSeconds(now + 60))
+        assertEquals(parse("""{"mediaId":21,"progress":5,"status":"REPEATING"}"""), service.requests.last().variables)
     }
 
     @Test
@@ -187,6 +215,21 @@ class AnilistTest {
         assertFailsWith<TrackerException.Unsupported> { tracker.rate(target.copy(kind = RatingKind.EPISODE), 7) }
     }
 
+    /** AniList files an entry created by a score alone as being watched since today. */
+    @Test
+    fun ratingATitleOffTheListPlansItAndClearingLeavesItOff() = runTest {
+        val service = ScriptedService(this) { request ->
+            if ("SaveMediaListEntry" in request.query) json("""{"data":{"SaveMediaListEntry":{"id":1}}}""") else json("""{"data":{"Media":{"episodes":12,"mediaListEntry":null}}}""")
+        }
+        val tracker = provider(service).tracker(FakeCredentials(TrackerService.ANILIST)) as Rating
+        val target = RatingTarget(RatingKind.SHOW, anime = AnimeIds(anilist = 21))
+        tracker.clearRating(target)
+        assertTrue(service.requests.none { "SaveMediaListEntry" in it.query })
+        tracker.rate(target, 7)
+        assertTrue("status: PLANNING" in service.requests.last().query)
+        assertEquals(parse("""{"mediaId":21,"scoreRaw":70}"""), service.requests.last().variables)
+    }
+
     @Test
     fun thePlanningRowTakesEachEntryOnceFromStatusAndCustomLists() = runTest {
         val service = ScriptedService(this) { request ->
@@ -218,7 +261,7 @@ class AnilistTest {
     }
 
     /** The watchlist calls on one entry, `null` for none: the mutations sent. */
-    private suspend fun TestScope.watchlistWrites(entry: String?, call: suspend TrackerWatchlist.(WatchlistTarget) -> Unit): List<Recorded> {
+    private suspend fun TestScope.watchlistWrites(entry: String?, outcome: WatchlistOutcome? = null, call: suspend TrackerWatchlist.(WatchlistTarget) -> WatchlistOutcome): List<Recorded> {
         val service = ScriptedService(this) { request ->
             when {
                 "DeleteMediaListEntry" in request.query -> json("""{"data":{"DeleteMediaListEntry":{"deleted":true}}}""")
@@ -227,7 +270,8 @@ class AnilistTest {
             }
         }
         val watchlist = provider(service).catalog(FakeCredentials(TrackerService.ANILIST)) as TrackerWatchlist
-        watchlist.call(WatchlistTarget(isMovie = false, anime = AnimeIds(anilist = 21)))
+        val answered = watchlist.call(WatchlistTarget(isMovie = false, anime = AnimeIds(anilist = 21)))
+        if (outcome != null) assertEquals(outcome, answered, "$entry")
         return service.requests.filter { "mutation" in it.query }
     }
 
@@ -245,7 +289,8 @@ class AnilistTest {
             """{"id":9,"status":"PAUSED","progress":0,"repeat":1,"score":0}""",
         )
         for (entry in kept) {
-            assertEquals(0, watchlistWrites(entry) { addToWatchlist(it) }.size, entry)
+            val outcome = if ("PLANNING" in entry) WatchlistOutcome.DONE else WatchlistOutcome.KEPT_PROGRESS
+            assertEquals(0, watchlistWrites(entry, outcome) { addToWatchlist(it) }.size, entry)
             // Added to the watchlist and taken off again, it is as it was.
             if ("PLANNING" !in entry) assertEquals(0, watchlistWrites(entry) { addToWatchlist(it); removeFromWatchlist(it) }.size, entry)
         }
@@ -256,13 +301,13 @@ class AnilistTest {
         val delete = watchlistWrites("""{"id":9,"status":"PLANNING","progress":0,"repeat":0,"score":0}""") { removeFromWatchlist(it) }.single()
         assertEquals(parse("""{"id":9}"""), delete.variables)
         val kept = listOf(
-            null,
-            """{"id":9,"status":"CURRENT","progress":0,"repeat":0,"score":0}""",
-            """{"id":9,"status":"PLANNING","progress":3,"repeat":0,"score":0}""",
-            """{"id":9,"status":"PLANNING","progress":0,"repeat":2,"score":0}""",
-            """{"id":9,"status":"PLANNING","progress":0,"repeat":0,"score":7.5}""",
+            null to WatchlistOutcome.DONE,
+            """{"id":9,"status":"CURRENT","progress":0,"repeat":0,"score":0}""" to WatchlistOutcome.DONE,
+            """{"id":9,"status":"PLANNING","progress":3,"repeat":0,"score":0}""" to WatchlistOutcome.KEPT_PROGRESS,
+            """{"id":9,"status":"PLANNING","progress":0,"repeat":2,"score":0}""" to WatchlistOutcome.KEPT_PROGRESS,
+            """{"id":9,"status":"PLANNING","progress":0,"repeat":0,"score":7.5}""" to WatchlistOutcome.KEPT_SCORE,
         )
-        for (entry in kept) assertEquals(0, watchlistWrites(entry) { removeFromWatchlist(it) }.size, "$entry")
+        for ((entry, outcome) in kept) assertEquals(0, watchlistWrites(entry, outcome) { removeFromWatchlist(it) }.size, "$entry")
     }
 
     @Test

@@ -10,6 +10,7 @@ import dev.edde746.trackers.catalog.TrackerCatalog
 import dev.edde746.trackers.catalog.TrackerCatalogPage
 import dev.edde746.trackers.catalog.TrackerCatalogSource
 import dev.edde746.trackers.catalog.TrackerWatchlist
+import dev.edde746.trackers.catalog.WatchlistOutcome
 import dev.edde746.trackers.catalog.WatchlistTarget
 import dev.edde746.trackers.client.AccountApi
 import dev.edde746.trackers.client.flexibleBool
@@ -28,21 +29,26 @@ import kotlinx.serialization.json.JsonObject
 internal class MalCatalog(private val api: AccountApi) : TrackerCatalogSource, TrackerWatchlist {
     override val service: TrackerService get() = TrackerService.MYANIMELIST
 
-    override suspend fun addToWatchlist(target: WatchlistTarget) {
+    override suspend fun addToWatchlist(target: WatchlistTarget): WatchlistOutcome {
         val id = malId(target)
         val anime = anime(id) ?: throw TrackerException.Unsupported(service, "watchlist add of a title MyAnimeList doesn't know")
         val entry = anime["my_list_status"].obj
         val status = entry?.get("status").string
-        if (entry != null && (status == PLAN_TO_WATCH || status == "completed" || watched(entry))) return
+        if (status == PLAN_TO_WATCH) return WatchlistOutcome.DONE
+        if (entry != null && (status == "completed" || watched(entry))) return WatchlistOutcome.KEPT_PROGRESS
         api.put("/anime/$id/my_list_status", listOf("status" to PLAN_TO_WATCH))
+        return WatchlistOutcome.DONE
     }
 
     /** MyAnimeList only deletes whole list entries, with their progress, score and dates. An entry already gone is success. */
-    override suspend fun removeFromWatchlist(target: WatchlistTarget) {
+    override suspend fun removeFromWatchlist(target: WatchlistTarget): WatchlistOutcome {
         val id = malId(target)
-        val entry = anime(id)?.get("my_list_status").obj ?: return
-        if (entry["status"].string != PLAN_TO_WATCH || watched(entry) || (entry["score"].flexibleInt ?: 0) > 0) return
+        val entry = anime(id)?.get("my_list_status").obj
+        if (entry == null || entry["status"].string != PLAN_TO_WATCH) return WatchlistOutcome.DONE
+        if (watched(entry)) return WatchlistOutcome.KEPT_PROGRESS
+        if ((entry["score"].flexibleInt ?: 0) > 0) return WatchlistOutcome.KEPT_SCORE
         orNullIfUnknown { api.delete("/anime/$id/my_list_status") }
+        return WatchlistOutcome.DONE
     }
 
     /** The anime with the user's entry; `null` for an unknown id. */

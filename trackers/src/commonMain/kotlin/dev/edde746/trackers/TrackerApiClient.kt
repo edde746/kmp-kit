@@ -34,8 +34,9 @@ import kotlinx.serialization.json.put
  * request: its token would go to the wrong service.
  *
  * Any 2xx answers. Anything else throws as the library's own requests do: [TrackerException.RateLimited] for a 429
- * (and for Simkl's refusals and MyAnimeList's 403), [TrackerException.Api] with the status otherwise,
- * [TrackerException.Auth] when the session is dead, [TrackerException.Network] on a timeout or transport failure.
+ * (and for Simkl's refusals, MyAnimeList's 403 and AniList's while its API is suspended), [TrackerException.Api] with
+ * the status otherwise, [TrackerException.Auth] when the session is dead, [TrackerException.Network] on a timeout or
+ * transport failure.
  */
 public interface TrackerApiClient {
     public val service: TrackerService
