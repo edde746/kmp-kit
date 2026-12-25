@@ -1,6 +1,7 @@
 package dev.edde746.desktop.secrets
 
 import dev.edde746.desktop.bind
+import dev.edde746.desktop.linux.Flatpak
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -16,6 +17,8 @@ import java.lang.foreign.ValueLayout.JAVA_BYTE
 import java.lang.foreign.ValueLayout.JAVA_INT
 import java.lang.foreign.ValueLayout.JAVA_LONG
 import java.lang.invoke.MethodHandle
+import java.nio.file.Files
+import java.nio.file.Path
 
 /**
  * [SecretStore] on Linux: the freedesktop Secret Service (GNOME Keyring, KWallet, KeePassXC) through libsecret, one
@@ -23,10 +26,13 @@ import java.lang.invoke.MethodHandle
  * `org.example.App.Secret`) and the key as its `key` attribute, labelled [label] of the key (what the keyring's
  * window lists). The service keeps the items encrypted and unlocks the collection with the user's login.
  *
+ * Inside a Flatpak whose desktop has the Secret portal, libsecret keeps the items in an encrypted file of the sandbox
+ * instead, whose key the portal gives it.
+ *
  * libsecret is loaded on first use. Without it, without a Secret Service on the D-Bus session bus, or without a default
  * collection to store in, calls fail with a [SecretServiceUnavailableException] ([LinuxSecretStore] then keeps the
- * secrets in a file). Every other failure is an [IllegalStateException]: a service that doesn't answer, or a locked
- * item whose unlock prompt the user dismissed.
+ * secrets in a file). Every other failure is an [IllegalStateException]: a service that doesn't answer, a locked
+ * item whose unlock prompt the user dismissed, or a portal that keeps the key of a file that is there.
  */
 public class LibsecretStore(private val schemaName: String, private val label: (key: String) -> String) : SecretStore {
     private val schema: MemorySegment by lazy { api.schema(schemaName) }
@@ -240,11 +246,15 @@ internal class GLibError(val domain: String, val code: Int, val message: String)
  * Without a session bus address GLib asks `dbus-launch` for one, so a system without a bus also fails with that
  * program missing (`g-exec-error-quark`) or failing (`g-spawn-exit-error-quark`, its exit status as the code), or with
  * no machine id to give it (`g-file-error-quark`).
+ *
+ * Inside a Flatpak, FAILED is also the Secret portal's refusal of the key, as after the user dismissed the keyring's
+ * unlock prompt. With a file of secrets there ([sandboxFile]) the secrets exist and the call fails; without one nothing
+ * was ever stored, and the desktop may have no keyring at all.
  */
-internal fun libsecretFailure(operation: String, error: GLibError): Exception {
+internal fun libsecretFailure(operation: String, error: GLibError, sandboxFile: Boolean = hasSandboxFile()): Exception {
     val unavailable = isNoCollection(operation, error) || when (error.domain) {
         "g-dbus-error-quark" -> error.code in NO_SERVICE
-        "g-io-error-quark" -> error.code in NO_BUS
+        "g-io-error-quark" -> error.code in NO_BUS && !(sandboxFile && error.code == G_IO_ERROR_FAILED)
         "g-exec-error-quark" -> error.code == G_SPAWN_ERROR_NOENT
         "g-spawn-exit-error-quark" -> true
         "g-file-error-quark" -> error.code == G_FILE_ERROR_NOENT
@@ -270,6 +280,13 @@ private fun isNoCollection(operation: String, error: GLibError): Boolean = opera
     else -> false
 }
 
+/** Whether libsecret has stored secrets in its file inside a Flatpak (secret-file-backend.c's default path). */
+private fun hasSandboxFile(): Boolean {
+    if (!Flatpak.sandboxed) return false
+    val data = System.getenv("XDG_DATA_HOME")?.ifEmpty { null } ?: "${System.getProperty("user.home")}/.local/share"
+    return Files.exists(Path.of(data, "keyrings", "default.keyring"))
+}
+
 private const val STORE = "store"
 
 /** SecretError (secret-types.h). */
@@ -291,8 +308,10 @@ private const val G_FILE_ERROR_NOENT = 4
  */
 private val NO_SERVICE: Set<Int> = setOf(2, 3, 23) + (25..33)
 
+private const val G_IO_ERROR_FAILED = 0
+
 /**
  * GIOErrorEnum (gioenums.h): NOT_FOUND and CONNECTION_REFUSED, no bus on its socket; FAILED, no address for one (no X11
  * display to autolaunch it on) or no way to authenticate with it.
  */
-private val NO_BUS: Set<Int> = setOf(0, 1, 39)
+private val NO_BUS: Set<Int> = setOf(G_IO_ERROR_FAILED, 1, 39)

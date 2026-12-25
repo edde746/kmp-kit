@@ -32,6 +32,17 @@ class LibsecretFailureTest {
         assertUnavailable("g-file-error-quark", 4) // NOENT: no machine id
     }
 
+    /** Inside a Flatpak the portal's refusal (a dismissed unlock prompt) comes as FAILED too: what is stored isn't missing. */
+    @Test
+    fun aPortalThatKeepsTheKeyOfStoredSecretsFailsTheCall() {
+        val refused = GLibError("g-io-error-quark", 0, "user interaction failed")
+        for (operation in listOf("lookup", "store")) {
+            assertFalse(libsecretFailure(operation, refused, sandboxFile = true) is SecretServiceUnavailableException, operation)
+            assertTrue(libsecretFailure(operation, refused, sandboxFile = false) is SecretServiceUnavailableException, "$operation: nothing was stored")
+        }
+        assertTrue(libsecretFailure("lookup", GLibError("g-io-error-quark", 1, ""), sandboxFile = true) is SecretServiceUnavailableException, "no bus")
+    }
+
     @Test
     fun aServiceThatDoesntAnswerFailsTheCall() {
         assertFails("g-dbus-error-quark", 4, 12, 15, 20) // NO_REPLY, TIMEOUT, DISCONNECTED, TIMED_OUT
