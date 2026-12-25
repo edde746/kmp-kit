@@ -17,7 +17,6 @@ import dev.edde746.trackers.client.obj
 import dev.edde746.trackers.client.objects
 import dev.edde746.trackers.client.string
 import dev.edde746.trackers.rowIdentity
-import kotlin.math.round
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.serialization.json.JsonArray
@@ -82,8 +81,7 @@ internal class SimklTracker(api: SimklApi) : HistoryTracker(api) {
             ScrobbleState.STOP -> "stop"
             ScrobbleState.SEEK -> return
         }
-        // Simkl takes at most two decimals.
-        val body = scrobbleBody(context, round(progressPercent * 100) / 100) ?: return
+        val body = scrobbleBody(context, sentPercent(progressPercent)) ?: return
         // Only stop documents a 409: the item was already marked watched within the last hour.
         api.post("/scrobble/$action", body, "min_progress=${minProgress(watchedPercent)}") { TrackerHttp.isOk(it) || state == ScrobbleState.STOP && it == 409 }
         api.log.d { "simkl: scrobble $action ${context.videoId}" }

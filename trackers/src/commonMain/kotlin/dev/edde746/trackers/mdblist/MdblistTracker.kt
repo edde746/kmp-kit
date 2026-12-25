@@ -19,7 +19,6 @@ import dev.edde746.trackers.client.objects
 import dev.edde746.trackers.client.string
 import dev.edde746.trackers.rowIdentity
 import io.ktor.http.encodeURLParameter
-import kotlin.math.round
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -69,8 +68,7 @@ internal class MdblistTracker(api: AccountApi, private val app: TrackerApp, priv
             ScrobbleState.PAUSE -> "pause"
             ScrobbleState.STOP -> "stop"
         }
-        // MDBList refuses a progress outside 0–100: clamp rather than lose the report to a rounding overshoot.
-        val body = scrobbleBody(context, round(progressPercent.coerceIn(0.0, 100.0) * 100) / 100) ?: return
+        val body = scrobbleBody(context, sentPercent(progressPercent)) ?: return
         val named = JsonObject(body + mapOf("app_name" to JsonPrimitive(app.name), "app_version" to JsonPrimitive(app.version)))
         api.post("/v2/scrobble/$action", named, "min_progress=${minProgress(watchedPercent)}") {
             // A stop within a day of the item's last watch: already recorded.

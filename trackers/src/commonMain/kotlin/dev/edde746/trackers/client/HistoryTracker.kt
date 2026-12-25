@@ -11,6 +11,7 @@ import dev.edde746.trackers.RealtimeScrobble
 import dev.edde746.trackers.TrackerContext
 import dev.edde746.trackers.TrackerException
 import dev.edde746.trackers.TrackerService
+import kotlin.math.floor
 import kotlin.time.Instant
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -143,6 +144,12 @@ internal abstract class HistoryTracker(protected val api: AccountApi) : Realtime
          * happened (`null` in the answer) is a time too.
          */
         fun activity(vararg times: JsonElement?): String? = if (null in times) null else times.joinToString()
+
+        /**
+         * A position as Simkl and MDBList take it: 0 to 100 with at most two decimals, cut rather than rounded, so one
+         * short of a threshold, which is a whole number, never reaches it.
+         */
+        fun sentPercent(progressPercent: Double): Double = floor(progressPercent.coerceIn(0.0, 100.0) * 100) / 100
 
         private const val SCROBBLE_WATCHED_PERCENT = 80
 

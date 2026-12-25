@@ -167,7 +167,7 @@ class SimklTest {
 
         assertEquals(listOf("/scrobble/start", "/scrobble/stop"), service.requests.map { it.path })
         assertEquals(
-            parse("""{"progress":42.46,"show":{"ids":{"tmdb":1399,"imdb":"tt0944947"}},"episode":{"season":1,"number":2}}"""),
+            parse("""{"progress":42.45,"show":{"ids":{"tmdb":1399,"imdb":"tt0944947"}},"episode":{"season":1,"number":2}}"""),
             parse(service.requests[0].body),
         )
         val start = service.requests[0]
@@ -197,6 +197,12 @@ class SimklTest {
         assertEquals(0, service.to("/sync/history").size, "the stop recorded it")
         tracker.reconcileWatchedAfterStop(movie, 85.0, watchedPercent = 95)
         assertEquals(1, service.to("/sync/history").size)
+
+        // Just short of the threshold stays short of it in the two decimals Simkl takes, so the stop records nothing.
+        tracker.scrobble(movie, ScrobbleState.STOP, 89.999, watchedPercent = 90)
+        assertEquals(parse("""{"progress":89.99,"movie":{"ids":{"imdb":"tt1375666"}}}"""), parse(service.requests.last().body))
+        tracker.reconcileWatchedAfterStop(movie, 89.999, watchedPercent = 90)
+        assertEquals(2, service.to("/sync/history").size)
     }
 
     @Test
