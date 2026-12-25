@@ -408,6 +408,31 @@ class SimklTest {
         assertEquals(null, tracker.rating(RatingTarget(RatingKind.SHOW, ExternalIds(tmdb = 916224))), "TMDB numbers shows and movies apart")
     }
 
+    /** api.simkl.org/api-reference/simkl/get-activities, "Removal cascade": a title out of the library loses its rating. */
+    @Test
+    fun unwatchingAFilmLooksForItsRatingAgain() = runTest {
+        var removed = false
+        val service = ScriptedService(this) { request ->
+            when (request.path) {
+                "/sync/activities" -> json("""{"movies":{"rated_at":"2026-01-0${if (removed) 2 else 1}T00:00:00Z"},"anime":{"rated_at":null}}""")
+                "/sync/ratings/movies/1,2,3,4,5,6,7,8,9,10" ->
+                    json(if (removed) "{}" else """{"movies":[{"user_rating":8,"movie":{"ids":{"imdb":"tt1375666"}}}]}""")
+                "/sync/history/remove" -> {
+                    removed = true
+                    json("""{"deleted":{"movies":1}}""")
+                }
+                else -> json("{}")
+            }
+        }
+        val tracker = provider(service).tracker(FakeCredentials(TrackerService.SIMKL))
+        val target = RatingTarget(RatingKind.MOVIE, movie.ids)
+        assertEquals(8, (tracker as Rating).rating(target))
+
+        (tracker as EpisodeHistory).markUnwatched(movie)
+
+        assertEquals(null, tracker.rating(target))
+    }
+
     @Test
     fun aRatingOfATitleSimklDoesntKnowFails() = runTest {
         val service = ScriptedService(this) { json("""{"added":{"movies":0,"shows":0},"not_found":{"movies":[],"shows":[{"ids":{"imdb":"tt0000001"},"rating":9}]}}""", 201) }

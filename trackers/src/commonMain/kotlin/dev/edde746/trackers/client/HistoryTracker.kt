@@ -75,7 +75,7 @@ internal abstract class HistoryTracker(protected val api: AccountApi) : Realtime
     /** The percentage from which the service records a stop for a caller that counts a watch from [watchedPercent]. */
     protected open fun recordsStopFrom(watchedPercent: Int?): Int = SCROBBLE_WATCHED_PERCENT
 
-    private val ratings = KeptRatings(api.clock, { ratingsChangedAt(it) }, { readRatings(it) })
+    protected val ratings = KeptRatings(api.clock, { ratingsChangedAt(it) }, { readRatings(it) })
 
     /** When the service's activities say the account's ratings of [kind] last changed ([activity]). */
     protected abstract suspend fun ratingsChangedAt(kind: RatingKind): String?

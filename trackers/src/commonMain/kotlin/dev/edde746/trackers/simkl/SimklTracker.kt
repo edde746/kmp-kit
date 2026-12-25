@@ -2,6 +2,7 @@ package dev.edde746.trackers.simkl
 
 import dev.edde746.trackers.AnimeIds
 import dev.edde746.trackers.ExternalIds
+import dev.edde746.trackers.HistoryItem
 import dev.edde746.trackers.RatingKind
 import dev.edde746.trackers.RatingTarget
 import dev.edde746.trackers.ScrobblePolicy
@@ -70,6 +71,13 @@ internal class SimklTracker(api: SimklApi) : HistoryTracker(api) {
         val number = context.animeEpisode?.takeIf { it > 0 } ?: return null
         return context.anime?.let(::simklAnimeIds)?.let { ItemAddress.AnimeEpisode(it, number) }
     }
+
+    /**
+     * A removal may take the title out of the library, and Simkl then removes its rating too
+     * (api.simkl.org/api-reference/simkl/get-activities, "Removal cascade").
+     */
+    override suspend fun writeHistory(items: List<HistoryItem>, watched: Boolean): List<HistoryItem> =
+        super.writeHistory(items, watched).also { if (!watched) ratings.mayHaveChanged() }
 
     override fun recordsStopFrom(watchedPercent: Int?): Int = minProgress(watchedPercent)
 
