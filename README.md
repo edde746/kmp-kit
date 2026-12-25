@@ -96,7 +96,7 @@ val awake: DisplayAwake = if (window is DialogParent.Wayland) LinuxDisplayAwake(
 - **Media controls** take the dispatcher of their commands; there is no default thread.
 - **Secrets:** `LinuxSecretStore` falls back to a file only where the session has no Secret Service. A keyring that is
   locked or doesn't answer fails the call, so a stored secret never reads as missing; so does a Flatpak's Secret portal
-  that refuses the key of secrets stored before.
+  that refuses the key of secrets stored before. A key already in the file stays usable there until the keyring takes it.
 
 ## Strings
 

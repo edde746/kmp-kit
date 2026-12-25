@@ -172,11 +172,33 @@ class LinuxSecretStoreTest {
         val store = store(service)
         store.put("account.session", token)
         service.failure = libsecretFailure("store", GLibError("g-dbus-error-quark", 4, "NO_REPLY"))
-        assertFailsWith<IllegalStateException> { store.get("account.session") }
+        assertFailsWith<IllegalStateException> { store.get("profile.1.server") }
         assertEquals(path, store.unprotectedFile, "the secret still lies in the file")
         service.failure = null
         assertContentEquals(token, store.get("account.session"))
         assertNull(store.unprotectedFile)
+    }
+
+    /** A sign-in kept in the file while the keyring stays locked: it lasts, and can be renewed or ended there. */
+    @Test
+    fun aKeyInTheFileStaysUsableWhileTheServiceRefuses() = runBlocking {
+        val service = Service(available = false)
+        service.entries += mapOf("account.session" to token, "profile.1.server" to token)
+        store(service).put("account.session", newer)
+        service.failure = libsecretFailure("store", GLibError("g-io-error-quark", 0, "user interaction failed"), sandboxFile = true)
+        val store = store(service)
+        assertContentEquals(newer, store.get("account.session"))
+        store.delete("account.session")
+        assertNull(store.get("account.session"), "the keyring's old copy doesn't count")
+        store.put("account.session", newer)
+        assertFailsWith<IllegalStateException>("a secret only the keyring holds") { store.get("profile.1.server") }
+        assertFailsWith<IllegalStateException>("no other secret goes into the file") { store.put("profile.1.server", newer) }
+
+        service.failure = null
+        assertContentEquals(newer, store.get("account.session"))
+        assertContentEquals(newer, service.entries["account.session"])
+        assertContentEquals(token, store.get("profile.1.server"))
+        assertFalse(Files.exists(path))
     }
 
     @Test
