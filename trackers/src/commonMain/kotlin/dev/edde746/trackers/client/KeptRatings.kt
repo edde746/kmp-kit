@@ -6,10 +6,12 @@ import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 
 /** A rating a service lists: the title's [ids] (a season's or an episode's show's), its numbers and the 1–10 [score]. */
@@ -66,14 +68,17 @@ internal class KeptRatings(
             state.update { State(it.lists + (kind to Kept(kept.titles, changed, now)), it.writes) }
             return
         }
-        val before = state.value.writes.toSet()
-        val lists = read(kind)
-        // A write made while the lists were read may be missing from them, so it stays.
-        state.update { current ->
-            State(
-                current.lists + lists.mapValues { (_, titles) -> Kept(titles, changed, now) },
-                current.writes.filterNot { it in before && it.target.kind in lists },
-            )
+        // A caller who leaves lets the read finish: a long list, many pages, would otherwise start over for the next one.
+        withContext(NonCancellable) {
+            val before = state.value.writes.toSet()
+            val lists = read(kind)
+            // A write made while the lists were read may be missing from them, so it stays.
+            state.update { current ->
+                State(
+                    current.lists + lists.mapValues { (_, titles) -> Kept(titles, changed, now) },
+                    current.writes.filterNot { it in before && it.target.kind in lists },
+                )
+            }
         }
     }
 

@@ -38,6 +38,7 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.IOException
 import kotlinx.serialization.json.jsonObject
@@ -453,6 +454,27 @@ class TraktTest {
         tracker.rate(target, 8)
         assertEquals(8, read.await())
         assertEquals(8, tracker.rating(target))
+    }
+
+    /** Whoever leaves a title during the read of a long list doesn't make the next title start it over. */
+    @Test
+    fun aRatingListsReadOutlivesItsCaller() = runTest {
+        val service = ScriptedService(this) { request ->
+            if (request.path == "/sync/last_activities") return@ScriptedService json("""{"movies":{"rated_at":null}}""")
+            delay(1_000)
+            val page = request.url.parameters["page"] ?: "1"
+            json(
+                """[{"rating":$page,"type":"movie","movie":{"ids":{"tmdb":$page}}}]""",
+                headers = mapOf("X-Pagination-Page" to page, "X-Pagination-Page-Count" to "2"),
+            )
+        }
+        val tracker = provider(service).tracker(FakeCredentials(TrackerService.TRAKT)) as Rating
+        val left = launch { tracker.rating(RatingTarget(RatingKind.MOVIE, ExternalIds(tmdb = 1))) }
+        delay(500)
+        left.cancel()
+
+        assertEquals(2, tracker.rating(RatingTarget(RatingKind.MOVIE, ExternalIds(tmdb = 2))))
+        assertEquals(2, service.to("/sync/ratings/movies").size, "each page once")
     }
 
     @Test
