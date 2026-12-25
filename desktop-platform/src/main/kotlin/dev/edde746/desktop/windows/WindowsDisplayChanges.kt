@@ -24,10 +24,11 @@ import java.util.concurrent.CompletionException
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Calls [onChange] on every `WM_DISPLAYCHANGE` (a display's mode changed, or one came or went) and [onResume] once each
- * time the system wakes from sleep (`WM_POWERBROADCAST`). Windows broadcasts both to top-level windows only, and the
- * app's window host keeps its own window procedure, so each instance has a hidden top-level window of its own, of a
- * window class of its own, on a thread of its own with its own message pump.
+ * Calls [onChange] on every `WM_DISPLAYCHANGE` (a display's mode changed, or one came or went) and [onResume] each time
+ * the system wakes from sleep (`WM_POWERBROADCAST`; Windows may tell of one wake twice, by its broadcast and by this
+ * window's registration, without which it tells nothing on a computer with Modern Standby). Windows broadcasts both to
+ * top-level windows only, and the app's window host keeps its own window procedure, so each instance has a hidden
+ * top-level window of its own, of a window class of its own, on a thread of its own with its own message pump.
  *
  * The constructor returns once that window is up, and throws [IllegalStateException] when Windows refuses the class or
  * the window. The callbacks run on that thread: hand the work off. What one throws goes to [log] and never reaches
@@ -38,10 +39,16 @@ public class WindowsDisplayChanges(
     onChange: () -> Unit,
     private val log: DesktopLog = DesktopLog.SystemLogger,
 ) : AutoCloseable {
+    /** The window's registration for sleep and wake messages (`HPOWERNOTIFY`), on its thread. */
+    private var suspendResume: MemorySegment = MemorySegment.NULL
+
     private val procedure = DisplayChangeProcedure(
         onResume, onChange, log,
         default = { hwnd, msg, wParam, lParam -> Api.defWindowProcW.invokeWithArguments(hwnd, msg, wParam, lParam) as Long },
-        quit = { Api.postQuitMessage.invokeWithArguments(0) },
+        quit = {
+            if (suspendResume.address() != 0L) Api.unregisterSuspendResumeNotification.invokeWithArguments(suspendResume)
+            Api.postQuitMessage.invokeWithArguments(0)
+        },
     )
 
     private val created = CompletableFuture<MemorySegment>()
@@ -99,6 +106,8 @@ public class WindowsDisplayChanges(
                 error, 0, className, className, 0, 0, 0, 0, 0, MemorySegment.NULL, MemorySegment.NULL, instance, MemorySegment.NULL,
             ) as MemorySegment
             if (hwnd.address() == 0L) throw IllegalStateException("CreateWindowExW failed: error ${LastError.of(error)}")
+            suspendResume = Api.registerSuspendResumeNotification.invokeWithArguments(error, hwnd, DEVICE_NOTIFY_WINDOW_HANDLE) as MemorySegment
+            if (suspendResume.address() == 0L) log.w(TAG) { "RegisterSuspendResumeNotification failed: error ${LastError.of(error)}" }
             created.complete(hwnd)
             val msg = a.allocate(48, 8) // MSG
             // 0 is WM_QUIT: the window is gone. GetMessageW fails (-1) only on an invalid window or message pointer.
@@ -124,12 +133,16 @@ public class WindowsDisplayChanges(
         val dispatchMessageW: MethodHandle = user32.bind("DispatchMessageW", FunctionDescriptor.of(JAVA_LONG, ADDRESS))
         val postMessageW: MethodHandle = user32.bind("PostMessageW", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_LONG, JAVA_LONG))
         val postQuitMessage: MethodHandle = user32.bind("PostQuitMessage", FunctionDescriptor.ofVoid(JAVA_INT))
+        val registerSuspendResumeNotification: MethodHandle =
+            user32.bind("RegisterSuspendResumeNotification", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT), LastError.capture)
+        val unregisterSuspendResumeNotification: MethodHandle = user32.bind("UnregisterSuspendResumeNotification", FunctionDescriptor.of(JAVA_INT, ADDRESS))
         val getModuleHandleW: MethodHandle = kernel32.bind("GetModuleHandleW", FunctionDescriptor.of(ADDRESS, ADDRESS))
     }
 
     private companion object {
         const val TAG = "display"
         const val WM_CLOSE = 0x0010
+        const val DEVICE_NOTIFY_WINDOW_HANDLE = 0
 
         /** Numbers each instance's window class, so no instance's window gets another's window procedure. */
         val classes = AtomicInteger()
