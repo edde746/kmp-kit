@@ -16,6 +16,13 @@ public interface SecretStore {
     /** The value stored under [key], or null if there is none. */
     public suspend fun get(key: String): ByteArray?
 
+    /**
+     * [get] for a caller that drops something when the secret is gone: null only when there is none for certain. Where
+     * the store can't tell (no Secret Service, which may answer again later; a locked keyring) it fails with an
+     * [IllegalStateException].
+     */
+    public suspend fun getCertain(key: String): ByteArray? = get(key)
+
     /** Stores [value] under [key], replacing any previous value. */
     public suspend fun put(key: String, value: ByteArray)
 

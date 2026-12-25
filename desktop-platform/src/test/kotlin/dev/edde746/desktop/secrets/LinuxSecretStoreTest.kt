@@ -20,6 +20,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class LinuxSecretStoreTest {
     private val folder: Path = Files.createTempDirectory("secrets")
@@ -105,6 +106,54 @@ class LinuxSecretStoreTest {
         service.available = true
         assertNull(store.get("account.session"), "the keyring's old copy doesn't come back")
         assertNull(service.entries["account.session"])
+    }
+
+    @Test
+    fun aCertainReadFailsForASecretOnlyTheMissingServiceKnowsOf() = runBlocking<Unit> {
+        val service = Service(available = true)
+        val store = store(service)
+        store.put("account.session", token)
+        store.put("profile.1.server", token)
+        store.put("profile.2.server", token)
+        assertContentEquals(token, store.getCertain("account.session"))
+        assertNull(store.getCertain("account.other"), "the service has none")
+
+        service.available = false
+        assertNull(store.get("account.session"), "a plain read has no answer")
+        assertFailsWith<SecretServiceUnavailableException> { store.getCertain("account.session") }
+        store.delete("account.session")
+        store.deleteAll("profile.1.")
+        store.put("account.new", newer)
+        assertNull(store.getCertain("account.session"), "deleted here")
+        assertNull(store.getCertain("profile.1.server"), "cleared here")
+        assertContentEquals(newer, store.getCertain("account.new"))
+        assertFailsWith<SecretServiceUnavailableException> { store.getCertain("profile.2.server") }
+    }
+
+    /** The answer says itself whether it is certain: the service coming back for the next call changes nothing in it. */
+    @Test
+    fun aCertainReadStillFailsWhenTheServiceIsBackForACallThatWaitedForIt() = runBlocking {
+        val keyring = Service(available = false)
+        val asked = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        val pausing = object : SecretStore by keyring {
+            override suspend fun getCertain(key: String): ByteArray? {
+                if (asked.complete(Unit)) {
+                    resume.await()
+                    throw SecretServiceUnavailableException("no Secret Service")
+                }
+                return keyring.get(key)
+            }
+        }
+        keyring.entries["account.session"] = token
+        val store = LinuxSecretStore(pausing, path, log = { _, _, _, _ -> })
+        val first = async { runCatching { store.getCertain("account.session") } }
+        asked.await()
+        val second = async(start = CoroutineStart.UNDISPATCHED) { store.getCertain("account.session") }
+        keyring.available = true
+        resume.complete(Unit)
+        assertContentEquals(token, second.await())
+        assertTrue(first.await().exceptionOrNull() is SecretServiceUnavailableException)
     }
 
     @Test

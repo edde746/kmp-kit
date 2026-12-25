@@ -54,6 +54,12 @@ public class LinuxSecretStore(
 
     override suspend fun get(key: String): ByteArray? = call(key, { service.get(key) }) { get(key) }
 
+    /** Fails with a [SecretServiceUnavailableException] without the service, unless the file knows of [key]. */
+    override suspend fun getCertain(key: String): ByteArray? = call(key, { service.getCertain(key) }) {
+        if (!knows(key)) throw SecretServiceUnavailableException("There is no Secret Service to ask for the secret")
+        get(key)
+    }
+
     override suspend fun put(key: String, value: ByteArray): Unit = call(key, { service.put(key, value) }) { put(key, value) }
 
     override suspend fun delete(key: String): Unit = call(key, { service.delete(key) }) { delete(key) }
@@ -116,6 +122,9 @@ internal class SecretFile(val path: Path) {
 
     /** Whether [key] was written or deleted here. */
     fun holds(key: String): Boolean = read().getProperty(key) != null
+
+    /** Whether [key] was written, deleted or cleared here, so [get] answers for the service too. */
+    fun knows(key: String): Boolean = read().stringPropertyNames().any { it == key || it.startsWith(CLEARED) && key.startsWith(it.removePrefix(CLEARED)) }
 
     /** The value [key] was given here, or null: deleted here, under a prefix cleared here, or never written here. */
     fun get(key: String): ByteArray? = read().getProperty(key)?.let(::decode)
