@@ -47,18 +47,22 @@ public class LinuxSecretStore(
     /** Held for a whole call, so no change is handed over on top of a newer one. */
     private val turn = Mutex()
 
-    /**
-     * Whether the last call was answered from the file, the service being missing or refusing. A null then doesn't say
-     * that there is no such secret: the service may hold it and answer again later (a keyring app that isn't running, a
-     * session without one), so an app must not drop what depends on it. Written under [turn].
-     */
-    @Volatile
-    public var answersFromFile: Boolean = false
-        private set
+    /** Whether the last call was answered from the file. Under [turn]. */
+    private var fileInUse = false
 
     override val unprotectedFile: Path? get() = if (file.holdsValues) file.path else null
 
     override suspend fun get(key: String): ByteArray? = call(key, { service.get(key) }) { get(key) }
+
+    /**
+     * [get] for a caller that drops something when the secret is gone: null only when there is none for certain. Where
+     * the service can't be asked and the file knows nothing of [key], the service may hold it and answer again later (a
+     * keyring app that isn't running, a session without one): throws [SecretServiceUnavailableException].
+     */
+    public suspend fun getCertain(key: String): ByteArray? = call(key, { service.get(key) }) {
+        if (!knows(key)) throw SecretServiceUnavailableException("There is no Secret Service to ask for the secret")
+        get(key)
+    }
 
     override suspend fun put(key: String, value: ByteArray): Unit = call(key, { service.put(key, value) }) { put(key, value) }
 
@@ -71,13 +75,13 @@ public class LinuxSecretStore(
         withContext(Dispatchers.IO) {
             try {
                 handOver()
-                inService().also { answersFromFile = false }
+                inService().also { fileInUse = false }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IllegalStateException) {
                 if (e !is SecretServiceUnavailableException && (key == null || !file.holds(key))) throw e
-                if (!answersFromFile) log.w(TAG, e) { "The Secret Service can't be used: secrets are kept unencrypted in ${file.path}, readable by this user alone" }
-                answersFromFile = true
+                if (!fileInUse) log.w(TAG, e) { "The Secret Service can't be used: secrets are kept unencrypted in ${file.path}, readable by this user alone" }
+                fileInUse = true
                 file.inFile()
             }
         }
@@ -122,6 +126,9 @@ internal class SecretFile(val path: Path) {
 
     /** Whether [key] was written or deleted here. */
     fun holds(key: String): Boolean = read().getProperty(key) != null
+
+    /** Whether [key] was written, deleted or cleared here, so [get] answers for the service too. */
+    fun knows(key: String): Boolean = read().stringPropertyNames().any { it == key || it.startsWith(CLEARED) && key.startsWith(it.removePrefix(CLEARED)) }
 
     /** The value [key] was given here, or null: deleted here, under a prefix cleared here, or never written here. */
     fun get(key: String): ByteArray? = read().getProperty(key)?.let(::decode)
