@@ -129,6 +129,9 @@ internal expect fun KeyEvent.fromKeyboard(): Boolean
  */
 internal expect fun KeyEvent.typedText(): String?
 
+/** Whether this is a press of Backspace on a device with a keyboard's letters. */
+internal expect fun KeyEvent.isTypedBackspace(): Boolean
+
 /** Whether this is the key that opens a context menu ([Key.Menu]; on Android TV a controller's X or Y too). */
 internal expect fun KeyEvent.isContextMenuKey(): Boolean
 
@@ -334,7 +337,7 @@ public fun Modifier.inViewAboveKeyboard(keyboard: WindowInsets = WindowInsets.im
 /**
  * A text field's on-screen keyboard where it waits for Select (Android TV): focus alone doesn't raise the keyboard,
  * which would take the remote's keys. Select does (not a hardware keyboard's Enter), and so does a click on the field or
- * the first character a hardware keyboard types ([remoteLeavesField]), until focus leaves the field or the keyboard is
+ * a hardware keyboard's first character or Backspace ([remoteLeavesField]), until focus leaves the field or the keyboard is
  * put away. Elsewhere the field is always editable. Give it [readOnly], and [modifier] before its own key handling.
  */
 @Stable
@@ -408,8 +411,8 @@ internal expect fun keyboardShows(): Boolean
  * is while it waits for Select ([keyboard]), else past the text's end or start, and with Up and Down. Compose does so
  * only for D-pad devices, not for a keyboard's or injected keys. Place it after the field's own key handling.
  *
- * What a hardware keyboard types while the field waits for Select is typed into it, and the field waits no longer. Give
- * it the field's own [inputTransformation], which that text goes through too.
+ * What a hardware keyboard types or deletes with Backspace while the field waits for Select changes its text, and the
+ * field waits no longer. Give it the field's own [inputTransformation], which that change goes through too.
  */
 @Composable
 public fun Modifier.remoteLeavesField(state: TextFieldState, keyboard: KeyboardOnSelect, inputTransformation: InputTransformation? = null): Modifier {
@@ -423,6 +426,11 @@ public fun Modifier.remoteLeavesField(state: TextFieldState, keyboard: KeyboardO
         if (typed != null) {
             keyboard.startTyping()
             state.type(typed, inputTransformation)
+            return@onPreviewKeyEvent true
+        }
+        if (fieldReadOnly && event.isTypedBackspace() && state.selection.max > 0) {
+            keyboard.startTyping()
+            state.type("", inputTransformation, from = state.backspaceStart())
             return@onPreviewKeyEvent true
         }
         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -449,12 +457,22 @@ public fun Modifier.remoteLeavesField(state: TextFieldState, keyboard: KeyboardO
     }
 }
 
-/** Replaces the selection with [text], the cursor after it, through [transformation] as the field's own typing goes. */
-private fun TextFieldState.type(text: String, transformation: InputTransformation?) = edit {
-    val start = selection.min
-    replace(start, selection.max, text)
-    selection = TextRange(start + text.length)
+/**
+ * Replaces the selection, or what lies between [from] and its end, with [text], the cursor after it, through
+ * [transformation] as the field's own typing goes.
+ */
+private fun TextFieldState.type(text: String, transformation: InputTransformation?, from: Int = selection.min) = edit {
+    replace(from, selection.max, text)
+    selection = TextRange(from + text.length)
     transformation?.run { transformInput() }
+}
+
+/** Where what Backspace deletes starts: the selection, else the character before the cursor, a surrogate pair whole. */
+private fun TextFieldState.backspaceStart(): Int {
+    val cursor = selection.min
+    if (!selection.collapsed || cursor == 0) return cursor
+    val pair = cursor > 1 && text[cursor - 1].isLowSurrogate() && text[cursor - 2].isHighSurrogate()
+    return cursor - if (pair) 2 else 1
 }
 
 /**

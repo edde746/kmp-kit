@@ -26,14 +26,20 @@ internal actual fun KeyEvent.fromKeyboard(): Boolean {
         nativeKeyEvent.isFromSource(InputDevice.SOURCE_KEYBOARD) && !nativeKeyEvent.isFromSource(InputDevice.SOURCE_DPAD)
 }
 
-// Not [fromKeyboard]: a keyboard with a media menu key (many with a touchpad) counts as a D-pad too. A dead key, whose
-// code point is negative, types nothing.
+// A dead key, whose code point is negative, types nothing.
 internal actual fun KeyEvent.typedText(): String? {
-    val device = nativeKeyEvent.device ?: return null
-    if (type != KeyEventType.KeyDown || device.isVirtual || device.keyboardType != InputDevice.KEYBOARD_TYPE_ALPHABETIC) return null
-    if (nativeKeyEvent.isCtrlPressed || nativeKeyEvent.isMetaPressed) return null
+    if (!isTypingPress()) return null
     val codePoint = nativeKeyEvent.unicodeChar
     return if (codePoint > 0 && !Character.isISOControl(codePoint)) String(Character.toChars(codePoint)) else null
+}
+
+internal actual fun KeyEvent.isTypedBackspace(): Boolean = key == Key.Backspace && isTypingPress()
+
+// Not [fromKeyboard]: a keyboard with a media menu key (many with a touchpad) counts as a D-pad too.
+private fun KeyEvent.isTypingPress(): Boolean {
+    val device = nativeKeyEvent.device ?: return false
+    return type == KeyEventType.KeyDown && !device.isVirtual && device.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC &&
+        !nativeKeyEvent.isCtrlPressed && !nativeKeyEvent.isMetaPressed
 }
 
 internal actual fun KeyEvent.isContextMenuKey(): Boolean = key == Key.Menu || key == Key.ButtonX || key == Key.ButtonY

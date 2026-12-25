@@ -433,6 +433,41 @@ class KeyboardFocusTest {
         runOnIdle { assertFalse(keyboard.readOnly) }
     }
 
+    /** Backspace in a waiting field deletes the selection, then the character before the cursor; at the start nothing. */
+    @OptIn(InternalComposeUiApi::class)
+    @Test
+    fun aKeyboardsBackspaceDeletesInAWaitingField() = runComposeUiTest {
+        val text = TextFieldState("a\uD83D\uDE00bcd", TextRange(3, 6))
+        setContent {
+            Remote {
+                keyboard = rememberKeyboardOnSelect(waitsForSelect = true)
+                BasicTextField(text, Modifier.then(keyboard.modifier).remoteLeavesField(text, keyboard).testTag("field"), readOnly = keyboard.readOnly)
+            }
+        }
+        onNodeWithTag("field").requestFocus()
+        waitForIdle()
+        mainClock.autoAdvance = false
+        for (left in listOf("a\uD83D\uDE00", "a")) {
+            onNodeWithTag("field").performKeyPress(KeyEvent(Key.Backspace, KeyEventType.KeyDown))
+            assertEquals(left, text.text.toString())
+            assertEquals(TextRange(left.length), text.selection)
+        }
+        mainClock.autoAdvance = true
+        runOnIdle { assertFalse(keyboard.readOnly) }
+
+        runOnIdle {
+            text.edit { placeCursorBeforeCharAt(0) }
+            keyboard.keyboardVisible(true)
+            keyboard.keyboardVisible(false)
+        }
+        runOnIdle { assertTrue(keyboard.readOnly) }
+        onNodeWithTag("field").performKeyPress(KeyEvent(Key.Backspace, KeyEventType.KeyDown))
+        runOnIdle {
+            assertEquals("a", text.text.toString())
+            assertTrue(keyboard.readOnly)
+        }
+    }
+
     /** A mouse's click on a waiting field raises its keyboard, as Select does. */
     @Test
     fun aClickStartsTyping() = runComposeUiTest {
