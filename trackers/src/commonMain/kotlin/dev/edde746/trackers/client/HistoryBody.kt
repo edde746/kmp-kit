@@ -116,8 +116,12 @@ internal fun notFound(answer: JsonObject, items: List<HistoryItem>, address: (Tr
             is ItemAddress.AnimeEpisode -> (shows + parts).any { sharesId(it, named.ids) && names(it, named) }
         }
     }
-    return if (listed.isEmpty() && items.size == 1 && anyNotFound(answer)) items else listed
+    return if (listed.isEmpty() && anyNotFound(answer)) listOfNotNull(onlySent(items, address)) else listed
 }
+
+/** The one of [items] that went out, `null` when several did: what [address] can't name was left out. */
+private fun onlySent(items: List<HistoryItem>, address: (TrackerContext) -> ItemAddress?): HistoryItem? =
+    items.singleOrNull { address(it.context) != null }
 
 /**
  * The episodes among [items] that a removal's [errors] name by their own ids (MDBList, which documents no more of an
@@ -130,7 +134,7 @@ internal fun unknownEpisodes(errors: JsonArray, items: List<HistoryItem>, addres
     val named = errors.objects.mapNotNull { error -> error.takeIf { it["ids"].obj != null } ?: error["episode"].obj }
         .filter { error -> isBare(error) && otherIds.none { sharesId(error, it) } }
     val listed = episodes.filter { item -> named.any { sharesId(it, address(item.context)!!.ids) } }
-    return if (listed.isEmpty() && items.size == 1 && errors.isNotEmpty()) episodes else listed
+    return if (listed.isEmpty() && errors.isNotEmpty()) listOfNotNull(onlySent(items, address)?.takeIf { it in episodes }) else listed
 }
 
 /** Whether an echoed [entry] is the item its ids name, rather than a show around what is meant. */

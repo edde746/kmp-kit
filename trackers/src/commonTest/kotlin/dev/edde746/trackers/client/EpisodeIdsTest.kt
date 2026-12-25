@@ -114,6 +114,11 @@ class EpisodeIdsTest {
         answer = """{"deleted":{},"errors":["an episode was not found"]}"""
         assertEquals(emptyList(), removed(episode, other))
         assertEquals(emptyList(), removed(film(1)))
+        // One of the two can't be named and never went out, so the answer is about the other.
+        val tvdbOnly = episode.copy(ids = ExternalIds(tvdb = 121361))
+        assertEquals(listOf(tvdbOnly), removed(tvdbOnly, tvdbOnly.copy(episode = 2, episodeIds = null)))
+        answer = """{"deleted":{},"not_found":{"episodes":1}}"""
+        assertEquals(listOf(tvdbOnly), removed(tvdbOnly, tvdbOnly.copy(episode = 2, episodeIds = null)))
 
         scripted.requests.clear()
         tracker.markUnwatched(episode)
