@@ -31,6 +31,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -112,6 +113,30 @@ class SimklClientTest {
             api.post("/sync/history", empty)
             assertEquals(2, service.requests.size, refusal.name)
         }
+    }
+
+    /** Hours of a daily quota's wait pass while the device sleeps and its monotonic clock stands still. */
+    @Test
+    fun aHoldEndsByTheTimeOfDay() = runTest {
+        suspend fun answersAfter(shift: Duration): Boolean {
+            var refuse = true
+            val service = ScriptedService(this) {
+                if (refuse) Answer(429, """{"error":"user_limit_exceeded"}""", mapOf("Retry-After" to "36000")) else json("{}")
+            }
+            val api = provider(service).api(FakeCredentials(TrackerService.SIMKL, token = "simkl_at_1"))
+            assertFailsWith<TrackerException.RateLimited> { api.get("/sync/activities") }
+            refuse = false
+            service.clockShift = shift
+            return try {
+                api.get("/sync/activities")
+                true
+            } catch (_: TrackerException.RateLimited) {
+                false
+            }
+        }
+        assertFalse(answersAfter(9.hours))
+        assertTrue(answersAfter(10.hours))
+        assertTrue(answersAfter(-(1.hours)), "a clock set back can't hold for longer than the service asked")
     }
 
     @Test

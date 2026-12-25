@@ -17,6 +17,10 @@ import io.ktor.http.Url
 import io.ktor.http.content.OutgoingContent
 import io.ktor.http.content.TextContent
 import io.ktor.http.parseQueryString
+import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Instant
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.serialization.json.Json
@@ -51,6 +55,12 @@ internal fun json(body: String, status: Int = 200, headers: Map<String, String> 
  */
 internal class ScriptedService(scope: TestScope, private val answer: suspend (Recorded) -> Answer) {
     private val scheduler = scope.testScheduler
+
+    /** How far the time of day is from the test scheduler's: a device's sleep, or a clock set back. */
+    var clockShift: Duration = Duration.ZERO
+    private val clock = object : Clock {
+        override fun now(): Instant = Instant.fromEpochSeconds(1_790_000_000) + scheduler.currentTime.milliseconds + clockShift
+    }
     val requests = ArrayList<Recorded>()
 
     val client = HttpClient(
@@ -77,7 +87,7 @@ internal class ScriptedService(scope: TestScope, private val answer: suspend (Re
     )
 
     fun http(service: TrackerService, userAgent: String? = null, logger: TrackerLogger = TrackerLogger.NONE) =
-        TrackerHttp(client, service, scheduler.timeSource, MAX_ANSWER_BYTES, userAgent, Log(logger))
+        TrackerHttp(client, service, scheduler.timeSource, MAX_ANSWER_BYTES, userAgent, Log(logger), clock = clock)
 
     /** The requests to [path], in order. */
     fun to(path: String): List<Recorded> = requests.filter { it.path == path }

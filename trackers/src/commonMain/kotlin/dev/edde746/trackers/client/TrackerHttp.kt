@@ -19,6 +19,7 @@ import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
@@ -54,6 +55,8 @@ internal class TrackerHttp(
     private val userAgent: String? = null,
     val log: Log = Log(TrackerLogger.NONE),
     private val gate: Gate? = null,
+    /** The time of day, for waits that go on while the device sleeps. */
+    val clock: Clock = Clock.System,
 ) {
     private val noRedirects: HttpClient by lazy {
         http.config { followRedirects = false }.also { derived ->
@@ -62,7 +65,7 @@ internal class TrackerHttp(
     }
 
     /** This transport with every request passing [gate]. */
-    fun gated(gate: Gate): TrackerHttp = TrackerHttp(http, service, timeSource, maxBodyBytes, userAgent, log, gate)
+    fun gated(gate: Gate): TrackerHttp = TrackerHttp(http, service, timeSource, maxBodyBytes, userAgent, log, gate, clock)
 
     /** A service's own limits, over every request of a [gated] transport. Called from any thread. */
     interface Gate {

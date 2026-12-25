@@ -22,6 +22,7 @@ import dev.edde746.trackers.client.toApiResponse
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.encodeURLParameter
+import kotlin.time.Clock
 import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
@@ -59,11 +60,12 @@ import kotlinx.serialization.json.put
  */
 internal class SimklGate(
     private val timeSource: TimeSource.WithComparableMarks,
+    clock: Clock,
     private val log: Log,
     private val clientId: String,
     private val writeSpacing: Duration,
 ) : TrackerHttp.Gate {
-    private val holds = Holds(TrackerService.SIMKL, timeSource)
+    private val holds = Holds(TrackerService.SIMKL, clock)
 
     /** How often in a row each registration was refused with a 412. */
     private val clientRefusals = MutableStateFlow<Map<String, Int>>(emptyMap())
