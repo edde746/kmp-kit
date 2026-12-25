@@ -49,13 +49,12 @@ internal class SimklTracker(api: SimklApi) : HistoryTracker(api) {
 
     override fun ids(external: ExternalIds, anime: AnimeIds?): JsonObject? = simklIds(external, anime)
 
-    /** An entry's rows are its episodes, which no season tells apart. */
+    /** An entry's rows are its episodes, which only the entry's own number tells apart in a context without both numbers. */
     override fun historyRowIdentity(context: TrackerContext): String? {
         val entry = context.anime?.let(::simklAnimeIds)?.entries?.first()?.let { (scheme, id) -> "$scheme=$id" }
-        return when (val named = address(context)) {
-            is ItemAddress.AnimeEpisode -> "$entry/${named.number}"
-            else -> context.ids.rowIdentity() ?: entry
-        }
+        val named = address(context)
+        if (named is ItemAddress.AnimeEpisode && (context.season == null || context.episode == null)) return "$entry/${named.number}"
+        return context.ids.rowIdentity() ?: entry
     }
 
     /**

@@ -87,15 +87,15 @@ internal fun historyBody(
 /**
  * The [items] a write's answer lists under `not_found`, by any of the ids [address] names them by. `shows` echoes a show
  * the service doesn't know, with the seasons and episodes sent or with none; `seasons` and `episodes` echo a known show
- * with only what it doesn't have. An anime list entry comes back in any of these groups or its own. MDBList documents no
- * shape: an answer that names nothing readable is about the item only when the write had one.
+ * with only what it doesn't have. An anime list entry comes back in the same groups, a known one with its episodes under
+ * a season although they were sent without one (api.simkl.org/api-reference/simkl/remove-from-history). MDBList
+ * documents no shape: an answer that names nothing readable is about the item only when the write had one.
  */
 internal fun notFound(answer: JsonObject, items: List<HistoryItem>, address: (TrackerContext) -> ItemAddress?): List<HistoryItem> {
     val notFound = answer["not_found"].obj.orEmpty()
     val movies = notFound["movies"].objects
     val shows = notFound["shows"].objects
     val parts = notFound["seasons"].objects + notFound["episodes"].objects
-    val anime = notFound["anime"].objects + shows + parts
     val listed = items.filter { item ->
         when (val named = address(item.context)) {
             null -> false
@@ -103,7 +103,7 @@ internal fun notFound(answer: JsonObject, items: List<HistoryItem>, address: (Tr
             is ItemAddress.Episode ->
                 shows.any { sharesId(it, named.ids) && (it["seasons"] == null || names(it, named)) } ||
                     parts.any { sharesId(it, named.ids) && names(it, named) }
-            is ItemAddress.AnimeEpisode -> anime.any { sharesId(it, named.ids) && (it["episodes"] == null || holds(it, named.number)) }
+            is ItemAddress.AnimeEpisode -> (shows + parts).any { sharesId(it, named.ids) && names(it, named) }
         }
     }
     return if (listed.isEmpty() && items.size == 1 && anyNotFound(answer)) items else listed
@@ -113,6 +113,11 @@ internal fun notFound(answer: JsonObject, items: List<HistoryItem>, address: (Tr
 private fun names(show: JsonObject, episode: ItemAddress.Episode): Boolean = show["seasons"].objects.any { season ->
     season["number"].flexibleInt == episode.season && (season["episodes"] == null || holds(season, episode.number))
 }
+
+/** Whether [entry] holds [episode], in a season or without one, or names no episodes at all. */
+private fun names(entry: JsonObject, episode: ItemAddress.AnimeEpisode): Boolean =
+    entry["seasons"] == null && entry["episodes"] == null ||
+        holds(entry, episode.number) || entry["seasons"].objects.any { holds(it, episode.number) }
 
 private fun holds(parent: JsonObject, number: Int): Boolean = parent["episodes"].objects.any { it["number"].flexibleInt == number }
 

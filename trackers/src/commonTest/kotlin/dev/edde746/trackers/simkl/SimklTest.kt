@@ -302,10 +302,15 @@ class SimklTest {
         val rejected = history.writeHistory(listOf(HistoryItem(listed.copy(ids = ExternalIds(tmdb = 1))), HistoryItem(fifth)), watched = true)
         assertEquals(parse("""{"anime":[{"ids":$ids,"episodes":[{"number":4},{"number":5}]}]}"""), parse(service.requests.last().body))
         assertEquals(listOf(fifth.videoId), rejected.map { it.context.videoId })
+        // A known entry comes back with only the episodes it lacks, under a season.
+        answer = """{"deleted":{"episodes":1},"not_found":{"movies":[],"shows":[],"episodes":[{"ids":$ids,"seasons":[{"number":1,"episodes":[{"number":5}]}]}]}}"""
+        val lacking = history.writeHistory(listOf(HistoryItem(listed), HistoryItem(fifth)), watched = false)
+        assertEquals(listOf(fifth.videoId), lacking.map { it.context.videoId })
         tracker.markUnwatched(listed)
         assertEquals("/sync/history/remove", service.requests.last().path)
         assertEquals(parse("""{"anime":[{"ids":$ids,"episodes":[{"number":4}]}]}"""), parse(service.requests.last().body))
         assertEquals(listOf<String?>("simkl=3000001/4", "simkl=3000001/5"), listOf(listed, fifth).map(history::historyRowIdentity), "queued apart")
+        assertEquals("simkl=3000001", history.historyRowIdentity(listed.copy(season = 1, episode = 4)), "the season and episode tell it apart, as in rows stored before")
 
         // A film known by the lists alone too.
         tracker.markWatched(TrackerContext("kitsu:1", "kitsu:1", TrackerMediaKind.MOVIE, anime = AnimeIds(mal = 7)))
