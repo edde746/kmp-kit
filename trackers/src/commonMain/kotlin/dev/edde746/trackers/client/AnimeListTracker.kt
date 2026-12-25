@@ -28,6 +28,9 @@ internal data class AnimeListSnapshot(
 ) {
     /** Watched to its end, with no rewatch in progress. */
     val finished: Boolean get() = completed && !rewatching
+
+    /** The entry changed after [time]; `false` when either time isn't known. */
+    fun changedSince(time: Instant?): Boolean = time != null && updatedAt != null && updatedAt > time
 }
 
 /** What a progress write makes of an entry. */
@@ -94,11 +97,7 @@ internal abstract class AnimeListTracker : SeriesProgress, Rating {
         val total = if (context.isMovie) null else snapshot?.episodeCount
         val watched = if (total != null && progress > total) total else progress
         if (snapshot != null) {
-            val covered = if (snapshot.finished) {
-                watchedAt != null && snapshot.updatedAt != null && snapshot.updatedAt > watchedAt
-            } else {
-                watched < snapshot.progress
-            }
+            val covered = if (snapshot.finished) snapshot.changedSince(watchedAt) else watched < snapshot.progress
             if (covered) {
                 log.d { "${service.id}: list entry $id stays at ${snapshot.progress}, ahead of $watched" }
                 return
@@ -119,15 +118,18 @@ internal abstract class AnimeListTracker : SeriesProgress, Rating {
      * entry to zero), keeping the progress before it and its rewatch flag: an entry spanning several seasons keeps the
      * seasons before the one unmarked. An entry not that far along stays as it is, and so does a completed one (new
      * progress on it becomes a rewatch), but for a movie never rewatched: its one mark made it completed, so without
-     * the mark it is planned. Without that episode, or with no entry on the service, nothing is written: a blind write
-     * is the one that could destroy state.
+     * the mark it is planned, unless the entry changed after a late unmark's [unwatchedAt]: another device finished the
+     * movie since. Without that episode, or with no entry on the service, nothing is written: a blind write is the one
+     * that could destroy state.
      */
-    override suspend fun markUnwatched(context: TrackerContext) {
+    override suspend fun markUnwatched(context: TrackerContext, unwatchedAt: Instant?) {
         val id = animeId(context.anime) ?: return
         val from = if (context.isMovie) 1 else context.animeEpisode?.takeIf { it > 0 } ?: return
         val snapshot = loadSnapshot(id) ?: return
         if (snapshot.finished) {
-            if (context.isMovie && snapshot.rewatchCount == 0) saveProgress(id, 0, AnimeListStatus.PLANNED)
+            if (context.isMovie && snapshot.rewatchCount == 0 && !snapshot.changedSince(unwatchedAt)) {
+                saveProgress(id, 0, AnimeListStatus.PLANNED)
+            }
             return
         }
         if (snapshot.progress < from) return

@@ -36,7 +36,11 @@ public interface Tracker {
      */
     public suspend fun markWatched(context: TrackerContext, watchedAt: Instant? = null)
 
-    public suspend fun markUnwatched(context: TrackerContext)
+    /**
+     * Takes back that [context] was watched. [unwatchedAt] is when the user did, set when a queued write is replayed
+     * late: MyAnimeList and AniList skip it on a movie finished since, the others remove every watch they have.
+     */
+    public suspend fun markUnwatched(context: TrackerContext, unwatchedAt: Instant? = null)
 
     public companion object {
         /** The drain spacing for a service that documents no write limit (MyAnimeList). */

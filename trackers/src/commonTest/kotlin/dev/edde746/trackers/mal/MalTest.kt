@@ -68,8 +68,8 @@ class MalTest {
         return requests.lastOrNull { it.method == "PUT" }?.form()
     }
 
-    private suspend fun ScriptedService.unwatch(context: TrackerContext): Map<String, String>? {
-        provider(this).tracker(FakeCredentials(TrackerService.MYANIMELIST)).markUnwatched(context)
+    private suspend fun ScriptedService.unwatch(context: TrackerContext, unwatchedAt: Instant? = null): Map<String, String>? {
+        provider(this).tracker(FakeCredentials(TrackerService.MYANIMELIST)).markUnwatched(context, unwatchedAt)
         return requests.lastOrNull { it.method == "PUT" }?.form()
     }
 
@@ -224,6 +224,18 @@ class MalTest {
             entry("""{"status":"completed","score":8,"num_episodes_watched":1,"is_rewatching":false,"num_times_rewatched":0}""").unwatch(film),
         )
         assertNull(entry("""{"status":"completed","num_episodes_watched":1,"is_rewatching":false,"num_times_rewatched":1}""").unwatch(film))
+    }
+
+    /** An unmark sent late from one device, after another finished the film, takes nothing back. */
+    @Test
+    fun aLateUnmarkLeavesAFilmFinishedSinceAsItIs() = runTest {
+        val film = episode(1).copy(kind = TrackerMediaKind.MOVIE, animeEpisode = null)
+        val finished = """{"status":"completed","num_episodes_watched":1,"is_rewatching":false,"updated_at":"2026-09-29T12:00:00+00:00"}"""
+        assertNull(entry(finished).unwatch(film, Instant.parse("2026-09-29T11:00:00Z")))
+        assertEquals(
+            mapOf("num_watched_episodes" to "0", "status" to "plan_to_watch"),
+            entry(finished).unwatch(film, Instant.parse("2026-09-29T13:00:00Z")),
+        )
     }
 
     @Test

@@ -51,7 +51,7 @@ internal abstract class HistoryTracker(protected val api: AccountApi) : Realtime
         writeHistory(listOf(HistoryItem(context, watchedAt)), watched = true)
     }
 
-    override suspend fun markUnwatched(context: TrackerContext) {
+    override suspend fun markUnwatched(context: TrackerContext, unwatchedAt: Instant?) {
         writeHistory(listOf(HistoryItem(context)), watched = false)
     }
 

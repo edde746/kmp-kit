@@ -220,7 +220,7 @@ abstract interface dev.edde746.trackers/Tracker { // dev.edde746.trackers/Tracke
     open val writeSpacing // dev.edde746.trackers/Tracker.writeSpacing|{}writeSpacing[0]
         open fun <get-writeSpacing>(): kotlin.time/Duration // dev.edde746.trackers/Tracker.writeSpacing.<get-writeSpacing>|<get-writeSpacing>(){}[0]
 
-    abstract suspend fun markUnwatched(dev.edde746.trackers/TrackerContext) // dev.edde746.trackers/Tracker.markUnwatched|markUnwatched(dev.edde746.trackers.TrackerContext){}[0]
+    abstract suspend fun markUnwatched(dev.edde746.trackers/TrackerContext, kotlin.time/Instant? = ...) // dev.edde746.trackers/Tracker.markUnwatched|markUnwatched(dev.edde746.trackers.TrackerContext;kotlin.time.Instant?){}[0]
     abstract suspend fun markWatched(dev.edde746.trackers/TrackerContext, kotlin.time/Instant? = ...) // dev.edde746.trackers/Tracker.markWatched|markWatched(dev.edde746.trackers.TrackerContext;kotlin.time.Instant?){}[0]
 
     final object Companion { // dev.edde746.trackers/Tracker.Companion|null[0]

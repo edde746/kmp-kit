@@ -388,7 +388,8 @@ public abstract interface class dev/edde746/trackers/Tracker {
 	public abstract fun getNeedsAnimeIds ()Z
 	public abstract fun getService ()Ldev/edde746/trackers/TrackerService;
 	public fun getWriteSpacing-UwyO8pc ()J
-	public abstract fun markUnwatched (Ldev/edde746/trackers/TrackerContext;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun markUnwatched (Ldev/edde746/trackers/TrackerContext;Lkotlin/time/Instant;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun markUnwatched$default (Ldev/edde746/trackers/Tracker;Ldev/edde746/trackers/TrackerContext;Lkotlin/time/Instant;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public abstract fun markWatched (Ldev/edde746/trackers/TrackerContext;Lkotlin/time/Instant;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun markWatched$default (Ldev/edde746/trackers/Tracker;Ldev/edde746/trackers/TrackerContext;Lkotlin/time/Instant;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 }
@@ -399,6 +400,7 @@ public final class dev/edde746/trackers/Tracker$Companion {
 
 public final class dev/edde746/trackers/Tracker$DefaultImpls {
 	public static fun getWriteSpacing-UwyO8pc (Ldev/edde746/trackers/Tracker;)J
+	public static synthetic fun markUnwatched$default (Ldev/edde746/trackers/Tracker;Ldev/edde746/trackers/TrackerContext;Lkotlin/time/Instant;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun markWatched$default (Ldev/edde746/trackers/Tracker;Ldev/edde746/trackers/TrackerContext;Lkotlin/time/Instant;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 }
 
