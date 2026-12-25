@@ -72,10 +72,13 @@ internal abstract class HistoryTracker(protected val api: AccountApi) : Realtime
 
     override suspend fun markUnwatched(context: TrackerContext, unwatchedAt: Instant?) = mark(HistoryItem(context), watched = false)
 
-    /** One item's write. An episode the service doesn't know by its own ids, as a new one may be, goes by its numbers then. */
+    /**
+     * One item's write. An episode the service doesn't know by its own ids, as a new one may be, goes by its numbers
+     * then, but only by TMDB's: whose the others are isn't known, and the service may have another episode there.
+     */
     private suspend fun mark(item: HistoryItem, watched: Boolean) {
         if (writeHistory(listOf(item), watched).isEmpty()) return
-        if (historyAddress(item.context) !is ItemAddress.EpisodeById || address(item.context) == null) return
+        if (historyAddress(item.context) !is ItemAddress.EpisodeById || !item.context.tmdbNumbers || address(item.context) == null) return
         // Two writes: the limit applies between them too.
         delay(writeSpacing)
         writeHistory(listOf(item.copy(context = item.context.copy(episodeIds = null))), watched)

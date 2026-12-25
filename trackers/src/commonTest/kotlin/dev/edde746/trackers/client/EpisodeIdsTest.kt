@@ -62,7 +62,7 @@ class EpisodeIdsTest {
 
     /** A batch answers with what to send again; one mark does it itself, as its caller gets no answer. */
     @Test
-    fun anEpisodeUnknownByItsIdsIsMarkedByItsNumbers() = runTest {
+    fun anEpisodeUnknownByItsIdsIsMarkedByTmdbsNumbersAlone() = runTest {
         val scripted = ScriptedService(this) { request ->
             json(if ("\"episodes\":[{\"ids\"" in request.body) """{"not_found":{"episodes":[{"ids":{"tvdb":3254641}}]}}""" else "{}", 201)
         }
@@ -71,7 +71,9 @@ class EpisodeIdsTest {
         assertEquals(1, scripted.requests.size)
 
         tracker.markWatched(episode, at)
-        assertEquals(3, scripted.requests.size)
+        assertEquals(2, scripted.requests.size, "its numbers may be another episode's there")
+        tracker.markWatched(episode.copy(tmdbNumbers = true), at)
+        assertEquals(4, scripted.requests.size)
         assertEquals(
             parse("""{"shows":[{"ids":{"imdb":"tt0944947","tmdb":1399,"tvdb":121361},"seasons":[{"number":1,"episodes":[{"number":1,"watched_at":"$at"}]}]}]}"""),
             parse(scripted.requests.last().body),
@@ -121,7 +123,7 @@ class EpisodeIdsTest {
         assertEquals(listOf(tvdbOnly), removed(tvdbOnly, tvdbOnly.copy(episode = 2, episodeIds = null)))
 
         scripted.requests.clear()
-        tracker.markUnwatched(episode)
+        tracker.markUnwatched(episode.copy(tmdbNumbers = true))
         assertEquals(listOf("episodes", "shows"), scripted.requests.map { it.json().keys.single() }, "by its numbers then")
     }
 
