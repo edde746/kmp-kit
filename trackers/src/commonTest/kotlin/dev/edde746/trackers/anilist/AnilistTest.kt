@@ -26,6 +26,7 @@ import dev.edde746.trackers.client.parse
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.TestScope
@@ -104,6 +105,18 @@ class AnilistTest {
         }
         assertEquals(ApiFailureCategory.GRAPHQL_ERRORS, api.category)
         assertEquals(false, api.transient)
+    }
+
+    /** docs.anilist.co/guide/considerations: a suspended API answers 403 with an error that says so. */
+    @Test
+    fun aSuspendedApiOrABlockIsWaitedOutAndAnyOther403IsAnAnswer() = runTest {
+        suspend fun refusal(body: String): TrackerException =
+            assertFailsWith<TrackerException>(body) { provider(ScriptedService(this) { Answer(403, body) }).tracker(FakeCredentials(TrackerService.ANILIST)).markWatched(episode) }
+        val suspended = """{"errors":[{"message":"The AniList API has been temporarily disabled due to severe stability issues.","status":403}]}"""
+        for (body in listOf(suspended, "<html>Attention Required! | Cloudflare</html>", "")) {
+            assertTrue(assertIs<TrackerException.RateLimited>(refusal(body), body).retryAfterSeconds!! >= 600, body)
+        }
+        assertEquals(false, refusal("""{"errors":[{"message":"Private media list","status":403}]}""").transient)
     }
 
     @Test

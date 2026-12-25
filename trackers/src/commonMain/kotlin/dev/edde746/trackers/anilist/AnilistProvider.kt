@@ -12,9 +12,11 @@ import dev.edde746.trackers.TrackerSession
 import dev.edde746.trackers.TrackerSetup
 import dev.edde746.trackers.TrackerSignIn
 import dev.edde746.trackers.catalog.TrackerCatalogSource
+import dev.edde746.trackers.client.BlockedByForbidden
 import dev.edde746.trackers.client.TokenAnswers
 import dev.edde746.trackers.client.TrackerHttp
 import dev.edde746.trackers.client.obj
+import dev.edde746.trackers.client.objects
 import dev.edde746.trackers.client.string
 import dev.edde746.trackers.ratings.TrackerRatingsSource
 import io.ktor.http.HttpMethod
@@ -37,6 +39,17 @@ public class AnilistProvider internal constructor(
     public constructor(setup: TrackerSetup) : this(setup.http(TrackerService.ANILIST), { Clock.System.now().epochSeconds })
 
     override val service: TrackerService get() = TrackerService.ANILIST
+
+    /**
+     * While AniList's API is suspended every request gets a 403 with a GraphQL error that says so
+     * (docs.anilist.co/guide/considerations); one without an error of AniList's own comes from the edge before it.
+     */
+    private val apiHttp = http.gated(
+        BlockedByForbidden { answer ->
+            val errors = answer.jsonOrNull().obj?.get("errors").objects
+            errors.isEmpty() || errors.any { "temporarily disabled" in it["message"].string.orEmpty() }
+        },
+    )
 
     override val signIn: TrackerSignIn.Relay = object : TrackerSignIn.Relay {
         override suspend fun session(result: RelayResult): TrackerSession {
@@ -64,7 +77,7 @@ public class AnilistProvider internal constructor(
     override fun ratings(credentials: TrackerCredentials): TrackerRatingsSource = AnilistRatings(client(credentials))
 
     /** The account's own GraphQL queries and mutations. */
-    public fun client(credentials: TrackerCredentials): AnilistApiClient = AnilistApiClient(http, credentials)
+    public fun client(credentials: TrackerCredentials): AnilistApiClient = AnilistApiClient(apiHttp, credentials)
 
     override suspend fun revoke(session: TrackerSession) {
         http.log.d { "anilist: no revocation endpoint, the token is only forgotten" }
