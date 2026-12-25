@@ -41,10 +41,12 @@ import androidx.compose.ui.input.key.KeyInputModifierNode
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.isOutOfBounds
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
@@ -371,13 +373,11 @@ public class KeyboardOnSelect internal constructor(waitsForSelect: Boolean) {
                 if (event.type == KeyEventType.KeyDown) typing = true
                 true
             }
-            // Only watched, after the field has taken the click: it gives the field focus and places the cursor.
+            // Only watched, until after the field has taken the click: it gives the field focus and places the cursor.
             .pointerInput(this) {
                 awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
-                    var changes = awaitPointerEvent(PointerEventPass.Final).changes
-                    while (changes.any { it.pressed }) changes = awaitPointerEvent(PointerEventPass.Final).changes
-                    if (focused && changes.none { it.isOutOfBounds(size, extendedTouchPadding) }) typing = true
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    if (awaitClick(down) && focused) typing = true
                 }
             }
     }
@@ -386,6 +386,26 @@ public class KeyboardOnSelect internal constructor(waitsForSelect: Boolean) {
     internal fun keyboardVisible(visible: Boolean) {
         if (keyboardShown && !visible) typing = false
         keyboardShown = visible
+    }
+}
+
+/**
+ * Whether the press that began with [down], in the event's initial pass, ends as a click: one pointer that stays within
+ * the bounds and the touch slop, none of whose events is taken around this element (a parent that scrolls, a cancelled
+ * press). What the element itself consumes, its down and up among it, doesn't count.
+ */
+private suspend fun AwaitPointerEventScope.awaitClick(down: PointerInputChange): Boolean {
+    var event = currentEvent
+    while (true) {
+        val change = event.changes.singleOrNull() ?: return false
+        if (change.isConsumed || change.isOutOfBounds(size, extendedTouchPadding)) return false
+        if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) return false
+        // The main pass reaches the element's content first and its parents last.
+        val consumedInside = awaitPointerEvent(PointerEventPass.Main).changes.any { it.isConsumed }
+        val consumed = awaitPointerEvent(PointerEventPass.Final).changes.any { it.isConsumed }
+        if (consumed && !consumedInside) return false
+        if (!change.pressed) return true
+        event = awaitPointerEvent(PointerEventPass.Initial)
     }
 }
 
