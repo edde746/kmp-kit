@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 
 internal actual val desktopPlatform: Boolean = false
@@ -22,6 +24,16 @@ internal actual fun KeyEvent.fromKeyboard(): Boolean {
     val device = nativeKeyEvent.device ?: return false
     return device.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC && !device.isVirtual &&
         nativeKeyEvent.isFromSource(InputDevice.SOURCE_KEYBOARD) && !nativeKeyEvent.isFromSource(InputDevice.SOURCE_DPAD)
+}
+
+// Not [fromKeyboard]: a keyboard with a media menu key (many with a touchpad) counts as a D-pad too. A dead key, whose
+// code point is negative, types nothing.
+internal actual fun KeyEvent.typedText(): String? {
+    val device = nativeKeyEvent.device ?: return null
+    if (type != KeyEventType.KeyDown || device.isVirtual || device.keyboardType != InputDevice.KEYBOARD_TYPE_ALPHABETIC) return null
+    if (nativeKeyEvent.isCtrlPressed || nativeKeyEvent.isMetaPressed) return null
+    val codePoint = nativeKeyEvent.unicodeChar
+    return if (codePoint > 0 && !Character.isISOControl(codePoint)) String(Character.toChars(codePoint)) else null
 }
 
 internal actual fun KeyEvent.isContextMenuKey(): Boolean = key == Key.Menu || key == Key.ButtonX || key == Key.ButtonY

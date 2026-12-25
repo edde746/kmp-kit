@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.allCaps
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -28,11 +30,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -44,11 +49,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -393,6 +400,46 @@ class KeyboardFocusTest {
         }
         onNodeWithTag("field").assertIsFocused()
         runOnIdle { assertEquals(TextRange(1), text.selection) }
+    }
+
+    /**
+     * A hardware keyboard's characters go into a waiting field from the first on, in order though the field turns
+     * editable only a frame later, and through the field's own input transformation.
+     */
+    @OptIn(InternalComposeUiApi::class)
+    @Test
+    fun whatAKeyboardTypesGoesIntoAWaitingField() = runComposeUiTest {
+        val text = TextFieldState("Text", TextRange(1, 4))
+        val capitals = InputTransformation.allCaps(Locale("en"))
+        setContent {
+            Remote {
+                keyboard = rememberKeyboardOnSelect(waitsForSelect = true)
+                BasicTextField(
+                    text,
+                    Modifier.then(keyboard.modifier).remoteLeavesField(text, keyboard, capitals).testTag("field"),
+                    readOnly = keyboard.readOnly,
+                    inputTransformation = capitals,
+                )
+            }
+        }
+        onNodeWithTag("field").requestFocus()
+        waitForIdle()
+        mainClock.autoAdvance = false
+        // As a window sends it: the character in an event of its own.
+        for (char in "wo") onNodeWithTag("field").performKeyPress(KeyEvent(Key.Unknown, KeyEventType.Unknown, codePoint = char.code))
+        assertEquals("TWO", text.text.toString())
+        assertEquals(TextRange(3), text.selection)
+        mainClock.autoAdvance = true
+        runOnIdle { assertFalse(keyboard.readOnly) }
+    }
+
+    /** A mouse's click on a waiting field raises its keyboard, as Select does. */
+    @Test
+    fun aClickStartsTyping() = runComposeUiTest {
+        waitingField()
+        onNodeWithTag("field").performMouseInput { click() }
+        onNodeWithTag("field").assertIsFocused()
+        runOnIdle { assertFalse(keyboard.readOnly) }
     }
 
     /** With a pointer, and on a desktop whatever its input (a hardware keyboard types there), the field types at once. */

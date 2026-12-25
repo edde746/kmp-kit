@@ -112,7 +112,7 @@ public final class dev/edde746/focus/KeyboardFocusKt {
 	public static final fun isFocusVisible (Landroidx/compose/runtime/Composer;I)Z
 	public static final fun ownsArrows (Landroidx/compose/ui/Modifier;Lkotlin/jvm/functions/Function1;Landroidx/compose/runtime/Composer;I)Landroidx/compose/ui/Modifier;
 	public static final fun rememberKeyboardOnSelect (ZLandroidx/compose/runtime/Composer;II)Ldev/edde746/focus/KeyboardOnSelect;
-	public static final fun remoteLeavesField (Landroidx/compose/ui/Modifier;Landroidx/compose/foundation/text/input/TextFieldState;Ldev/edde746/focus/KeyboardOnSelect;Landroidx/compose/runtime/Composer;I)Landroidx/compose/ui/Modifier;
+	public static final fun remoteLeavesField (Landroidx/compose/ui/Modifier;Landroidx/compose/foundation/text/input/TextFieldState;Ldev/edde746/focus/KeyboardOnSelect;Landroidx/compose/foundation/text/input/InputTransformation;Landroidx/compose/runtime/Composer;II)Landroidx/compose/ui/Modifier;
 	public static final fun sliderKeys (Landroidx/compose/ui/Modifier;FLkotlin/ranges/ClosedFloatingPointRange;Lkotlin/jvm/functions/Function1;Landroidx/compose/runtime/Composer;I)Landroidx/compose/ui/Modifier;
 	public static final fun trackFocusVisibility (Landroidx/compose/ui/Modifier;Ldev/edde746/focus/FocusVisibility;ZLandroidx/compose/ui/input/pointer/PointerIcon;Landroidx/compose/runtime/Composer;II)Landroidx/compose/ui/Modifier;
 }
