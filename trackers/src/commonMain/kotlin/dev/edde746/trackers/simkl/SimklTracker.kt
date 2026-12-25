@@ -51,7 +51,7 @@ internal class SimklTracker(api: SimklApi) : HistoryTracker(api) {
     override fun ids(external: ExternalIds, anime: AnimeIds?): JsonObject? = simklIds(external, anime)
 
     /** An entry's rows are its episodes, which only the entry's own number tells apart in a context without both numbers. */
-    override fun historyRowIdentity(context: TrackerContext): String? {
+    override fun titleIdentity(context: TrackerContext): String? {
         val entry = context.anime?.let(::simklAnimeIds)?.entries?.first()?.let { (scheme, id) -> "$scheme=$id" }
         val named = address(context)
         if (named is ItemAddress.AnimeEpisode && (context.season == null || context.episode == null)) return "$entry/${named.number}"

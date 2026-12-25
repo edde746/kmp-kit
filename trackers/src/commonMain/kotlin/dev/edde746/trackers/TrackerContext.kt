@@ -49,6 +49,8 @@ public enum class TrackerMediaKind { MOVIE, EPISODE }
  *   included); falls back to [animeEpisode]. Series-progress trackers write it; claims only move forward.
  * @param tmdbNumbers [season] and [episode] are TMDB's, whatever ids the item has: TMDB splits some shows into other
  *   seasons than TVDB and IMDb. Simkl is told.
+ * @param episodeIds the episode's own ids, not its show's ([ids]), where the caller has them. History marks and removals
+ *   go by them instead of the numbers, which only mean the same episode where both sides split the show alike.
  */
 @Serializable
 public data class TrackerContext(
@@ -62,6 +64,7 @@ public data class TrackerContext(
     public val animeEpisode: Int? = null,
     public val animeProgress: Int? = null,
     public val tmdbNumbers: Boolean = false,
+    public val episodeIds: ExternalIds? = null,
 ) {
     public val isMovie: Boolean get() = kind == TrackerMediaKind.MOVIE
 }

@@ -2,6 +2,7 @@ package dev.edde746.trackers.mdblist
 
 import dev.edde746.trackers.AnimeIds
 import dev.edde746.trackers.ExternalIds
+import dev.edde746.trackers.HistoryItem
 import dev.edde746.trackers.RatingKind
 import dev.edde746.trackers.ScrobblePolicy
 import dev.edde746.trackers.ScrobbleState
@@ -9,6 +10,7 @@ import dev.edde746.trackers.TrackerApp
 import dev.edde746.trackers.TrackerContext
 import dev.edde746.trackers.client.AccountApi
 import dev.edde746.trackers.client.HistoryTracker
+import dev.edde746.trackers.client.ItemAddress
 import dev.edde746.trackers.client.RatedTitle
 import dev.edde746.trackers.client.RatingMatch
 import dev.edde746.trackers.client.TrackerHttp
@@ -17,6 +19,7 @@ import dev.edde746.trackers.client.arr
 import dev.edde746.trackers.client.obj
 import dev.edde746.trackers.client.objects
 import dev.edde746.trackers.client.string
+import dev.edde746.trackers.client.unknownEpisodes
 import dev.edde746.trackers.rowIdentity
 import io.ktor.http.encodeURLParameter
 import kotlin.time.Duration
@@ -30,7 +33,7 @@ import kotlinx.serialization.json.put
 
 /**
  * The MDBList account's write side (api.mdblist.com/docs/, "scrobble" and "sync"), by IMDb and TMDB ids ([mdblistIds]):
- * an item known only by its TVDB id is skipped.
+ * an item known only by its TVDB id is skipped, but for an episode's history, which goes by its own TMDB or TVDB id.
  */
 internal class MdblistTracker(api: AccountApi, private val app: TrackerApp, private val nowEpochSeconds: () -> Long) : HistoryTracker(api) {
     /**
@@ -49,8 +52,21 @@ internal class MdblistTracker(api: AccountApi, private val app: TrackerApp, priv
 
     override fun ids(external: ExternalIds, anime: AnimeIds?): JsonObject? = mdblistIds(external)
 
-    /** `null` for a TVDB-only item, which no write could reach. */
-    override fun historyRowIdentity(context: TrackerContext): String? = mdblistIds(context.ids)?.let { context.ids.rowIdentity() }
+    /** A removal lists the episodes it doesn't know by their own ids under `errors` (`POST /sync/watched/remove`). */
+    override fun unknown(
+        answer: JsonObject,
+        items: List<HistoryItem>,
+        watched: Boolean,
+        address: (TrackerContext) -> ItemAddress?,
+    ): List<HistoryItem> {
+        val notFound = super.unknown(answer, items, watched, address)
+        val errors = answer["errors"].arr
+        if (watched || errors == null) return notFound
+        return (notFound + unknownEpisodes(errors, items, address)).distinct()
+    }
+
+    /** `null` for a TVDB-only item, which no write could reach by its title. */
+    override fun titleIdentity(context: TrackerContext): String? = mdblistIds(context.ids)?.let { context.ids.rowIdentity() }
 
     /** MDBList skips a watch without a date when the item was watched before (`POST /sync/watched`). */
     override fun undatedAt(): Instant = Instant.fromEpochSeconds(nowEpochSeconds())

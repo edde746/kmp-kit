@@ -59,9 +59,9 @@ public interface EpisodeHistory : Tracker {
      * (then no write could apply either). It is built from the ids [context] carries, by a fixed preference (IMDb,
      * TMDB, TVDB, then the service's own), so two contexts with the same ids always get the same name, and a context
      * that gains a more preferred id gets a new one. It names the title; [context]'s season and episode tell its episodes
-     * apart. Only an episode that lacks one of them and goes by its anime list entry has its number there in the name. A
-     * caller that coalesces stored writes on it keeps the name it stored with each write rather than recomputing it from
-     * enriched ids.
+     * apart. An episode only its own ids ([TrackerContext.episodeIds]) can name goes by one of those. An episode that
+     * lacks a season or number and goes by its anime list entry has its number there in the name. A caller that coalesces
+     * stored writes on it keeps the name it stored with each write rather than recomputing it from enriched ids.
      */
     public fun historyRowIdentity(context: TrackerContext): String?
 
@@ -69,7 +69,8 @@ public interface EpisodeHistory : Tracker {
      * Records ([watched]) or removes every one of [items] in one request: [markWatched] and [markUnwatched] for many.
      * One item watched at several times is several plays. Items the service can't address are left out, and nothing is
      * sent when none is left. Returns the items the service answered it doesn't know: the write didn't apply to them,
-     * and no retry would.
+     * and no retry would, but for an episode named by [TrackerContext.episodeIds]: the service may know it by its
+     * numbers, which a context without those ids sends. Only [TrackerContext.tmdbNumbers] are sure to mean the same one.
      */
     public suspend fun writeHistory(items: List<HistoryItem>, watched: Boolean): List<HistoryItem>
 }

@@ -14,7 +14,6 @@ import dev.edde746.trackers.client.TrackerHttp
 import dev.edde746.trackers.client.obj
 import dev.edde746.trackers.client.objects
 import dev.edde746.trackers.client.toJson
-import dev.edde746.trackers.rowIdentity
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
@@ -22,7 +21,8 @@ import kotlinx.serialization.json.JsonObject
 
 /**
  * The Trakt account's write side. Items are matched by the show's or movie's external ids; an episode by its show plus
- * the season and episode number, which works even before Trakt lists the episode itself.
+ * the season and episode number, which works even before Trakt lists the episode itself, or in the history by its own
+ * ids where the caller has them.
  */
 internal class TraktTracker(api: AccountApi) : HistoryTracker(api) {
     /** Trakt takes one authenticated POST, PUT or DELETE per second per user (developer.trakt.tv/docs/rate-limiting). */
@@ -38,7 +38,7 @@ internal class TraktTracker(api: AccountApi) : HistoryTracker(api) {
 
     override fun ids(external: ExternalIds, anime: AnimeIds?): JsonObject? = external.toJson().takeIf { it.isNotEmpty() }
 
-    override fun historyRowIdentity(context: TrackerContext): String? = context.ids.rowIdentity()
+    override fun episodeIds(external: ExternalIds): ExternalIds = external
 
     override suspend fun scrobble(context: TrackerContext, state: ScrobbleState, progressPercent: Double, watchedPercent: Int?) {
         val body = scrobbleBody(context, progressPercent) ?: return

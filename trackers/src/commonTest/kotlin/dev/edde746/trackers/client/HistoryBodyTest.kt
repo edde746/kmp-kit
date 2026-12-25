@@ -71,4 +71,16 @@ class HistoryBodyTest {
         assertEquals(3, rejected("""{"not_found":{"shows":[{"ids":{"tvdb":1}}]}}""").size)
         assertEquals(emptyList(), rejected("""{"not_found":{"movies":[],"shows":[]}}"""))
     }
+
+    /** An echoed show's id is of another kind than an episode's, whatever its number. */
+    @Test
+    fun anEpisodeNamedByItsOwnIdsIsRejectedByThemAlone() {
+        val item = HistoryItem(episode(1, 1, 1))
+        val byId = { _: TrackerContext -> ItemAddress.EpisodeById(buildJsonObject { put("tvdb", 1) }) }
+        fun rejected(answer: String) = notFound(parse(answer) as JsonObject, listOf(item, item.copy(watchedAt = Instant.DISTANT_PAST)), byId).size
+        assertEquals(2, rejected("""{"not_found":{"episodes":[{"ids":{"tvdb":1}}]}}"""))
+        assertEquals(0, rejected("""{"not_found":{"episodes":[{"ids":{"tvdb":1},"seasons":[{"number":1,"episodes":[{"number":1}]}]}]}}"""))
+        assertEquals(0, rejected("""{"not_found":{"shows":[{"ids":{"tvdb":1}}]}}"""))
+        assertEquals(0, rejected("""{"not_found":{"seasons":[{"ids":{"tvdb":1}}]}}"""))
+    }
 }
